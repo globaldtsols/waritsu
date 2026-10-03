@@ -1,0 +1,137 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { Pool, type PoolClient, type QueryResult } from 'pg';
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error('DATABASE_URL is required');
+}
+
+export const pool = new Pool({ connectionString: databaseUrl, max: 10 });
+
+let initialization: Promise<void> | undefined;
+
+export function query<T extends object = Record<string, unknown>>(
+  text: string,
+  values?: unknown[],
+): Promise<QueryResult<T>> {
+  return pool.query<T>(text, values);
+}
+
+export async function withTransaction<T>(operation: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await operation(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export function ensureDatabase(): Promise<void> {
+  initialization ??= initializeDatabase().catch((error: unknown) => {
+    initialization = undefined;
+    throw error;
+  });
+  return initialization;
+}
+
+async function initializeDatabase(): Promise<void> {
+  const migrations = [
+    { version: '001_initial_schema', file: 'schema.sql' },
+    { version: '002_manual_handoffs', file: 'migrations/002_manual_handoffs.sql' },
+  ];
+  const migrationClient = await pool.connect();
+  try {
+    await migrationClient.query('SELECT pg_advisory_lock(74820161001::bigint)');
+    await migrationClient.query('CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+    for (const migration of migrations) {
+      const applied = await migrationClient.query('SELECT 1 FROM schema_migrations WHERE version = $1', [migration.version]);
+      if (!applied.rowCount) {
+        const sql = await readFile(path.join(process.cwd(), 'db', migration.file), 'utf8');
+        await migrationClient.query('BEGIN');
+        try {
+          await migrationClient.query(sql);
+          await migrationClient.query('INSERT INTO schema_migrations (version) VALUES ($1)', [migration.version]);
+          await migrationClient.query('COMMIT');
+        } catch (error) {
+          await migrationClient.query('ROLLBACK');
+          throw error;
+        }
+      }
+    }
+  } finally {
+    await migrationClient.query('SELECT pg_advisory_unlock(74820161001::bigint)');
+    migrationClient.release();
+  }
+
+  await withTransaction(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(74820161001::bigint)');
+    await client.query(`
+      INSERT INTO agent_slots (slot_number, role, label, provider, mode)
+      VALUES
+        (1, 'executive', '執行役', 'mock', 'mock'),
+        (2, 'pdm', 'PdM', 'mock', 'mock'),
+        (3, 'pm', 'PM', 'mock', 'mock'),
+        (4, 'engineer', '実装エンジニア', 'mock', 'mock'),
+        (5, 'reviewer', '検証・レビュー', 'genspark_manual', 'manual')
+      ON CONFLICT (slot_number) DO NOTHING
+    `);
+    await client.query("UPDATE agent_slots SET provider = 'genspark_manual', mode = 'manual' WHERE slot_number = 5 AND provider = 'mock'");
+
+    await client.query(`
+      INSERT INTO tasks (id, title, status, priority, assignee_slot, updated_at)
+      VALUES
+        ('task-brief', '企画と業務要求を整理する', 'in_progress', '高', 1, NOW() - INTERVAL '12 minutes'),
+        ('task-acceptance', '受入条件をレビューする', 'review_pending', '高', 2, NOW() - INTERVAL '9 minutes'),
+        ('task-plan', '実装作業を分解する', 'in_progress', '中', 3, NOW() - INTERVAL '6 minutes'),
+        ('task-question', '一覧画面の空状態を実装する', 'in_progress', '高', 4, NOW() - INTERVAL '3 minutes'),
+        ('task-manual', '手動連携の返信案を確認する', 'in_progress', '中', 5, NOW() - INTERVAL '1 minute'),
+        ('task-queue', 'アクセシビリティを検証する', 'queued', '中', NULL, NOW()),
+        ('task-queue-followup', 'レビュー指摘を確認する', 'queued', '低', NULL, NOW())
+      ON CONFLICT (id) DO NOTHING
+    `);
+
+    await client.query(`
+      INSERT INTO sessions (id, slot_number, task_id, state, started_at, last_response_at, last_synced_at)
+      VALUES
+        ('session-executive', 1, 'task-brief', 'waiting_approval', NOW() - INTERVAL '18 minutes', NOW() - INTERVAL '2 minutes', NOW() - INTERVAL '20 seconds'),
+        ('session-pdm', 2, 'task-acceptance', 'waiting_approval', NOW() - INTERVAL '15 minutes', NOW() - INTERVAL '4 minutes', NOW() - INTERVAL '35 seconds'),
+        ('session-pm', 3, 'task-plan', 'running', NOW() - INTERVAL '11 minutes', NOW() - INTERVAL '1 minute', NOW() - INTERVAL '50 seconds'),
+        ('session-engineer', 4, 'task-question', 'waiting_input', NOW() - INTERVAL '8 minutes', NOW() - INTERVAL '45 seconds', NOW() - INTERVAL '45 seconds'),
+        ('session-manual', 5, 'task-manual', 'waiting_input', NOW() - INTERVAL '5 minutes', NULL, NOW() - INTERVAL '1 minute')
+      ON CONFLICT (id) DO NOTHING
+    `);
+
+    await client.query(`
+      INSERT INTO slot_reservations (slot_number, session_id)
+      VALUES (1, 'session-executive'), (2, 'session-pdm'), (3, 'session-pm'), (4, 'session-engineer'), (5, 'session-manual')
+      ON CONFLICT (session_id) DO NOTHING
+    `);
+
+    await client.query(`
+      INSERT INTO interaction_requests (id, session_id, kind, title, prompt, options, state, version, expires_at)
+      VALUES
+        ('request-permission', 'session-pdm', 'permission', '権限の確認', 'テスト環境へ変更を反映してよいですか？', '["許可する", "差し戻す"]'::jsonb, 'open', 1, NOW() + INTERVAL '1 day'),
+        ('request-budget', 'session-executive', 'budget', '予算上限の確認', 'このモック実行の上限を5 ACU増やしますか？', '["5 ACUを承認する", "現在の上限を維持"]'::jsonb, 'open', 1, NOW() + INTERVAL '1 day'),
+        ('request-question', 'session-engineer', 'question', '表示項目の確認', '一覧の初期表示はどちらを優先しますか？', '["更新日時が新しい順", "優先度が高い順"]'::jsonb, 'open', 1, NOW() + INTERVAL '1 day')
+      ON CONFLICT (id) DO NOTHING
+    `);
+
+    await client.query(`
+      INSERT INTO session_events (session_id, event_type, summary)
+      VALUES
+        ('session-executive', 'message', '目的と対象ユーザーの整理を開始'),
+        ('session-pdm', 'approval_requested', 'テスト環境への反映について承認を要求'),
+        ('session-pm', 'progress', '3件の作業と依存関係を作成'),
+        ('session-engineer', 'question_asked', '一覧の並び順について確認中'),
+        ('session-manual', 'manual_handoff_ready', '手動連携の返信案を準備できます。外部送信は行いません。')
+      ON CONFLICT DO NOTHING
+    `);
+  });
+}

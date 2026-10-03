@@ -1,0 +1,65 @@
+import { NextResponse } from 'next/server';
+import { AuthenticationError, getLocalActor } from '@/server/auth';
+import { ensureDatabase, query } from '@/server/db';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  try {
+    getLocalActor();
+    await ensureDatabase();
+    const requestedCursor = Number(request.headers.get('Last-Event-ID'));
+    const initial = Number.isSafeInteger(requestedCursor) && requestedCursor >= 0
+      ? requestedCursor
+      : Number((await query<{ cursor: string }>('SELECT COALESCE(MAX(id), 0)::text AS cursor FROM session_events')).rows[0].cursor);
+    let cursor = initial;
+    const encoder = new TextEncoder();
+    let closed = false;
+    let polling = false;
+    let lastHeartbeat = Date.now();
+    let timer: ReturnType<typeof setInterval>;
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        timer = setInterval(async () => {
+          if (closed || polling) return;
+          polling = true;
+          try {
+            const rows = await query<{ id: string; event_type: string }>(
+              'SELECT id, event_type FROM session_events WHERE id > $1 ORDER BY id LIMIT 100',
+              [cursor],
+            );
+            for (const row of rows.rows) {
+              cursor = Number(row.id);
+              controller.enqueue(encoder.encode(`id: ${row.id}\nevent: update\ndata: ${JSON.stringify({ kind: row.event_type })}\n\n`));
+            }
+            if (Date.now() - lastHeartbeat > 15000) {
+              controller.enqueue(encoder.encode(': keep-alive\n\n'));
+              lastHeartbeat = Date.now();
+            }
+          } catch {
+              controller.enqueue(encoder.encode('event: status\ndata: {"state":"degraded"}\n\n'));
+          } finally {
+            polling = false;
+          }
+        }, 1000);
+      },
+      cancel() {
+        closed = true;
+        clearInterval(timer);
+      },
+    });
+
+    return new Response(stream, {
+      headers: {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      },
+    });
+  } catch (error) {
+    const status = error instanceof AuthenticationError ? 401 : 503;
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Event stream unavailable' }, { status });
+  }
+}
