@@ -298,7 +298,7 @@ export function Dashboard() {
       <aside className="sidebar" aria-label="メインナビゲーション">
         <div className="brand">
           <div className="brand-mark"><PanelsTopLeft size={18} strokeWidth={2.2} /></div>
-          <div><div className="brand-name">Workstack</div><div className="brand-sub">AI CONTROL ROOM</div></div>
+          <div><div className="brand-name">AgentStack</div><div className="brand-sub">AI CONTROL ROOM</div></div>
         </div>
         <div className="nav-label">WORKSPACE</div>
         <nav className="nav-list">
@@ -319,7 +319,7 @@ export function Dashboard() {
 
       <div className="main-area">
         <header className="topbar">
-          <div className="breadcrumb">Workstack <span aria-hidden="true">/</span> <strong>{title}</strong></div>
+          <div className="breadcrumb">AgentStack <span aria-hidden="true">/</span> <strong>{title}</strong></div>
           <div className="topbar-right">
             <div className="connection-pill"><span className="connection-dot" /> MOCK · ローカル</div>
             <div className="actor-pill"><span className="avatar">開</span>{data?.identity ?? 'ローカル開発ユーザー'}</div>

@@ -1,4 +1,4 @@
-# Workstack AI Control Room
+# AgentStack AI Control Room
 
 仕様は[開発指示書](docs/copilot-dashboard-development.md)、構成と安全境界は[アーキテクチャ](docs/architecture.md)を参照してください。現段階は認証情報不要のローカル専用モックです。実サービスAPIへは接続しません。
 
