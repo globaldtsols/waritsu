@@ -48,6 +48,16 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       );
       await client.query('INSERT INTO outbox (command_id) VALUES ($1)', [commandId]);
       await client.query(
+        `UPDATE interaction_requests SET state = 'cancelled', version = version + 1
+         WHERE session_id = $1 AND state = 'open'`,
+        [sessionId],
+      );
+      await client.query(
+        `UPDATE tool_calls SET state = 'rejected', result = '{"reason":"session_completion_requested"}'::jsonb, updated_at = NOW()
+         WHERE session_id = $1 AND state = 'approval_pending'`,
+        [sessionId],
+      );
+      await client.query(
         `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
          VALUES ($1, $2, 'mock_session_completion_requested', $3, $4::jsonb)`,
         [actor.id, actor.role, sessionId, JSON.stringify({ commandId })],

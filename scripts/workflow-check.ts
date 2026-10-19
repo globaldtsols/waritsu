@@ -43,6 +43,7 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
     review: (await import('../src/app/api/v1/tasks/[id]/reviews/route')).POST,
     complete: (await import('../src/app/api/v1/sessions/[id]/complete/route')).POST,
     toolCalls: (await import('../src/app/api/v1/sessions/[id]/tool-calls/route')).POST,
+    answer: (await import('../src/app/api/v1/interactions/[id]/answers/route')).POST,
     interactionDecision: (await import('../src/app/api/v1/interactions/[id]/decisions/route')).POST,
     reconcile: (await import('../src/app/api/v1/tool-calls/[id]/reconcile/route')).POST,
     defineAgent: (await import('../src/app/api/v1/agent-definitions/route')).POST,
@@ -91,8 +92,13 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
 
   const queued = await call(routes.start, implementationId, {});
   assert.equal(queued.body.state, 'queued', 'the engineer slot is busy, so the task stays queued');
+  const staleQuestion = await one("SELECT id, version FROM interaction_requests WHERE session_id = 'session-engineer' AND state = 'open' LIMIT 1");
+  assert.ok(staleQuestion, 'seeded engineer question exists');
   assert.equal((await call(routes.complete, 'session-engineer', {})).status, 202);
   await drain();
+  assert.equal((await one('SELECT state FROM interaction_requests WHERE id = $1', [staleQuestion.id])).state, 'cancelled', 'completion cancels open requests');
+  assert.equal((await call(routes.answer, staleQuestion.id, { expectedVersion: Number(staleQuestion.version), answer: 'stale' })).status, 409, 'released sessions cannot be revived by answers');
+  assert.equal((await one("SELECT state FROM sessions WHERE id = 'session-engineer'")).state, 'completed');
   const started = await call(routes.start, implementationId, {});
   assert.equal(started.status, 202);
   assert.equal(started.body.slotNumber, 4, 'the task is assigned to the engineer role slot');

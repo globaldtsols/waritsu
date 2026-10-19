@@ -46,7 +46,7 @@ export async function processOne(): Promise<boolean> {
     if (toolOutcome) {
       await client.query(
         `UPDATE sessions SET state = $2, last_response_at = NOW(), last_synced_at = NOW(), version = version + 1
-         WHERE id = $1`,
+         WHERE id = $1 AND released_at IS NULL AND state NOT IN ('cancel_requested', 'completed', 'cancelled')`,
         [command.session_id, toolOutcome.sessionState],
       );
     } else if (command.command_type === 'complete_session') {
@@ -60,7 +60,7 @@ export async function processOne(): Promise<boolean> {
     } else {
       await client.query(
         `UPDATE sessions SET state = $2, last_response_at = NOW(), last_synced_at = NOW(), version = version + 1
-         WHERE id = $1`,
+         WHERE id = $1 AND released_at IS NULL AND state NOT IN ('cancel_requested', 'completed', 'cancelled')`,
         [command.session_id, nextSessionState],
       );
       if (command.command_type === 'start_task') {

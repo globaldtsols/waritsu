@@ -550,7 +550,7 @@ function TasksPanel({ tasks, slots, busy, onStart, onReview }: { tasks: Task[]; 
             {task.status === 'review_pending' ? (
               <span className="manual-actions"><button className="button" disabled={busy} onClick={() => onReview(task, 'pass')}><Check size={13} />合格</button><button className="button" disabled={busy} onClick={() => onReview(task, 'fail')}>差戻し</button></span>
             ) : ['queued', 'changes_requested'].includes(task.status) ? (
-              <button className="button" disabled={busy} onClick={() => onStart(task)} title={slots.every((slot) => slot.session) ? '枠が埋まっている場合も、サーバー側でキューに保持します' : '利用可能な枠で開始'}><ArrowDownRight size={13} />{slots.every((slot) => slot.session) ? 'キュー' : '開始'}</button>
+              <span className="manual-actions">{task.status === 'changes_requested' && <span className="task-state blocked">{taskLabels.changes_requested}</span>}<button className="button" disabled={busy} onClick={() => onStart(task)} title={slots.every((slot) => slot.session) ? '枠が埋まっている場合も、サーバー側でキューに保持します' : '利用可能な枠で開始'}><ArrowDownRight size={13} />{slots.every((slot) => slot.session) ? 'キュー' : '開始'}</button></span>
             ) : <span className={`task-state ${task.status}`}>{taskLabels[task.status] ?? task.status}</span>}
           </div>
         )) : <div className="empty-state">Taskはありません。</div>}
