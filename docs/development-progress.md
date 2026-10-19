@@ -1,11 +1,13 @@
 # 開発進捗
 
+更新日：2026-10-19。要件の正本は[要件・開発指示書](copilot-dashboard-development.md)。チェック済みは既存の実装/検証記録であり、今回の文書改訂でコードテストを再実行したものではない。
+
 ## M0: 基盤・安全条件・データ
 
 - [x] Next.js/TypeScript、PostgreSQL、独立Nodeワーカーを構成。
 - [x] version管理された初期schema、固定デモseed、Docker volume永続化。
 - [x] 5枠CHECK制約、1枠1未解放予約の部分ユニーク制約、transaction、CAS要求version、Idempotency-Key、Outbox。
-- [x] MockAdapterだけを実装。productionでローカルmock認証を拒否。
+- [x] MockAdapter相当の処理をワーカーに実装。独立した共通AgentAdapter契約/実Provider実装は未実装。productionでローカルmock認証を拒否。
 - [x] 5枠・予約排他・要求CAS・冪等キー・OutboxのVitest/PostgreSQLテスト。
 
 ## M1: 操作可能なモック
@@ -15,17 +17,35 @@
 - [x] Genspark手動枠で返信案保存・コピー・反映自己申告を版/監査付きで記録。配信成功へ偽装しない。
 - [x] DB再起動・画面再読込後に状態を復元。未取得費用を0として表示しない。
 - [x] Playwright E2Eの専用DBランナーと、stale回答・権限分離・手動handoff・枠待機/解放・永続化シナリオを追加。
-- [ ] Playwrightブラウザー実行。Chromium共有ライブラリがDev Containerにないため未実行。
+- [ ] Playwrightブラウザー実行。過去のDev ContainerではChromium共有ライブラリ不足で未実行。現在の環境では未再確認。
 - [x] HTTPスモーク: 質問受付、5枠目開始、満枠時のTask待機、終了確認後の予約解放と次Task開始。
 
-## 検証結果
+## 既存実装の検証結果（履歴）
 
 実行済み: `npm run typecheck`、`npm test` (5件)、`npm run test:integration` (枠/予約/CAS/冪等性/Outbox)、`npm run build` (Next.js 16.3.8)、`npm audit`。production dependencyは0件、全依存監査も0件。
 
-実行できなかった確認: `npm run test:e2e`はChromium起動時に共有ライブラリ不足で停止。`sudo npx playwright install-deps chromium`等のroot操作はこの環境で行っていない。画面/API/SSE/手動handoffはHTTPスモーク済みだが、実ブラウザーでのレイアウト・アクセシビリティ確認は未完了。結果不明POSTの切断注入と同時利用者のブラウザー競合も未検証。
+実行できなかった確認（過去のDev Container）: `npm run test:e2e`はChromium起動時に共有ライブラリ不足で停止。当時はroot操作による依存追加を行っていない。画面/API/SSE/手動handoffはHTTPスモーク済みだが、実ブラウザーでのレイアウト・アクセシビリティ確認は未完了。結果不明POSTの切断注入と同時利用者のブラウザー競合も未検証。これらの結果を現在の環境での合否と解釈しない。
+
+## R0: 汎用ハーネスの要件再整理（2026-10-19）
+
+- [x] 汎用ハーネスをagentstack自体に持たせる方向、開発支援/承認付き業務フロー、Studio環境・ライセンス利用可能の申告を確認。
+- [x] 正本を1.1の要件案に改訂。現状差分、用語、UC01/02、HR01〜12/NFR01〜03、AT23〜27、未決事項Q01〜06、R0とM2-Hを追加。
+- [x] アーキテクチャ、接続準備状況、判断記録、運用境界を同期。実装/目標/履歴/未検証を分離。
+- [ ] R0担当者名・レビュー日、UC02の具体的操作と副作用を確定（Q01）。
+- [ ] 初期runtime/方式を比較し、根拠と契約試験計画を承認（Q02）。
+- [ ] Session/Runと版の関係、完全な状態遷移、認証/隔離/保持の境界を確定（Q03/04）。
+- [ ] 性能・費用・復旧・保持の数値、評価ケース、MVP/backlog/概算を確定（Q05）。
+- [ ] Must全件の受入条件・検証方法・追跡をレビューし、人間が要件ベースラインを承認。
+
+文書草案の作成はR0全工程の完了を意味しない。実装、DB schema/migration、runtime導入、実接続・課金・本番公開は今回変更していない。
+
+## 実装着手前のゲート
+
+M2前にM1のE2E合格とレビューを記録する（Q06）。M2-H前にR0承認とM2基盤、M3前にM2-Hと実認証/隔離の準備を完了する。M3では選定runtime1つの承認済み範囲だけを検証し、未確認能力はdisabledを維持する。目標仕様のチェックリストを実装実績へ転記しない。
 
 ## 次の作業
 
-1. Dev ContainerにPlaywright Chromium依存を追加し、M1 E2Eを実行。
-2. E2Eで予算判断、競合回答、結果不明POST、再起動復旧、監査表示を拡張。
-3. M2へ進む前にM1のE2E合格とレビューを完了。
+1. R0の担当者・レビュー日とUC02の具体的操作を決め、Q01〜05を順に解消する。初期runtimeを推測で決めない。
+2. 並行して現在のOS/Node/PostgreSQL/Playwrightの前提を確認し、専用DBでM1 E2Eを実行する。過去のDev Container対処をmacOSへ機械的に適用しない。
+3. 予算判断、競合回答、結果不明POST、再起動復旧、監査表示の未検証項目を確認し、必要な試験を追加する。
+4. R0の承認とM1合格後、M2→M2-H→M3の依存付き実装計画へ進む。
