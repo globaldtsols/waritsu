@@ -55,7 +55,8 @@ test('question, approval, five-slot queue, termination evidence, and persistence
   await expect(page.getByText('稼働枠が埋まっているため、Taskをキューに保持しました。')).toBeVisible();
   await expect(secondQueuedTask).toContainText('キュー');
 
-  const pmSlot = page.locator('.slot-card').filter({ hasText: '実装作業を分解する' });
+  const pmSlot = page.locator('.slot-card[aria-label="枠3 PMのセッション詳細"]');
+  await expect(pmSlot).toContainText('実装作業を分解する');
   await pmSlot.click();
   await page.getByRole('dialog').getByRole('button', { name: 'モック終了を記録' }).click();
   await expect.poll(async () => {
