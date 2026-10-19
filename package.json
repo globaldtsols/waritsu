@@ -9,6 +9,7 @@
     "worker": "node --env-file=.env.local --import tsx worker/index.ts",
     "test": "vitest run",
     "test:integration": "node --env-file=.env.local --import tsx scripts/database-check.ts",
+    "test:workflow": "node --env-file=.env.local --import tsx scripts/workflow-check.ts",
     "test:e2e": "node --env-file=.env.local --import tsx scripts/e2e.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"

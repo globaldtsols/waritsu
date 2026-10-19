@@ -57,6 +57,17 @@ export async function POST(
         [id, current.version],
       );
       if (changed.rowCount !== 1) throw new Error('Interaction changed while deciding');
+      const toolCall = await client.query(
+        `SELECT id, action_digest FROM tool_calls WHERE interaction_id = $1 AND state = 'approval_pending' FOR UPDATE`,
+        [id],
+      );
+      if (toolCall.rowCount) {
+        await client.query(
+          `INSERT INTO tool_approvals (id, tool_call_id, interaction_id, action_digest, decision, human_actor_id, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [randomUUID(), toolCall.rows[0].id, id, toolCall.rows[0].action_digest, body.data.decision, actor.id, current.expires_at],
+        );
+      }
       await client.query('INSERT INTO outbox (command_id) VALUES ($1)', [commandId]);
       await client.query(
         `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)

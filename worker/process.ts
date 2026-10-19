@@ -1,0 +1,140 @@
+import type { PoolClient } from 'pg';
+import { actionDigest } from '../src/domain/action-digest';
+import { withTransaction } from '../src/server/db';
+
+export async function processOne(): Promise<boolean> {
+  return withTransaction(async (client) => {
+    const result = await client.query(`
+      SELECT o.command_id, c.session_id, c.interaction_id, c.task_id, c.request_version,
+        c.command_type, c.payload
+      FROM outbox o
+      JOIN commands c ON c.id = o.command_id
+      WHERE o.status = 'pending'
+      ORDER BY o.created_at
+        FOR UPDATE OF o SKIP LOCKED
+      LIMIT 1
+    `);
+    if (!result.rowCount) return false;
+
+    const command = result.rows[0];
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [command.session_id]);
+    const decision = command.payload.decision as string | undefined;
+    const nextSessionState = ['permission_decision', 'budget_decision'].includes(command.command_type) && decision === 'deny'
+      ? 'blocked'
+      : 'running';
+
+    if (command.interaction_id) {
+      const interaction = await client.query(
+        `UPDATE interaction_requests SET state = 'resolved'
+         WHERE id = $1 AND state = 'responding' AND version = $2`,
+        [command.interaction_id, command.request_version],
+      );
+      if (interaction.rowCount !== 1) {
+        await client.query("UPDATE commands SET state = 'failed' WHERE id = $1", [command.command_id]);
+        await client.query(
+          "UPDATE outbox SET status = 'completed', processed_at = NOW() WHERE command_id = $1",
+          [command.command_id],
+        );
+        return true;
+      }
+    }
+
+    const toolOutcome = command.command_type === 'permission_decision' && command.interaction_id
+      ? await executeApprovedTool(client, command.interaction_id as string, decision)
+      : null;
+
+    if (toolOutcome) {
+      await client.query(
+        `UPDATE sessions SET state = $2, last_response_at = NOW(), last_synced_at = NOW(), version = version + 1
+         WHERE id = $1`,
+        [command.session_id, toolOutcome.sessionState],
+      );
+    } else if (command.command_type === 'complete_session') {
+      await client.query(
+        `UPDATE sessions SET state = 'completed', termination_evidence = 'mock_adapter_completed',
+         released_at = NOW(), last_synced_at = NOW(), version = version + 1 WHERE id = $1`,
+        [command.session_id],
+      );
+      await client.query('UPDATE slot_reservations SET released_at = NOW() WHERE session_id = $1 AND released_at IS NULL', [command.session_id]);
+      await client.query("UPDATE tasks SET status = 'review_pending', updated_at = NOW() WHERE id = $1", [command.task_id]);
+    } else {
+      await client.query(
+        `UPDATE sessions SET state = $2, last_response_at = NOW(), last_synced_at = NOW(), version = version + 1
+         WHERE id = $1`,
+        [command.session_id, nextSessionState],
+      );
+      if (command.command_type === 'start_task') {
+        await client.query("UPDATE tasks SET status = 'in_progress', updated_at = NOW() WHERE id = $1", [command.task_id]);
+      }
+    }
+    await client.query(
+      `UPDATE commands SET state = $2 WHERE id = $1`,
+      [command.command_id, toolOutcome?.commandState ?? 'delivered_observed'],
+    );
+    await client.query(
+      `UPDATE outbox SET status = 'completed', attempts = attempts + 1, processed_at = NOW()
+       WHERE command_id = $1`,
+      [command.command_id],
+    );
+    await client.query(
+      `INSERT INTO session_events (session_id, event_type, summary)
+       VALUES ($1, 'mock_observed', $2)`,
+      [command.session_id, toolOutcome ? toolOutcome.summary : command.command_type === 'answer_question'
+        ? 'モックセッションが回答を受信し、作業を再開'
+        : command.command_type === 'start_task'
+          ? '空き枠を予約し、モックTaskを開始'
+          : command.command_type === 'complete_session'
+            ? 'モック実行の終了を確認し、枠を解放'
+            : `モックセッションが人間の判断を反映し、${nextSessionState === 'running' ? '作業を再開' : '停止状態を維持'}`],
+    );
+    await client.query(
+      `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
+       VALUES ('mock-worker', 'system', 'mock_delivery_observed', $1, $2::jsonb)`,
+      [command.command_id, JSON.stringify({ sessionId: command.session_id, state: toolOutcome?.sessionState ?? nextSessionState, toolCallState: toolOutcome?.toolCallState })],
+    );
+    return true;
+  });
+}
+
+type ToolOutcome = { sessionState: string; toolCallState: string; commandState: string; summary: string };
+
+async function executeApprovedTool(client: PoolClient, interactionId: string, decision: string | undefined): Promise<ToolOutcome | null> {
+  const found = await client.query(
+    `SELECT tc.id, tc.tool_name, tc.arguments, tc.action_digest, tc.fault_injection, td.version AS tool_version,
+       ta.id AS approval_id, ta.action_digest AS approved_digest, ta.decision, ta.expires_at, ta.consumed_at
+     FROM tool_calls tc
+     JOIN tool_definitions td ON td.name = tc.tool_name
+     LEFT JOIN tool_approvals ta ON ta.tool_call_id = tc.id
+     WHERE tc.interaction_id = $1 AND tc.state = 'approval_pending' FOR UPDATE OF tc`,
+    [interactionId],
+  );
+  if (!found.rowCount) return null;
+  const call = found.rows[0];
+  const finish = async (toolCallState: string, result: object) => {
+    await client.query(
+      'UPDATE tool_calls SET state = $2, result = $3::jsonb, updated_at = NOW() WHERE id = $1',
+      [call.id, toolCallState, JSON.stringify(result)],
+    );
+  };
+  if (decision !== 'allow' || call.decision !== 'allow') {
+    await finish('rejected', { reason: 'human_denied' });
+    return { sessionState: 'running', toolCallState: 'rejected', commandState: 'delivered_observed', summary: 'Tool実行は拒否されました。モックAIは別案で作業を継続' };
+  }
+  const currentDigest = actionDigest(call.tool_name, Number(call.tool_version), call.arguments);
+  if (call.consumed_at || new Date(call.expires_at).getTime() <= Date.now()
+    || call.approved_digest !== call.action_digest || currentDigest !== call.approved_digest) {
+    await finish('failed', { reason: 'approval_not_valid_for_action' });
+    return { sessionState: 'blocked', toolCallState: 'failed', commandState: 'failed', summary: '承認内容と操作が一致しないため、Toolを実行せず停止' };
+  }
+  await client.query('UPDATE tool_approvals SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL', [call.approval_id]);
+  await client.query(
+    `UPDATE mock_tickets SET status = $2, comment = $3, applied_by_tool_call = $4, updated_at = NOW() WHERE ticket_id = $1`,
+    [call.arguments.ticketId, call.arguments.status, call.arguments.comment ?? '', call.id],
+  );
+  if (call.fault_injection === 'outcome_unknown') {
+    await finish('outcome_unknown', { reason: 'mock_response_lost' });
+    return { sessionState: 'unknown', toolCallState: 'outcome_unknown', commandState: 'outcome_unknown', summary: 'Tool応答を受信できず結果不明。自動再送せず、照合まで枠を保持' };
+  }
+  await finish('succeeded', { ticketId: call.arguments.ticketId, status: call.arguments.status });
+  return { sessionState: 'running', toolCallState: 'succeeded', commandState: 'delivered_observed', summary: `承認済みToolを1回実行（${call.arguments.ticketId} → ${call.arguments.status}）` };
+}

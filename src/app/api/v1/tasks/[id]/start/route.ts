@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { capabilityEnabled } from '@/contracts/agent-adapter';
 import { AuthenticationError, getLocalActor } from '@/server/auth';
 import { ensureDatabase, withTransaction } from '@/server/db';
 
@@ -26,20 +27,36 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         return { commandId: prior.rows[0].id as string, replayed: true as const };
       }
 
-      const task = await client.query('SELECT id, status FROM tasks WHERE id = $1 FOR UPDATE', [taskId]);
+      const task = await client.query(
+        `SELECT t.id, t.status, t.assignee_role, t.requirement_version_id, v.status AS requirement_status
+         FROM tasks t LEFT JOIN artifact_versions v ON v.id = t.requirement_version_id
+         WHERE t.id = $1 FOR UPDATE OF t`,
+        [taskId],
+      );
       if (!task.rowCount) return { missing: true as const };
-      if (task.rows[0].status !== 'queued') return { notQueued: true as const };
+      const current = task.rows[0];
+      if (!['queued', 'changes_requested'].includes(current.status)) return { notQueued: true as const };
+      if (current.requirement_version_id && current.requirement_status !== 'approved') return { notApproved: true as const };
+      const pendingDependencies = await client.query(
+        `SELECT COUNT(*)::int AS count FROM task_dependencies d JOIN tasks t ON t.id = d.depends_on_task_id
+         WHERE d.task_id = $1 AND t.status <> 'completed'`,
+        [taskId],
+      );
+      if (pendingDependencies.rows[0].count > 0) return { dependenciesPending: true as const };
 
       const slot = await client.query(`
-        SELECT s.slot_number FROM agent_slots s
-        WHERE s.enabled AND NOT EXISTS (
+        SELECT s.slot_number, s.provider, d.id AS definition_id, d.model
+        FROM agent_slots s
+        LEFT JOIN agent_definition_versions d ON d.role = s.role AND d.status = 'active'
+        WHERE s.enabled AND s.mode = 'mock' AND ($1::text IS NULL OR s.role = $1) AND NOT EXISTS (
           SELECT 1 FROM slot_reservations r
           WHERE r.slot_number = s.slot_number AND r.released_at IS NULL
         )
         ORDER BY s.slot_number
         LIMIT 1
         FOR UPDATE OF s SKIP LOCKED
-      `);
+      `, [current.assignee_role]);
+      if (slot.rowCount && !capabilityEnabled(slot.rows[0].provider, 'start')) return { unsupported: true as const };
       if (!slot.rowCount) {
         await client.query(
           `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
@@ -53,12 +70,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       const sessionId = randomUUID();
       const commandId = randomUUID();
       await client.query(
-        `INSERT INTO sessions (id, slot_number, task_id, state) VALUES ($1, $2, $3, 'starting')`,
-        [sessionId, slotNumber, taskId],
+        `INSERT INTO sessions (id, slot_number, task_id, state, agent_definition_version_id, input_artifact_version_id, model)
+         VALUES ($1, $2, $3, 'starting', $4, $5, $6)`,
+        [sessionId, slotNumber, taskId, slot.rows[0].definition_id, current.requirement_version_id, slot.rows[0].model],
       );
       await client.query('INSERT INTO slot_reservations (slot_number, session_id) VALUES ($1, $2)', [slotNumber, sessionId]);
       await client.query(
-        `UPDATE tasks SET status = 'in_progress', assignee_slot = $2, updated_at = NOW() WHERE id = $1 AND status = 'queued'`,
+        `UPDATE tasks SET status = 'in_progress', assignee_slot = $2, blocked_reason = NULL, updated_at = NOW() WHERE id = $1`,
         [taskId, slotNumber],
       );
       await client.query(
@@ -70,7 +88,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       await client.query(
         `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
          VALUES ($1, $2, 'mock_task_start_requested', $3, $4::jsonb)`,
-        [actor.id, actor.role, taskId, JSON.stringify({ sessionId, slotNumber, commandId })],
+        [actor.id, actor.role, taskId, JSON.stringify({ sessionId, slotNumber, commandId, agentDefinitionVersionId: slot.rows[0].definition_id, inputArtifactVersionId: current.requirement_version_id })],
       );
       return { commandId, sessionId, slotNumber, replayed: false as const };
     });
@@ -78,6 +96,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if ('conflict' in result) return NextResponse.json({ error: 'Idempotency-Key was already used with another payload' }, { status: 409 });
     if ('missing' in result) return NextResponse.json({ error: 'Task not found' }, { status: 404 });
     if ('notQueued' in result) return NextResponse.json({ error: 'Task is not queued' }, { status: 409 });
+    if ('notApproved' in result) return NextResponse.json({ error: 'Task requirement version is not approved' }, { status: 409 });
+    if ('dependenciesPending' in result) return NextResponse.json({ error: 'Task dependencies are not completed' }, { status: 409 });
+    if ('unsupported' in result) return NextResponse.json({ error: 'Provider capability is not verified' }, { status: 409 });
     if ('queued' in result) return NextResponse.json({ state: 'queued', reason: 'no_free_slot' }, { status: 202 });
     return NextResponse.json({ ...result, state: 'starting' }, { status: result.replayed ? 200 : 202 });
   } catch (error) {

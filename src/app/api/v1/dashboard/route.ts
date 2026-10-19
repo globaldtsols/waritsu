@@ -13,6 +13,8 @@ export async function GET() {
         SELECT s.slot_number, s.role, s.label, s.provider, s.mode,
           se.id AS session_id, se.state AS session_state, se.started_at,
           se.last_response_at, se.last_synced_at, se.released_at,
+          se.agent_definition_version_id, se.model, se.input_artifact_version_id,
+          d.version_number AS definition_version,
           t.id AS task_id, t.title AS task_title, t.status AS task_status, t.priority,
            mh.draft_text AS manual_draft_text, mh.saved_at AS manual_saved_at,
            mh.copied_at AS manual_copied_at, mh.reported_applied_at AS manual_reported_at,
@@ -22,6 +24,7 @@ export async function GET() {
         LEFT JOIN sessions se ON se.id = sr.session_id
         LEFT JOIN tasks t ON t.id = se.task_id
         LEFT JOIN manual_handoffs mh ON mh.session_id = se.id
+        LEFT JOIN agent_definition_versions d ON d.id = se.agent_definition_version_id
         ORDER BY s.slot_number
       `),
       query(`
@@ -65,6 +68,10 @@ export async function GET() {
           startedAt: row.started_at,
           lastResponseAt: row.last_response_at,
           lastSyncedAt: row.last_synced_at,
+          agentDefinitionVersionId: row.agent_definition_version_id,
+          definitionVersion: row.definition_version ? Number(row.definition_version) : null,
+          model: row.model,
+          inputArtifactVersionId: row.input_artifact_version_id,
         } : null,
         task: row.task_id ? {
           id: row.task_id,
@@ -112,15 +119,53 @@ export async function GET() {
         createdAt: row.created_at,
       })),
       tasks: (await query(`
-        SELECT id, title, status, priority, assignee_slot, updated_at
-        FROM tasks ORDER BY CASE status WHEN 'in_progress' THEN 0 WHEN 'review_pending' THEN 1 WHEN 'queued' THEN 2 ELSE 3 END, updated_at DESC
+        SELECT t.id, t.title, t.status, t.priority, t.assignee_slot, t.updated_at, t.assignee_role,
+          t.requirement_version_id, t.acceptance_criteria, t.blocked_reason,
+          COALESCE(ARRAY_AGG(d.depends_on_task_id) FILTER (WHERE d.depends_on_task_id IS NOT NULL), '{}') AS depends_on
+        FROM tasks t LEFT JOIN task_dependencies d ON d.task_id = t.id
+        GROUP BY t.id
+        ORDER BY CASE t.status WHEN 'in_progress' THEN 0 WHEN 'review_pending' THEN 1 WHEN 'queued' THEN 2 ELSE 3 END, t.updated_at DESC, t.id
       `)).rows.map((row) => ({
         id: row.id,
         title: row.title,
         status: row.status,
         priority: row.priority,
         assigneeSlot: row.assignee_slot ? Number(row.assignee_slot) : null,
+        assigneeRole: row.assignee_role,
+        requirementVersionId: row.requirement_version_id,
+        acceptanceCriteria: row.acceptance_criteria,
+        blockedReason: row.blocked_reason,
+        dependsOn: row.depends_on,
         updatedAt: row.updated_at,
+      })),
+      artifacts: (await query(`
+        SELECT a.id AS artifact_id, a.kind, a.title, v.id, v.version_number, v.content, v.status,
+          v.parent_version_ids, v.author_type, v.created_at
+        FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
+        ORDER BY a.created_at, a.id, v.version_number DESC
+      `)).rows.map((row) => ({
+        artifactId: row.artifact_id,
+        kind: row.kind,
+        title: row.title,
+        versionId: row.id,
+        versionNumber: Number(row.version_number),
+        content: row.content,
+        status: row.status,
+        parentVersionIds: row.parent_version_ids,
+        authorType: row.author_type,
+        createdAt: row.created_at,
+      })),
+      toolCalls: (await query(`
+        SELECT id, session_id, tool_name, arguments, action_digest, state, created_at
+        FROM tool_calls ORDER BY created_at DESC LIMIT 20
+      `)).rows.map((row) => ({
+        id: row.id,
+        sessionId: row.session_id,
+        toolName: row.tool_name,
+        arguments: row.arguments,
+        actionDigest: row.action_digest,
+        state: row.state,
+        createdAt: row.created_at,
       })),
     });
   } catch (error) {
