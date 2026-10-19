@@ -27,6 +27,7 @@ npm run worker
 npm run typecheck
 npm test
 npm run test:integration
+npm run test:workflow
 npm run test:e2e
 npm run build
 npm audit
@@ -41,3 +42,4 @@ Playwright E2EはPostgreSQLに専用DBを作成/削除する権限とChromiumの
 - 利用量は「未取得」と表示し、外部接続はすべて無効です。
 - ローカルDBはDocker volumeに残ります。テスト専用E2E DB以外を自動削除しません。
 - M0/M1の進捗と未検証事項は[開発進捗](docs/development-progress.md)を参照してください。
+- M2/M2-Hのモック実装で置いた仮の判断は[仮実装・判断待ち一覧](docs/provisional-decisions.md)にあります。
