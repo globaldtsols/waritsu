@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-type ViewId = 'overview' | 'sessions' | 'tasks' | 'activity';
+type ViewId = 'overview' | 'sessions' | 'workflow' | 'tasks' | 'activity';
 type Interaction = {
   id: string;
   kind: 'question' | 'permission' | 'budget';
@@ -52,6 +52,9 @@ type Slot = {
     startedAt: string;
     lastResponseAt: string | null;
     lastSyncedAt: string;
+    definitionVersion: number | null;
+    model: string | null;
+    inputArtifactVersionId: string | null;
   };
   task: null | { id: string; title: string; status: string; priority: string };
   manualHandoff: null | {
@@ -68,7 +71,33 @@ type Task = {
   status: string;
   priority: string;
   assigneeSlot: number | null;
+  assigneeRole: string | null;
+  requirementVersionId: string | null;
+  acceptanceCriteria: string;
+  blockedReason: string | null;
+  dependsOn: string[];
   updatedAt: string;
+};
+type ArtifactVersion = {
+  artifactId: string;
+  kind: 'plan' | 'business_requirement' | 'development_requirement';
+  title: string;
+  versionId: string;
+  versionNumber: number;
+  content: { summary: string; items: string[]; assumptions: string[] };
+  status: 'draft' | 'approved' | 'rejected' | 'superseded' | 'upstream_changed';
+  parentVersionIds: string[];
+  authorType: 'human' | 'mock_ai';
+  createdAt: string;
+};
+type ToolCall = {
+  id: string;
+  sessionId: string;
+  toolName: string;
+  arguments: Record<string, string>;
+  actionDigest: string;
+  state: string;
+  createdAt: string;
 };
 type TimelineEvent = {
   id: number;
@@ -96,11 +125,14 @@ type DashboardData = {
   events: TimelineEvent[];
   audits: AuditEvent[];
   tasks: Task[];
+  artifacts: ArtifactVersion[];
+  toolCalls: ToolCall[];
 };
 
 const navItems: { id: ViewId; label: string; icon: typeof PanelsTopLeft }[] = [
   { id: 'overview', label: 'ダッシュボード', icon: PanelsTopLeft },
   { id: 'sessions', label: 'セッション', icon: Command },
+  { id: 'workflow', label: '企画・要件', icon: FileCheck2 },
   { id: 'tasks', label: '作業キュー', icon: ListTodo },
   { id: 'activity', label: 'アクティビティ', icon: Activity },
 ];
@@ -124,7 +156,28 @@ const taskLabels: Record<string, string> = {
   in_progress: '進行中',
   review_pending: 'レビュー待ち',
   blocked: 'ブロック',
+  changes_requested: '差戻し',
   completed: '完了',
+};
+const artifactKindLabels: Record<ArtifactVersion['kind'], string> = {
+  plan: '企画',
+  business_requirement: '業務要求',
+  development_requirement: '開発要件',
+};
+const artifactStatusLabels: Record<ArtifactVersion['status'], string> = {
+  draft: '承認待ち',
+  approved: '承認済み',
+  rejected: '差戻し',
+  superseded: '旧版',
+  upstream_changed: '上流変更',
+};
+const toolCallLabels: Record<string, string> = {
+  approval_pending: '承認待ち',
+  rejected: '拒否',
+  succeeded: '実行済み',
+  failed: '未実行（承認不一致）',
+  outcome_unknown: '結果不明',
+  not_applied: '未反映',
 };
 const eventIcons: Record<string, typeof Activity> = {
   question_asked: MessageCircleQuestion,
@@ -226,7 +279,7 @@ export function Dashboard() {
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
-  async function submitAction(path: string, payload: object) {
+  async function submitAction(path: string, payload: object, successMessage?: string) {
     setBusy(true);
     try {
       const response = await fetch(path, {
@@ -241,6 +294,7 @@ export function Dashboard() {
       if (!response.ok) throw new Error(body.error ?? '操作を受け付けられません');
       setToast(body.state === 'queued'
         ? '稼働枠が埋まっているため、Taskをキューに保持しました。'
+        : successMessage ? successMessage
         : body.replayed
           ? '同じ操作はすでに受け付け済みです。'
           : '操作を受け付けました。モック処理の観測結果を待っています。');
@@ -386,13 +440,18 @@ export function Dashboard() {
 
           {(view === 'overview' || view === 'tasks') && (
             <div className="section lower-grid">
-              <TasksPanel tasks={data?.tasks ?? []} slots={data?.slots ?? []} busy={busy} onStart={(task) => void submitAction(`/api/v1/tasks/${task.id}/start`, {})} />
+              <TasksPanel tasks={data?.tasks ?? []} slots={data?.slots ?? []} busy={busy} onStart={(task) => void submitAction(`/api/v1/tasks/${task.id}/start`, {})} onReview={(task, result) => void submitAction(`/api/v1/tasks/${task.id}/reviews`, {
+                result,
+                evidence: result === 'pass' ? '受入条件を画面で確認（デモ）' : '受入条件を満たさないため差戻し（デモ）',
+              }, result === 'pass' ? 'Taskを検証合格として記録しました。' : 'Taskを差戻しとして記録しました。')} />
               {view === 'overview' && <ActivityPanel events={data?.events ?? []} audits={data?.audits ?? []} onOpenSession={(id) => {
                 const slot = data?.slots.find((item) => item.session?.id === id);
                 if (slot) setActiveSlot(slot);
               }} />}
             </div>
           )}
+
+          {view === 'workflow' && <WorkflowPanel artifacts={data?.artifacts ?? []} busy={busy} onSubmit={(path, payload, message) => void submitAction(path, payload, message)} />}
 
           {view === 'activity' && <section className="section"><ActivityPanel events={data?.events ?? []} audits={data?.audits ?? []} onOpenSession={(id) => {
             const slot = data?.slots.find((item) => item.session?.id === id);
@@ -421,6 +480,13 @@ export function Dashboard() {
         events={data?.events.filter((event) => event.sessionId === activeSlot.session?.id) ?? []}
         onClose={() => setActiveSlot(null)}
         onComplete={() => activeSlot.session && void submitAction(`/api/v1/sessions/${activeSlot.session.id}/complete`, {})}
+        toolCalls={data?.toolCalls.filter((call) => call.sessionId === activeSlot.session?.id) ?? []}
+        onProposeTool={(faultInjection) => activeSlot.session && void submitAction(`/api/v1/sessions/${activeSlot.session.id}/tool-calls`, {
+          toolName: 'mock_ticket_update',
+          arguments: { ticketId: 'DEMO-101', status: 'done', comment: 'デモ: 実装完了' },
+          faultInjection,
+        }, 'Tool実行の承認要求を作成しました。要対応キューで判断してください。')}
+        onReconcile={(call) => void submitAction(`/api/v1/tool-calls/${call.id}/reconcile`, {}, '結果不明のTool実行を照合しました。再送はしていません。')}
         busy={busy}
       />}
       {toast && <div className="toast" role="status"><Check size={15} />{toast}</div>}
@@ -473,15 +539,17 @@ function SlotCard({ slot, onOpen }: { slot: Slot; onOpen: () => void }) {
   );
 }
 
-function TasksPanel({ tasks, slots, busy, onStart }: { tasks: Task[]; slots: Slot[]; busy: boolean; onStart: (task: Task) => void }) {
+function TasksPanel({ tasks, slots, busy, onStart, onReview }: { tasks: Task[]; slots: Slot[]; busy: boolean; onStart: (task: Task) => void; onReview: (task: Task, result: 'pass' | 'fail') => void }) {
   return (
     <section className="panel" aria-labelledby="tasks-heading">
       <div className="panel-heading"><h2 className="panel-title" id="tasks-heading"><ListTodo size={14} /> Task状況</h2><span className="metric-hint">{tasks.length}件</span></div>
       <div className="panel-body">
         {tasks.length ? tasks.map((task) => (
           <div className="task-row" key={task.id}>
-            <div><div className="task-title" title={task.title}>{task.title}</div><div className="task-meta">{task.assigneeSlot ? `枠 ${String(task.assigneeSlot).padStart(2, '0')}` : '担当未割当'} · 優先度 {task.priority} · {formatTime(task.updatedAt)}</div></div>
-            {task.status === 'queued' ? (
+            <div><div className="task-title" title={task.title}>{task.title}</div><div className="task-meta">{task.assigneeSlot ? `枠 ${String(task.assigneeSlot).padStart(2, '0')}` : '担当未割当'} · 優先度 {task.priority} · {formatTime(task.updatedAt)}{task.dependsOn.length ? ` · 依存 ${task.dependsOn.length}件` : ''}{task.blockedReason === 'upstream_changed' ? ' · 上流成果物が変更されました' : ''}</div></div>
+            {task.status === 'review_pending' ? (
+              <span className="manual-actions"><button className="button" disabled={busy} onClick={() => onReview(task, 'pass')}><Check size={13} />合格</button><button className="button" disabled={busy} onClick={() => onReview(task, 'fail')}>差戻し</button></span>
+            ) : ['queued', 'changes_requested'].includes(task.status) ? (
               <button className="button" disabled={busy} onClick={() => onStart(task)} title={slots.every((slot) => slot.session) ? '枠が埋まっている場合も、サーバー側でキューに保持します' : '利用可能な枠で開始'}><ArrowDownRight size={13} />{slots.every((slot) => slot.session) ? 'キュー' : '開始'}</button>
             ) : <span className={`task-state ${task.status}`}>{taskLabels[task.status] ?? task.status}</span>}
           </div>
@@ -585,7 +653,16 @@ function InteractionDialog({
   );
 }
 
-function SessionDialog({ slot, events, onClose, onComplete, busy }: { slot: Slot; events: TimelineEvent[]; onClose: () => void; onComplete: () => void; busy: boolean }) {
+function SessionDialog({ slot, events, onClose, onComplete, toolCalls, onProposeTool, onReconcile, busy }: {
+  slot: Slot;
+  events: TimelineEvent[];
+  onClose: () => void;
+  onComplete: () => void;
+  toolCalls: ToolCall[];
+  onProposeTool: (faultInjection: 'none' | 'outcome_unknown') => void;
+  onReconcile: (call: ToolCall) => void;
+  busy: boolean;
+}) {
   const session = slot.session;
   return (
     <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -597,8 +674,25 @@ function SessionDialog({ slot, events, onClose, onComplete, busy }: { slot: Slot
             <div className="detail-row"><span className="detail-label">状態</span><span className="detail-value">{session ? statusLabel(session.state) : '空き枠'}</span></div>
             <div className="detail-row"><span className="detail-label">担当Task</span><span className="detail-value">{slot.task?.title ?? '割当なし'}</span></div>
             <div className="detail-row"><span className="detail-label">開始時刻</span><span className="detail-value">{formatTime(session?.startedAt)} · Asia/Tokyo</span></div>
+            <div className="detail-row"><span className="detail-label">Agent定義</span><span className="detail-value">{session?.definitionVersion ? `v${session.definitionVersion} · ${session.model ?? 'モデル未記録'}` : '未記録'}</span></div>
+            <div className="detail-row"><span className="detail-label">入力成果物版</span><span className="detail-value">{session?.inputArtifactVersionId ?? 'なし（デモ初期データ）'}</span></div>
             <div className="detail-row"><span className="detail-label">利用量</span><span className="detail-value">未取得</span></div>
           </div>
+          {slot.role === 'engineer' && session && (
+            <section className="manual-handoff" aria-labelledby="tool-calls-heading">
+              <div className="section-heading"><h3 className="section-title" id="tool-calls-heading"><ShieldCheck size={14} /> 承認付きTool（模擬）</h3><span className="kind-label">外部送信なし</span></div>
+              {toolCalls.length ? <div className="panel-body">{toolCalls.map((call) => (
+                <div className="task-row" key={call.id}>
+                  <div><div className="task-title">{call.toolName} · {call.arguments.ticketId} → {call.arguments.status}</div><div className="task-meta">{toolCallLabels[call.state] ?? call.state} · digest {call.actionDigest.slice(0, 12)}</div></div>
+                  {call.state === 'outcome_unknown' && <button className="button" disabled={busy} onClick={() => onReconcile(call)}>照合する</button>}
+                </div>
+              ))}</div> : <div className="empty-state">Tool実行の提案はありません。</div>}
+              {session.state === 'running' && <div className="manual-actions">
+                <button className="button" disabled={busy} onClick={() => onProposeTool('none')}>Tool実行を提案</button>
+                <button className="button" disabled={busy} onClick={() => onProposeTool('outcome_unknown')}>結果不明を注入して提案</button>
+              </div>}
+            </section>
+          )}
           {slot.mode === 'manual' && session && <ManualHandoffPanel sessionId={session.id} handoff={slot.manualHandoff} />}
           <div className="section-heading" style={{ marginTop: 19 }}><h3 className="section-title"><Activity size={14} /> イベント時系列</h3><span className="kind-label">公開イベント</span></div>
           {events.length ? <div className="panel-body">{events.map((event) => <div className="activity-row" key={event.id}><span className="activity-icon"><CheckCheck size={13} /></span><span className="activity-copy"><span className="activity-message">{event.summary}</span><span className="activity-meta">{formatTime(event.createdAt)} · {event.source === 'manual' ? '手動確認' : 'デモデータ'}</span></span></div>)}</div> : <div className="empty-state">このセッションのイベントはまだありません。</div>}
@@ -666,6 +760,70 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
         <button className="button" onClick={() => void submit('report_applied')} disabled={busy || !copiedAt || !!reportedAt}><FileCheck2 size={13} />反映を申告</button>
       </div>
       <p className="dialog-note" role="status">{notice || (reportedAt ? '自己申告済み · 外部未確認' : copiedAt ? `コピー記録 ${formatTime(copiedAt)} · 未送信` : handoff?.savedAt ? `DB保存 ${formatTime(handoff.savedAt)} · v${version}` : 'コピーや自己申告は外部配信の証跡ではありません。')}</p>
+    </section>
+  );
+}
+
+function WorkflowPanel({ artifacts, busy, onSubmit }: { artifacts: ArtifactVersion[]; busy: boolean; onSubmit: (path: string, payload: object, message: string) => void }) {
+  const [goal, setGoal] = useState('');
+  const [constraints, setConstraints] = useState('');
+  const [revising, setRevising] = useState<string | null>(null);
+  const [revision, setRevision] = useState('');
+  const latest = artifacts.filter((version, index) => artifacts.findIndex((item) => item.artifactId === version.artifactId) === index);
+
+  return (
+    <section className="section" aria-labelledby="workflow-heading">
+      <div className="section-heading">
+        <div>
+          <h2 className="section-title" id="workflow-heading"><FileCheck2 size={15} /> 企画・要件・Task</h2>
+          <p className="section-subtitle">成果物は版を追加し、人間が承認した最新版だけから次の工程へ進みます。草案は定型のモック生成です。</p>
+        </div>
+      </div>
+      <div className="panel">
+        <div className="panel-heading"><h3 className="panel-title">執行役への入力</h3><span className="kind-label">デモ</span></div>
+        <div className="panel-body">
+          <label className="field-label" htmlFor="executive-goal">目的</label>
+          <textarea id="executive-goal" className="textarea" value={goal} onChange={(event) => setGoal(event.target.value)} maxLength={4000} />
+          <label className="field-label" htmlFor="executive-constraints">制約</label>
+          <textarea id="executive-constraints" className="textarea" value={constraints} onChange={(event) => setConstraints(event.target.value)} maxLength={4000} />
+          <div className="manual-actions"><button className="button" disabled={busy || !goal.trim()} onClick={() => {
+            onSubmit('/api/v1/executive/messages', { goal, constraints }, '企画・業務要求の草案を保存しました。承認してください。');
+            setGoal('');
+            setConstraints('');
+          }}>草案を作成</button></div>
+        </div>
+      </div>
+      {latest.length ? latest.map((version) => (
+        <article className="panel" key={version.artifactId} aria-label={`${artifactKindLabels[version.kind]} ${version.title}`} style={{ marginTop: 12 }}>
+          <div className="panel-heading"><h3 className="panel-title">{artifactKindLabels[version.kind]} · {version.title}</h3><span className={`task-state ${version.status === 'approved' ? 'completed' : version.status === 'draft' ? 'review_pending' : 'blocked'}`}>v{version.versionNumber} · {artifactStatusLabels[version.status]}</span></div>
+          <div className="panel-body">
+            <p className="queue-prompt">{version.content.summary}</p>
+            {version.content.items.map((item) => <div className="task-meta" key={item}>・{item}</div>)}
+            {version.content.assumptions.map((item) => <div className="task-meta" key={item}>仮定: {item}</div>)}
+            <div className="task-meta">作成: {version.authorType === 'mock_ai' ? 'モックAI' : '人間'} · {formatTime(version.createdAt)}</div>
+            <div className="manual-actions">
+              {version.status === 'draft' && <>
+                <button className="button" disabled={busy} onClick={() => onSubmit(`/api/v1/artifact-versions/${version.versionId}/decisions`, { decision: 'approve' }, '成果物の版を承認しました。')}><Check size={13} />承認</button>
+                <button className="button" disabled={busy} onClick={() => onSubmit(`/api/v1/artifact-versions/${version.versionId}/decisions`, { decision: 'reject' }, '成果物の版を差し戻しました。')}>差戻し</button>
+              </>}
+              {version.status === 'approved' && version.kind === 'business_requirement' && <button className="button" disabled={busy} onClick={() => onSubmit(`/api/v1/artifact-versions/${version.versionId}/derive`, { target: 'development_requirement' }, '開発要件の草案を作成しました。')}>開発要件を作成（PdM）</button>}
+              {version.status === 'approved' && version.kind === 'development_requirement' && <button className="button" disabled={busy} onClick={() => onSubmit(`/api/v1/artifact-versions/${version.versionId}/derive`, { target: 'tasks' }, 'Taskと依存関係を作成しました。')}>Taskを作成（PM）</button>}
+              <button className="button" disabled={busy} onClick={() => { setRevising(version.artifactId); setRevision(version.content.summary); }}>改訂版を追加</button>
+            </div>
+            {revising === version.artifactId && <>
+              <label className="field-label" htmlFor={`revision-${version.artifactId}`}>改訂内容</label>
+              <textarea id={`revision-${version.artifactId}`} className="textarea" value={revision} onChange={(event) => setRevision(event.target.value)} maxLength={4000} />
+              <div className="manual-actions"><button className="button" disabled={busy || !revision.trim()} onClick={() => {
+                onSubmit(`/api/v1/artifacts/${version.artifactId}/versions`, {
+                  expectedLatestVersion: version.versionNumber,
+                  content: { ...version.content, summary: revision },
+                }, '新しい版を追加しました。下流の成果物とTaskは再承認まで止まります。');
+                setRevising(null);
+              }}>版を保存</button></div>
+            </>}
+          </div>
+        </article>
+      )) : <div className="empty-state" style={{ marginTop: 12 }}>成果物はまだありません。</div>}
     </section>
   );
 }
