@@ -18,6 +18,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       const task = await client.query('SELECT status, requirement_version_id FROM tasks WHERE id = $1 FOR UPDATE', [id]);
       if (!task.rowCount) throw new ApiError(404, 'Task not found');
       if (task.rows[0].status !== 'review_pending') throw new ApiError(409, 'Task is not waiting for review');
+      const active = await client.query('SELECT 1 FROM sessions WHERE task_id = $1 AND released_at IS NULL LIMIT 1', [id]);
+      if (active.rowCount) throw new ApiError(409, 'Task still has an unreleased session');
       const session = await client.query(
         'SELECT id FROM sessions WHERE task_id = $1 ORDER BY started_at DESC LIMIT 1',
         [id],

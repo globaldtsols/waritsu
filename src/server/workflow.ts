@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import type { ArtifactContent } from '@/contracts/workflow';
+import { artifactContentSchema, type ArtifactContent } from '@/contracts/workflow';
 import { contentChecksum } from '@/domain/action-digest';
 import { ApiError, audit } from './api';
 import type { LocalActor } from './auth';
@@ -16,6 +16,7 @@ export async function createArtifact(client: PoolClient, kind: ArtifactKind, tit
 }
 
 export async function insertVersion(client: PoolClient, artifactId: string, versionNumber: number, content: ArtifactContent, parentVersionIds: string[], author: Author) {
+  if (!artifactContentSchema.safeParse(content).success) throw new ApiError(422, 'Generated content exceeds artifact limits');
   const versionId = `artver-${randomUUID()}`;
   await client.query(
     `INSERT INTO artifact_versions (id, artifact_id, version_number, content, checksum, parent_version_ids, author_id, author_type, status)

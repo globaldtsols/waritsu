@@ -37,6 +37,7 @@ export async function idempotent<T extends object>(
   payloadHash: string,
   operation: () => Promise<T>,
 ): Promise<T & { replayed: boolean }> {
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`idempotency:${actorId}:${key}`]);
   const prior = await client.query(
     'SELECT payload_hash, result FROM workflow_requests WHERE actor_id = $1 AND idempotency_key = $2',
     [actorId, key],

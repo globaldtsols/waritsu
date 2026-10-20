@@ -65,6 +65,7 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   const one = async (text: string, values?: unknown[]) => (await query(text, values)).rows[0];
 
   const draftKey = randomUUID();
+  assert.equal((await call(routes.review, 'task-acceptance', { result: 'pass', evidence: 'early' })).status, 409, 'tasks with unreleased sessions cannot be reviewed');
   assert.equal((await call(routes.executive, '', { goal: 'あ'.repeat(3994), constraints: '' })).status, 422, 'goals leave room for generated prefixes');
   assert.equal((await call(routes.executive, '', { goal: '上限確認', constraints: 'あ'.repeat(997) })).status, 422, 'constraints leave room for generated prefixes');
   const draft = await call(routes.executive, '', { goal: '問い合わせ対応フローを改善する', constraints: 'デモデータのみ' }, draftKey);
