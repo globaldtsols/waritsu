@@ -33,7 +33,7 @@ export async function insertVersion(client: PoolClient, artifactId: string, vers
 export async function lockApprovedVersion(client: PoolClient, versionId: string, kind: ArtifactKind) {
   const version = await client.query(
     `SELECT v.id, v.status, v.content, a.kind, a.title, a.id AS artifact_id
-     FROM artifact_versions v JOIN artifacts a ON a.id = v.artifact_id WHERE v.id = $1 FOR UPDATE OF v`,
+     FROM artifact_versions v JOIN artifacts a ON a.id = v.artifact_id WHERE v.id = $1 FOR NO KEY UPDATE OF v`,
     [versionId],
   );
   if (!version.rowCount) throw new ApiError(404, 'Artifact version not found');
