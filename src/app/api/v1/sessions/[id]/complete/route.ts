@@ -26,6 +26,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         return { commandId: prior.rows[0].id as string, replayed: true as const };
       }
 
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [sessionId]);
       const current = await client.query(
         `SELECT se.state, se.released_at, sr.released_at AS reservation_released, se.task_id
          FROM sessions se LEFT JOIN slot_reservations sr ON sr.session_id = se.id
