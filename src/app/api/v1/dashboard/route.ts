@@ -14,7 +14,7 @@ export async function GET() {
           se.id AS session_id, se.state AS session_state, se.started_at,
           se.last_response_at, se.last_synced_at, se.released_at,
           se.agent_definition_version_id, se.model, se.input_artifact_version_id,
-          d.version_number AS definition_version,
+          d.version_number AS definition_version, d.allowed_tools,
           t.id AS task_id, t.title AS task_title, t.status AS task_status, t.priority,
            mh.draft_text AS manual_draft_text, mh.saved_at AS manual_saved_at,
            mh.copied_at AS manual_copied_at, mh.reported_applied_at AS manual_reported_at,
@@ -70,6 +70,7 @@ export async function GET() {
           lastSyncedAt: row.last_synced_at,
           agentDefinitionVersionId: row.agent_definition_version_id,
           definitionVersion: row.definition_version ? Number(row.definition_version) : null,
+          allowedTools: (row.allowed_tools ?? []) as string[],
           model: row.model,
           inputArtifactVersionId: row.input_artifact_version_id,
         } : null,
@@ -157,7 +158,10 @@ export async function GET() {
       })),
       toolCalls: (await query(`
         SELECT id, session_id, tool_name, arguments, action_digest, state, created_at
-        FROM tool_calls ORDER BY created_at DESC LIMIT 20
+        FROM tool_calls
+        WHERE state = 'outcome_unknown'
+          OR id IN (SELECT id FROM tool_calls ORDER BY created_at DESC LIMIT 20)
+        ORDER BY created_at DESC
       `)).rows.map((row) => ({
         id: row.id,
         sessionId: row.session_id,

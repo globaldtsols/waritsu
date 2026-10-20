@@ -9,9 +9,13 @@ export const artifactContentSchema = z.object({
 });
 export type ArtifactContent = z.infer<typeof artifactContentSchema>;
 
+// Generated drafts add prefixes ("REQ-1: ", "制約: "), so inputs leave room for them.
+export const EXECUTIVE_GOAL_MAX = 4000 - 'REQ-1: '.length;
+export const EXECUTIVE_CONSTRAINTS_MAX = 1000 - '制約: '.length;
+
 export const executiveMessageSchema = z.object({
-  goal: text,
-  constraints: z.string().trim().max(4000).default(''),
+  goal: z.string().trim().min(1).max(EXECUTIVE_GOAL_MAX),
+  constraints: z.string().trim().max(EXECUTIVE_CONSTRAINTS_MAX).default(''),
 });
 
 export const artifactVersionSchema = z.object({

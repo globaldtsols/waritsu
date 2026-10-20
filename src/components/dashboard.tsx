@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { EXECUTIVE_CONSTRAINTS_MAX, EXECUTIVE_GOAL_MAX } from '@/contracts/workflow';
 
 type ViewId = 'overview' | 'sessions' | 'workflow' | 'tasks' | 'activity';
 type Interaction = {
@@ -53,6 +54,7 @@ type Slot = {
     lastResponseAt: string | null;
     lastSyncedAt: string;
     definitionVersion: number | null;
+    allowedTools: string[];
     model: string | null;
     inputArtifactVersionId: string | null;
   };
@@ -678,7 +680,7 @@ function SessionDialog({ slot, events, onClose, onComplete, toolCalls, onPropose
             <div className="detail-row"><span className="detail-label">入力成果物版</span><span className="detail-value">{session?.inputArtifactVersionId ?? 'なし（デモ初期データ）'}</span></div>
             <div className="detail-row"><span className="detail-label">利用量</span><span className="detail-value">未取得</span></div>
           </div>
-          {slot.role === 'engineer' && session && (
+          {session && (toolCalls.length > 0 || session.allowedTools.includes('mock_ticket_update')) && (
             <section className="manual-handoff" aria-labelledby="tool-calls-heading">
               <div className="section-heading"><h3 className="section-title" id="tool-calls-heading"><ShieldCheck size={14} /> 承認付きTool（模擬）</h3><span className="kind-label">外部送信なし</span></div>
               {toolCalls.length ? <div className="panel-body">{toolCalls.map((call) => (
@@ -687,7 +689,7 @@ function SessionDialog({ slot, events, onClose, onComplete, toolCalls, onPropose
                   {call.state === 'outcome_unknown' && <button className="button" disabled={busy} onClick={() => onReconcile(call)}>照合する</button>}
                 </div>
               ))}</div> : <div className="empty-state">Tool実行の提案はありません。</div>}
-              {session.state === 'running' && <div className="manual-actions">
+              {session.state === 'running' && session.allowedTools.includes('mock_ticket_update') && <div className="manual-actions">
                 <button className="button" disabled={busy} onClick={() => onProposeTool('none')}>Tool実行を提案</button>
                 <button className="button" disabled={busy} onClick={() => onProposeTool('outcome_unknown')}>結果不明を注入して提案</button>
               </div>}
@@ -783,9 +785,9 @@ function WorkflowPanel({ artifacts, busy, onSubmit }: { artifacts: ArtifactVersi
         <div className="panel-heading"><h3 className="panel-title">執行役への入力</h3><span className="kind-label">デモ</span></div>
         <div className="panel-body">
           <label className="field-label" htmlFor="executive-goal">目的</label>
-          <textarea id="executive-goal" className="textarea" value={goal} onChange={(event) => setGoal(event.target.value)} maxLength={4000} />
+          <textarea id="executive-goal" className="textarea" value={goal} onChange={(event) => setGoal(event.target.value)} maxLength={EXECUTIVE_GOAL_MAX} />
           <label className="field-label" htmlFor="executive-constraints">制約</label>
-          <textarea id="executive-constraints" className="textarea" value={constraints} onChange={(event) => setConstraints(event.target.value)} maxLength={4000} />
+          <textarea id="executive-constraints" className="textarea" value={constraints} onChange={(event) => setConstraints(event.target.value)} maxLength={EXECUTIVE_CONSTRAINTS_MAX} />
           <div className="manual-actions"><button className="button" disabled={busy || !goal.trim()} onClick={() => {
             onSubmit('/api/v1/executive/messages', { goal, constraints }, '企画・業務要求の草案を保存しました。承認してください。');
             setGoal('');
