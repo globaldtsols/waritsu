@@ -32,6 +32,8 @@ export async function POST(
         return { commandId: prior.rows[0].id as string, replayed: true as const };
       }
 
+      const owner = await client.query('SELECT session_id FROM interaction_requests WHERE id = $1', [id]);
+      if (owner.rowCount) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [owner.rows[0].session_id]);
       const interaction = await client.query(
         `SELECT ir.*, se.id AS session_id FROM interaction_requests ir
          JOIN sessions se ON se.id = ir.session_id WHERE ir.id = $1 FOR UPDATE OF ir`,

@@ -33,6 +33,8 @@ export async function POST(
         return { commandId: prior.rows[0].id as string, replayed: true as const };
       }
 
+      const owner = await client.query('SELECT session_id FROM interaction_requests WHERE id = $1', [id]);
+      if (owner.rowCount) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [owner.rows[0].session_id]);
       const interaction = await client.query(
         `SELECT ir.*, se.id AS session_id FROM interaction_requests ir
          JOIN sessions se ON se.id = ir.session_id WHERE ir.id = $1 FOR UPDATE OF ir`,
@@ -57,6 +59,17 @@ export async function POST(
         [id, current.version],
       );
       if (changed.rowCount !== 1) throw new Error('Interaction changed while deciding');
+      const toolCall = await client.query(
+        `SELECT id, action_digest FROM tool_calls WHERE interaction_id = $1 AND state = 'approval_pending' FOR UPDATE`,
+        [id],
+      );
+      if (toolCall.rowCount) {
+        await client.query(
+          `INSERT INTO tool_approvals (id, tool_call_id, interaction_id, action_digest, decision, human_actor_id, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [randomUUID(), toolCall.rows[0].id, id, toolCall.rows[0].action_digest, body.data.decision, actor.id, current.expires_at],
+        );
+      }
       await client.query('INSERT INTO outbox (command_id) VALUES ($1)', [commandId]);
       await client.query(
         `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)

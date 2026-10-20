@@ -17,7 +17,7 @@
 - [x] Genspark手動枠で返信案保存・コピー・反映自己申告を版/監査付きで記録。配信成功へ偽装しない。
 - [x] DB再起動・画面再読込後に状態を復元。未取得費用を0として表示しない。
 - [x] Playwright E2Eの専用DBランナーと、stale回答・権限分離・手動handoff・枠待機/解放・永続化シナリオを追加。
-- [ ] Playwrightブラウザー実行。過去のDev ContainerではChromium共有ライブラリ不足で未実行。現在の環境では未再確認。
+- [x] Playwrightブラウザー実行（2026-10-19、Ubuntu/Node 24/PostgreSQL 16.6/Chromium）。dev serverを`--hostname 127.0.0.1`で起動し、PM枠の特定方法を修正して合格。
 - [x] HTTPスモーク: 質問受付、5枠目開始、満枠時のTask待機、終了確認後の予約解放と次Task開始。
 
 ## 既存実装の検証結果（履歴）
@@ -38,6 +38,21 @@
 - [ ] Must全件の受入条件・検証方法・追跡をレビューし、人間が要件ベースラインを承認。
 
 文書草案の作成はR0全工程の完了を意味しない。実装、DB schema/migration、runtime導入、実接続・課金・本番公開は今回変更していない。
+
+## M2/M2-H: モックでの最小実装（2026-10-19、R0未承認のため仮実装）
+
+判断待ちの仮定は[仮実装・判断待ち一覧](provisional-decisions.md)に記録した。R0承認の代替ではない。
+
+- [x] 執行役入力から企画・業務要求の草案（定型モック）を保存。PdMモックで開発要件、PMモックで依存付きTaskを生成。
+- [x] 成果物の版追加（追記のみ）、最新draft版だけの承認/差戻し、上流未承認時の下流承認拒否。
+- [x] 上流版変更で旧版superseded、下流版upstream_changed、参照Taskをblocked。旧版の承認・旧要件からの開始を拒否。
+- [x] Task依存の循環検知、未完了依存のTask開始拒否、role指定Taskの同role枠割当。
+- [x] Session終了とTask検証を分離（review_pending→合格/差戻し、`task_reviews`）。
+- [x] Agent定義版（instructions/model/許可Tool/Tool上限）を起動時にSessionへ固定。新版有効化で稼働中Sessionを上書きしない。
+- [x] 承認付き模擬Tool `mock_ticket_update`：未登録/未許可Tool・不正引数を拒否、actionDigestで承認を束縛、引数変更・再利用で実行しない、回数上限、結果不明時の予約維持・自動再送なし・照合。
+- [x] Provider能力表（mock以外unverified）で未確認Providerの起動・Tool実行を拒否。
+- [x] 検証: `npm run typecheck`、`npm test`（9件）、`npm run test:integration`、`npm run test:workflow`、`npm run test:e2e`（2件）、`npm run build`、`npm audit`（0件）。
+- [ ] 子エージェント検知・隔離、Knowledge/Memory、時間・費用上限、SSE再接続差分、同時利用者競合、ワーカー強制停止の障害注入。
 
 ## 実装着手前のゲート
 

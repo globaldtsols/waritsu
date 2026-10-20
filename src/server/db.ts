@@ -45,6 +45,9 @@ async function initializeDatabase(): Promise<void> {
   const migrations = [
     { version: '001_initial_schema', file: 'schema.sql' },
     { version: '002_manual_handoffs', file: 'migrations/002_manual_handoffs.sql' },
+    { version: '003_workflow', file: 'migrations/003_workflow.sql' },
+    { version: '004_harness', file: 'migrations/004_harness.sql' },
+    { version: '005_tool_receipts', file: 'migrations/005_tool_receipts.sql' },
   ];
   const migrationClient = await pool.connect();
   try {
@@ -124,14 +127,45 @@ async function initializeDatabase(): Promise<void> {
     `);
 
     await client.query(`
-      INSERT INTO session_events (session_id, event_type, summary)
+      INSERT INTO agent_definition_versions (id, role, version_number, instructions, model, allowed_tools, max_tool_calls, status, created_by)
       VALUES
+        ('agentdef-executive-v1', 'executive', 1, 'デモ: 目的と制約から企画・業務要求の草案を作る', 'mock-model-v1', '{}', 0, 'active', 'seed'),
+        ('agentdef-pdm-v1', 'pdm', 1, 'デモ: 承認済み業務要求から開発要件と受入条件を作る', 'mock-model-v1', '{}', 0, 'active', 'seed'),
+        ('agentdef-pm-v1', 'pm', 1, 'デモ: 承認済み開発要件からTaskと依存関係を作る', 'mock-model-v1', '{}', 0, 'active', 'seed'),
+        ('agentdef-engineer-v1', 'engineer', 1, 'デモ: 割り当てられたTaskを実装し、承認付きToolだけを使う', 'mock-model-v1', '{mock_ticket_update}', 3, 'active', 'seed'),
+        ('agentdef-reviewer-v1', 'reviewer', 1, 'デモ: 受入条件に対する検証結果を作る', 'mock-model-v1', '{}', 0, 'active', 'seed')
+      ON CONFLICT (id) DO NOTHING
+    `);
+    await client.query(`
+      INSERT INTO tool_definitions (name, description, side_effect, requires_approval, enabled)
+      VALUES ('mock_ticket_update', 'デモ: 模擬チケットの状態とコメントを更新する（外部送信なし）', 'external_write', TRUE, TRUE)
+      ON CONFLICT (name) DO NOTHING
+    `);
+    await client.query(`
+      INSERT INTO mock_tickets (ticket_id, status, comment)
+      VALUES ('DEMO-101', 'open', 'デモ用の模擬チケット'), ('DEMO-102', 'open', 'デモ用の模擬チケット')
+      ON CONFLICT (ticket_id) DO NOTHING
+    `);
+    await client.query(`
+      UPDATE sessions se SET agent_definition_version_id = d.id, model = d.model
+      FROM agent_slots sl, agent_definition_versions d
+      WHERE sl.slot_number = se.slot_number AND d.role = sl.role AND d.status = 'active'
+        AND se.agent_definition_version_id IS NULL AND se.released_at IS NULL
+    `);
+
+    await client.query(`
+      INSERT INTO session_events (session_id, event_type, summary)
+      SELECT seed.session_id, seed.event_type, seed.summary FROM (VALUES
         ('session-executive', 'message', '目的と対象ユーザーの整理を開始'),
         ('session-pdm', 'approval_requested', 'テスト環境への反映について承認を要求'),
         ('session-pm', 'progress', '3件の作業と依存関係を作成'),
         ('session-engineer', 'question_asked', '一覧の並び順について確認中'),
         ('session-manual', 'manual_handoff_ready', '手動連携の返信案を準備できます。外部送信は行いません。')
-      ON CONFLICT DO NOTHING
+      ) AS seed(session_id, event_type, summary)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM session_events ev
+        WHERE ev.session_id = seed.session_id AND ev.event_type = seed.event_type AND ev.summary = seed.summary
+      )
     `);
   });
 }

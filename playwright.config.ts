@@ -24,7 +24,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'node --import tsx node_modules/next/dist/bin/next dev --port 3100',
+      command: 'node --import tsx node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3100',
       url: `${baseURL}/api/v1/dashboard`,
       reuseExistingServer: false,
       timeout: 120000,
