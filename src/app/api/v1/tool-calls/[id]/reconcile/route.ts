@@ -17,7 +17,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (toolCall.rows[0].state !== 'outcome_unknown') throw new ApiError(409, 'Tool call outcome is already known');
       const sessionId = toolCall.rows[0].session_id as string;
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [sessionId]);
-      const observed = await client.query('SELECT ticket_id, status FROM mock_tickets WHERE applied_by_tool_call = $1', [id]);
+      const observed = await client.query('SELECT ticket_id, status, applied_at FROM mock_ticket_applications WHERE tool_call_id = $1', [id]);
       const state = observed.rowCount ? 'succeeded' : 'not_applied';
       await client.query(
         `UPDATE tool_calls SET state = $2, result = COALESCE(result, '{}'::jsonb) || $3::jsonb, updated_at = NOW() WHERE id = $1`,

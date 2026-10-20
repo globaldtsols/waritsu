@@ -698,7 +698,7 @@ function SessionDialog({ slot, events, onClose, onComplete, toolCalls, onPropose
           {events.length ? <div className="panel-body">{events.map((event) => <div className="activity-row" key={event.id}><span className="activity-icon"><CheckCheck size={13} /></span><span className="activity-copy"><span className="activity-message">{event.summary}</span><span className="activity-meta">{formatTime(event.createdAt)} · {event.source === 'manual' ? '手動確認' : 'デモデータ'}</span></span></div>)}</div> : <div className="empty-state">このセッションのイベントはまだありません。</div>}
           <p className="dialog-note">終了操作はモックセッション専用です。DBに終了根拠が記録されるまでは、この枠を再利用しません。</p>
         </div>
-        <div className="dialog-footer dialog-footer-spread"><button className="button" onClick={onClose}>閉じる</button>{slot.mode === 'mock' && session && !['completed', 'cancelled', 'cancel_requested'].includes(session.state) && <button className="button danger" onClick={onComplete} disabled={busy}><CheckCheck size={14} />モック終了を記録</button>}</div>
+        <div className="dialog-footer dialog-footer-spread"><button className="button" onClick={onClose}>閉じる</button>{slot.mode === 'mock' && session && !['completed', 'cancelled', 'cancel_requested'].includes(session.state) && !toolCalls.some((call) => call.state === 'outcome_unknown') && <button className="button danger" onClick={onComplete} disabled={busy}><CheckCheck size={14} />モック終了を記録</button>}</div>
       </section>
     </div>
   );

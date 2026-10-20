@@ -15,7 +15,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const body = await parseBody(request, taskDependencySchema);
     const result = await withTransaction((client) => idempotent(client, actor.id, key, hashPayload({ op: 'task_dependency', id, body }), async () => {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended('task-graph', 0))");
-      const tasks = await client.query('SELECT id, status FROM tasks WHERE id = ANY($1::text[])', [[id, body.dependsOnTaskId]]);
+      const tasks = await client.query('SELECT id, status FROM tasks WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE', [[id, body.dependsOnTaskId]]);
       const task = tasks.rows.find((row) => row.id === id);
       if (!task || !tasks.rows.some((row) => row.id === body.dependsOnTaskId)) throw new ApiError(404, 'Task not found');
       if (!['queued', 'blocked', 'changes_requested'].includes(task.status)) throw new ApiError(409, 'Dependencies can only change before a task starts');

@@ -36,6 +36,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (!current.rowCount) return { missing: true as const };
       if (current.rows[0].released_at || current.rows[0].reservation_released) return { completed: true as const };
       if (current.rows[0].state === 'cancel_requested') return { pending: true as const };
+      const unresolvedTool = await client.query(
+        "SELECT 1 FROM tool_calls WHERE session_id = $1 AND state = 'outcome_unknown' LIMIT 1",
+        [sessionId],
+      );
+      if (unresolvedTool.rowCount) return { unreconciled: true as const };
 
       const commandId = randomUUID();
       await client.query(
@@ -74,6 +79,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if ('conflict' in result) return NextResponse.json({ error: 'Idempotency-Key was already used with another payload' }, { status: 409 });
     if ('missing' in result) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     if ('completed' in result) return NextResponse.json({ error: 'Session is already released' }, { status: 409 });
+    if ('unreconciled' in result) return NextResponse.json({ error: 'Reconcile tool calls with unknown outcomes before completing the session' }, { status: 409 });
     if ('pending' in result) return NextResponse.json({ error: 'Session completion is already being verified' }, { status: 409 });
     return NextResponse.json({ ...result, state: 'cancel_requested' }, { status: result.replayed ? 200 : 202 });
   } catch (error) {

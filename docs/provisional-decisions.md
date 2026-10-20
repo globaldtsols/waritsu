@@ -12,12 +12,12 @@
 | P06 | 承認順序 | 承認できるのは成果物の最新版かつ`draft`のみ。上流版が全て承認済みでなければ下流を承認不可 | 承認者の権限分離（業務要求と開発要件で承認者を分けるか） | Q04 |
 | P07 | 上流変更 | 新しい版を追加すると旧版を`superseded`、下流版を再帰的に`upstream_changed`、それらを参照するTask（完了以外）を`blocked`にする。新版の親は各上流の最新版へ付け替える。稼働中Sessionへはイベント通知のみで自動停止しない | 稼働中Sessionの停止要求・隔離の方式、ブロックTaskの再開/破棄手順 | 3.1/AT17 |
 | P08 | Task生成 | PMモックは承認済み開発要件1版から「実装（engineer）」「検証（reviewer、実装に依存）」の2Taskを生成。同じ版からの再生成は拒否 | Task分解の粒度、PdMによる割当確定API（`/tasks/{id}/assign`）の要否 | 3.1 |
-| P09 | 枠割当 | `assignee_role`があるTaskは同じroleの枠だけ、無いTask（既存デモ）は最小番号の空き枠へ割当。mode=`mock`の枠のみ対象 | role固定か、空き枠への柔軟割当か | 2.1 |
+| P09 | 枠割当 | `assignee_role`があるTaskは同じroleの枠だけ、無いTask（既存デモ）は最小番号の空き枠へ割当。mode=`mock`の枠のみ対象。そのroleのmock枠が無い場合（初期設定の`reviewer`は枠5が`genspark_manual`）は、空いているmock枠でそのroleのAgent定義版を使って実行 | role固定か、空き枠への柔軟割当か。manual枠でTaskを実行する経路を設けるか | 2.1 |
 | P10 | 既存デモTask | 要件版を持たない既存デモTaskは承認ゲートなしで開始可能（M1回帰維持のため） | 実運用で要件版なしTaskを禁止するか | M2 |
 | P11 | レビュー | Session終了でTaskは`review_pending`。Approverが合格→`completed`、差戻し→`changes_requested`（再開始可能）。検証結果は`task_reviews`に保存し、検証成果物（Artifact）としては未保存 | 検証結果を成果物版として扱うか、評価ケース（AT27）の形式 | AT18/AT27 |
 | P12 | Tool承認 | 承認は既存の権限判断API（`/interactions/{id}/decisions`）で受け、tool・版・引数から作る`actionDigest`に束縛。実行時に再計算し不一致・期限切れ・再利用なら実行しない | 承認の有効期限（現在1時間）、引数変更時の再承認UI | AT25 |
 | P13 | 上限 | Tool呼出し回数上限をAgent定義版の`max_tool_calls`で強制（engineer v1は3回）。時間・費用・トークン上限は未実装 | 上限値と測定条件、時間/費用上限の強制点 | Q05/AT26 |
-| P14 | 結果不明 | 模擬Toolは`faultInjection: outcome_unknown`で「反映済みだが応答喪失」を再現。Sessionは`unknown`・予約維持・自動再送なし。Approverの照合で`mock_tickets`を確認し`succeeded`/`not_applied`を確定 | 実runtimeでの照合手段、未反映時の再提案フロー | AT06 |
+| P14 | 結果不明 | 模擬Toolは`faultInjection: outcome_unknown`で「反映済みだが応答喪失」を再現。Sessionは`unknown`・予約維持・自動再送なし。Tool実行と同じトランザクションでTool callごとの適用記録（`mock_ticket_applications`）を残し、Approverの照合はこの記録で`succeeded`/`not_applied`を確定。未照合の結果不明Toolが残るSessionは終了できない | 実runtimeでの照合手段、未反映時の再提案フロー | AT06 |
 | P15 | Agent定義の有効化 | 定義版の作成（draft）と有効化（Approverのみ、roleごとにactive 1件）をAPIで提供。UIは未実装。稼働中Sessionの固定版は変えない | 定義変更の承認者、rollback手順、UIの要否 | HR01/HR11/AT23 |
 | P16 | 認証 | 全APIは既存のローカル固定Approverで実行。AI自己承認は「承認APIが人間actorのみ受け付ける」ことで防ぐ前提 | 実認証・RBAC・プロジェクトACL | Q04/NFR01 |
 | P17 | 冪等性 | 新規APIは`workflow_requests`（actor + Idempotency-Key + payload hash）で再送を同じ結果に、別本文を409にする。成果物判断は`artifact_decisions`で同等に管理 | 冪等キーの保持期間 | 7.1 |

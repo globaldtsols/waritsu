@@ -39,6 +39,7 @@ export async function processOne(): Promise<boolean> {
       }
     }
 
+    let completionHeld = false;
     const toolOutcome = command.command_type === 'permission_decision' && command.interaction_id
       ? await executeApprovedTool(client, command.interaction_id as string, decision)
       : null;
@@ -49,6 +50,13 @@ export async function processOne(): Promise<boolean> {
          WHERE id = $1 AND released_at IS NULL AND state NOT IN ('cancel_requested', 'completed', 'cancelled')`,
         [command.session_id, toolOutcome.sessionState],
       );
+    } else if (command.command_type === 'complete_session' && await hasUnreconciledTool(client, command.session_id)) {
+      completionHeld = true;
+      await client.query(
+        `UPDATE sessions SET state = 'unknown', last_synced_at = NOW(), version = version + 1
+         WHERE id = $1 AND released_at IS NULL`,
+        [command.session_id],
+      );
     } else if (command.command_type === 'complete_session') {
       await client.query(
         `UPDATE sessions SET state = 'completed', termination_evidence = 'mock_adapter_completed',
@@ -56,20 +64,20 @@ export async function processOne(): Promise<boolean> {
         [command.session_id],
       );
       await client.query('UPDATE slot_reservations SET released_at = NOW() WHERE session_id = $1 AND released_at IS NULL', [command.session_id]);
-      await client.query("UPDATE tasks SET status = 'review_pending', updated_at = NOW() WHERE id = $1", [command.task_id]);
+      await client.query(
+        "UPDATE tasks SET status = 'review_pending', updated_at = NOW() WHERE id = $1 AND status = 'in_progress'",
+        [command.task_id],
+      );
     } else {
       await client.query(
         `UPDATE sessions SET state = $2, last_response_at = NOW(), last_synced_at = NOW(), version = version + 1
          WHERE id = $1 AND released_at IS NULL AND state NOT IN ('cancel_requested', 'completed', 'cancelled')`,
         [command.session_id, nextSessionState],
       );
-      if (command.command_type === 'start_task') {
-        await client.query("UPDATE tasks SET status = 'in_progress', updated_at = NOW() WHERE id = $1", [command.task_id]);
-      }
     }
     await client.query(
       `UPDATE commands SET state = $2 WHERE id = $1`,
-      [command.command_id, toolOutcome?.commandState ?? 'delivered_observed'],
+      [command.command_id, completionHeld ? 'failed' : toolOutcome?.commandState ?? 'delivered_observed'],
     );
     await client.query(
       `UPDATE outbox SET status = 'completed', attempts = attempts + 1, processed_at = NOW()
@@ -79,7 +87,9 @@ export async function processOne(): Promise<boolean> {
     await client.query(
       `INSERT INTO session_events (session_id, event_type, summary)
        VALUES ($1, 'mock_observed', $2)`,
-      [command.session_id, toolOutcome ? toolOutcome.summary : command.command_type === 'answer_question'
+      [command.session_id, toolOutcome ? toolOutcome.summary : completionHeld
+        ? '結果不明のToolが未照合のため終了せず、照合まで枠を保持'
+        : command.command_type === 'answer_question'
         ? 'モックセッションが回答を受信し、作業を再開'
         : command.command_type === 'start_task'
           ? '空き枠を予約し、モックTaskを開始'
@@ -127,9 +137,17 @@ async function executeApprovedTool(client: PoolClient, interactionId: string, de
     return { sessionState: 'blocked', toolCallState: 'failed', commandState: 'failed', summary: '承認内容と操作が一致しないため、Toolを実行せず停止' };
   }
   await client.query('UPDATE tool_approvals SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL', [call.approval_id]);
-  await client.query(
+  const applied = await client.query(
     `UPDATE mock_tickets SET status = $2, comment = $3, applied_by_tool_call = $4, updated_at = NOW() WHERE ticket_id = $1`,
     [call.arguments.ticketId, call.arguments.status, call.arguments.comment ?? '', call.id],
+  );
+  if (applied.rowCount !== 1) {
+    await finish('failed', { reason: 'target_not_found', ticketId: call.arguments.ticketId });
+    return { sessionState: 'running', toolCallState: 'failed', commandState: 'failed', summary: `対象の模擬チケット（${call.arguments.ticketId}）が存在しないため未反映` };
+  }
+  await client.query(
+    'INSERT INTO mock_ticket_applications (tool_call_id, ticket_id, status, comment) VALUES ($1, $2, $3, $4)',
+    [call.id, call.arguments.ticketId, call.arguments.status, call.arguments.comment ?? ''],
   );
   if (call.fault_injection === 'outcome_unknown') {
     await finish('outcome_unknown', { reason: 'mock_response_lost' });
@@ -137,4 +155,12 @@ async function executeApprovedTool(client: PoolClient, interactionId: string, de
   }
   await finish('succeeded', { ticketId: call.arguments.ticketId, status: call.arguments.status });
   return { sessionState: 'running', toolCallState: 'succeeded', commandState: 'delivered_observed', summary: `承認済みToolを1回実行（${call.arguments.ticketId} → ${call.arguments.status}）` };
+}
+
+async function hasUnreconciledTool(client: PoolClient, sessionId: string): Promise<boolean> {
+  const unresolved = await client.query(
+    "SELECT 1 FROM tool_calls WHERE session_id = $1 AND state = 'outcome_unknown' LIMIT 1",
+    [sessionId],
+  );
+  return Boolean(unresolved.rowCount);
 }

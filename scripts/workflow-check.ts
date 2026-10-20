@@ -114,6 +114,7 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await one('SELECT agent_definition_version_id FROM sessions WHERE id = $1', [sessionId])).agent_definition_version_id, 'agentdef-engineer-v1', 'activation does not replace the pinned running definition');
 
   const ticketArgs = { ticketId: 'DEMO-101', status: 'in_progress', comment: '着手' };
+  assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-999', status: 'done' } })).status, 422, 'missing tool targets are rejected');
   assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'shell_exec', arguments: {} })).status, 403, 'unregistered tools are rejected');
   assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ...ticketArgs, url: 'https://example.com' } })).status, 422, 'unexpected tool arguments are rejected');
   const proposal = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: ticketArgs });
@@ -134,8 +135,10 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'unknown');
   assert.equal((await one('SELECT COUNT(*)::int AS count FROM slot_reservations WHERE session_id = $1 AND released_at IS NULL', [sessionId])).count, 1, 'unknown keeps the reservation');
   assert.equal((await one("SELECT COUNT(*)::int AS count FROM outbox WHERE status = 'pending'")).count, 0, 'unknown outcomes are not retried automatically');
+  assert.equal((await call(routes.complete, sessionId, {})).status, 409, 'unknown tool outcomes block completion until reconciliation');
+  await query("UPDATE mock_tickets SET status = 'open', applied_by_tool_call = NULL WHERE ticket_id = 'DEMO-102'");
   const reconciled = await call(routes.reconcile, unknown.body.toolCallId, {});
-  assert.equal(reconciled.body.state, 'succeeded');
+  assert.equal(reconciled.body.state, 'succeeded', 'reconciliation uses the per-call receipt even after a later overwrite');
   assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'running');
 
   const tampered = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'open' } });
@@ -156,14 +159,40 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await call(routes.review, implementationId, { result: 'fail', evidence: '受入条件REQ-2の証跡が不足' })).body.status, 'changes_requested');
   assert.equal((await call(routes.review, implementationId, { result: 'pass', evidence: '再確認' })).status, 409);
 
+  const restarted = await call(routes.start, implementationId, {});
+  assert.equal(restarted.status, 202);
+  await drain();
+  const retrySessionId = restarted.body.sessionId as string;
+  assert.equal((await one('SELECT agent_definition_version_id FROM sessions WHERE id = $1', [retrySessionId])).agent_definition_version_id, definition.body.id);
+  await query("INSERT INTO mock_tickets (ticket_id, status) VALUES ('DEMO-103', 'open')");
+  const vanished = await call(routes.toolCalls, retrySessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-103', status: 'done' } });
+  assert.equal(vanished.status, 201);
+  await query("DELETE FROM mock_tickets WHERE ticket_id = 'DEMO-103'");
+  await call(routes.interactionDecision, vanished.body.interactionId, { expectedVersion: 1, decision: 'allow' });
+  await drain();
+  assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [vanished.body.toolCallId])).state, 'failed', 'updates that affect no ticket are not reported as succeeded');
+  assert.equal((await call(routes.complete, retrySessionId, {})).status, 202);
+  await drain();
+  assert.equal((await call(routes.review, implementationId, { result: 'pass', evidence: '再提出で受入条件を確認' })).body.status, 'completed');
+
+  const verifying = await call(routes.start, verificationId, {});
+  assert.equal(verifying.status, 202, 'verification tasks run on a free mock slot when no mock reviewer slot exists');
+  await drain();
+  const verificationSessionId = verifying.body.sessionId as string;
+  assert.equal((await one('SELECT agent_definition_version_id FROM sessions WHERE id = $1', [verificationSessionId])).agent_definition_version_id, 'agentdef-reviewer-v1');
+
   const businessArtifact = await one('SELECT artifact_id FROM artifact_versions WHERE id = $1', [businessRequirementVersionId]);
   const revised = await call(routes.versions, businessArtifact.artifact_id, { expectedLatestVersion: 1, content: { summary: 'BR-1: 改訂版', items: ['BR-1: 改訂'] } });
   assert.equal(revised.status, 201);
-  assert.ok(revised.body.blockedTaskIds.includes(implementationId) && revised.body.blockedTaskIds.includes(verificationId));
+  assert.ok(revised.body.blockedTaskIds.includes(verificationId) && !revised.body.blockedTaskIds.includes(implementationId));
+  assert.equal((await call(routes.complete, verificationSessionId, {})).status, 202);
+  await drain();
+  assert.equal((await one('SELECT status FROM tasks WHERE id = $1', [verificationId])).status, 'blocked', 'completion keeps upstream-change blocks');
+  assert.equal((await call(routes.review, verificationId, { result: 'pass', evidence: 'stale' })).status, 409, 'blocked work cannot be reviewed');
   assert.equal((await one('SELECT status FROM artifact_versions WHERE id = $1', [businessRequirementVersionId])).status, 'superseded');
   assert.equal((await one('SELECT status FROM artifact_versions WHERE id = $1', [requirementVersionId])).status, 'upstream_changed');
   assert.deepEqual((await one('SELECT parent_version_ids FROM artifact_versions WHERE id = $1', [revised.body.versionId])).parent_version_ids, [planVersionId]);
-  assert.equal((await call(routes.start, implementationId, {})).status, 409, 'blocked tasks cannot start from an old requirement');
+  assert.equal((await call(routes.start, verificationId, {})).status, 409, 'blocked tasks cannot start from an old requirement');
   assert.equal((await call(routes.decide, requirementVersionId, { decision: 'approve' })).status, 409, 'old versions cannot be approved');
   assert.equal((await call(routes.versions, businessArtifact.artifact_id, { expectedLatestVersion: 1, content: { summary: 'stale' } })).status, 409, 'stale version writes are rejected');
 }

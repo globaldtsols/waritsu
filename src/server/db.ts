@@ -47,6 +47,7 @@ async function initializeDatabase(): Promise<void> {
     { version: '002_manual_handoffs', file: 'migrations/002_manual_handoffs.sql' },
     { version: '003_workflow', file: 'migrations/003_workflow.sql' },
     { version: '004_harness', file: 'migrations/004_harness.sql' },
+    { version: '005_tool_receipts', file: 'migrations/005_tool_receipts.sql' },
   ];
   const migrationClient = await pool.connect();
   try {

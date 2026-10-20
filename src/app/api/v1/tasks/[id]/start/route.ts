@@ -47,8 +47,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       const slot = await client.query(`
         SELECT s.slot_number, s.provider, d.id AS definition_id, d.model
         FROM agent_slots s
-        LEFT JOIN agent_definition_versions d ON d.role = s.role AND d.status = 'active'
-        WHERE s.enabled AND s.mode = 'mock' AND ($1::text IS NULL OR s.role = $1) AND NOT EXISTS (
+        LEFT JOIN agent_definition_versions d ON d.role = COALESCE($1::text, s.role) AND d.status = 'active'
+        WHERE s.enabled AND s.mode = 'mock' AND ($1::text IS NULL OR s.role = $1 OR NOT EXISTS (
+          SELECT 1 FROM agent_slots m WHERE m.enabled AND m.mode = 'mock' AND m.role = $1
+        )) AND NOT EXISTS (
           SELECT 1 FROM slot_reservations r
           WHERE r.slot_number = s.slot_number AND r.released_at IS NULL
         )

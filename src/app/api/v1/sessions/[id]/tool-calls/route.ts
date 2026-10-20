@@ -36,6 +36,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (!tool.rowCount || !tool.rows[0].enabled || !schema) throw new ApiError(403, 'Tool is not registered or enabled');
       const args = schema.safeParse(body.arguments);
       if (!args.success) throw new ApiError(422, 'Tool arguments are invalid');
+      const target = await client.query('SELECT 1 FROM mock_tickets WHERE ticket_id = $1', [args.data.ticketId]);
+      if (!target.rowCount) throw new ApiError(422, 'Tool target does not exist');
       const used = await client.query('SELECT COUNT(*)::int AS count FROM tool_calls WHERE session_id = $1', [id]);
       if (used.rows[0].count >= Number(current.max_tool_calls)) {
         await client.query(
