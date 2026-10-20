@@ -18,9 +18,12 @@ export const executiveMessageSchema = z.object({
   constraints: z.string().trim().max(EXECUTIVE_CONSTRAINTS_MAX).default(''),
 });
 
+// Derived requirements prefix the summary with "REQ-1: ", so revisions leave room for it.
+export const REVISION_SUMMARY_MAX = 4000 - 'REQ-1: '.length;
+
 export const artifactVersionSchema = z.object({
   expectedLatestVersion: z.number().int().positive(),
-  content: artifactContentSchema,
+  content: artifactContentSchema.extend({ summary: z.string().trim().min(1).max(REVISION_SUMMARY_MAX) }),
 });
 
 export const artifactDecisionSchema = z.object({

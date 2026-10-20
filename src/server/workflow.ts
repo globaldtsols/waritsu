@@ -8,6 +8,10 @@ import type { LocalActor } from './auth';
 type ArtifactKind = 'plan' | 'business_requirement' | 'development_requirement';
 type Author = { id: string; type: 'human' | 'mock_ai' };
 
+export async function lockArtifactWorkflow(client: PoolClient) {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('artifact-workflow', 0))");
+}
+
 export async function createArtifact(client: PoolClient, kind: ArtifactKind, title: string, content: ArtifactContent, parentVersionIds: string[], author: Author) {
   const artifactId = `artifact-${randomUUID()}`;
   await client.query('INSERT INTO artifacts (id, kind, title) VALUES ($1, $2, $3)', [artifactId, kind, title]);

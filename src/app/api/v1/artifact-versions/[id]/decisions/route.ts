@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { artifactDecisionSchema } from '@/contracts/workflow';
+import { lockArtifactWorkflow } from '@/server/workflow';
 import { ApiError, audit, errorResponse, hashPayload, idempotencyKeyOf, parseBody, requireApprover } from '@/server/api';
 import { getLocalActor } from '@/server/auth';
 import { ensureDatabase, withTransaction } from '@/server/db';
@@ -17,6 +18,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const body = await parseBody(request, artifactDecisionSchema);
     const payloadHash = hashPayload({ id, body });
     const result = await withTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`idempotency:${actor.id}:${key}`]);
+      await lockArtifactWorkflow(client);
       const prior = await client.query(
         'SELECT artifact_version_id, decision, payload_hash FROM artifact_decisions WHERE actor_id = $1 AND idempotency_key = $2',
         [actor.id, key],

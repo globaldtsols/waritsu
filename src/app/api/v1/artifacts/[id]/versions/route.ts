@@ -2,7 +2,7 @@ import { artifactVersionSchema } from '@/contracts/workflow';
 import { accepted, ApiError, audit, errorResponse, hashPayload, idempotencyKeyOf, idempotent, parseBody } from '@/server/api';
 import { getLocalActor } from '@/server/auth';
 import { ensureDatabase, withTransaction } from '@/server/db';
-import { insertVersion, propagateUpstreamChange } from '@/server/workflow';
+import { insertVersion, lockArtifactWorkflow, propagateUpstreamChange } from '@/server/workflow';
 
 export const runtime = 'nodejs';
 
@@ -14,6 +14,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const key = idempotencyKeyOf(request);
     const body = await parseBody(request, artifactVersionSchema);
     const result = await withTransaction((client) => idempotent(client, actor.id, key, hashPayload({ op: 'artifact_version', id, body }), async () => {
+      await lockArtifactWorkflow(client);
       const artifact = await client.query('SELECT id FROM artifacts WHERE id = $1 FOR UPDATE', [id]);
       if (!artifact.rowCount) throw new ApiError(404, 'Artifact not found');
       const latest = await client.query(

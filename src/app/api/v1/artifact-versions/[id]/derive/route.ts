@@ -3,7 +3,7 @@ import { deriveSchema } from '@/contracts/workflow';
 import { accepted, ApiError, audit, errorResponse, hashPayload, idempotencyKeyOf, idempotent, parseBody } from '@/server/api';
 import { getLocalActor } from '@/server/auth';
 import { ensureDatabase, withTransaction } from '@/server/db';
-import { createArtifact, lockApprovedVersion } from '@/server/workflow';
+import { createArtifact, lockApprovedVersion, lockArtifactWorkflow } from '@/server/workflow';
 
 export const runtime = 'nodejs';
 
@@ -15,6 +15,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const key = idempotencyKeyOf(request);
     const body = await parseBody(request, deriveSchema);
     const result = await withTransaction((client) => idempotent(client, actor.id, key, hashPayload({ op: 'derive', id, body }), async () => {
+      await lockArtifactWorkflow(client);
       if (body.target === 'development_requirement') {
         const source = await lockApprovedVersion(client, id, 'business_requirement');
         const existing = await client.query(

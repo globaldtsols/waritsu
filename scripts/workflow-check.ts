@@ -185,6 +185,7 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await one('SELECT agent_definition_version_id FROM sessions WHERE id = $1', [verificationSessionId])).agent_definition_version_id, 'agentdef-reviewer-v1');
 
   const businessArtifact = await one('SELECT artifact_id FROM artifact_versions WHERE id = $1', [businessRequirementVersionId]);
+  assert.equal((await call(routes.versions, businessArtifact.artifact_id, { expectedLatestVersion: 1, content: { summary: 'あ'.repeat(3994) } })).status, 422, 'revision summaries reserve room for the derived REQ-1 prefix');
   const revised = await call(routes.versions, businessArtifact.artifact_id, { expectedLatestVersion: 1, content: { summary: 'BR-1: 改訂版', items: ['BR-1: 改訂'] } });
   assert.equal(revised.status, 201);
   assert.ok(revised.body.blockedTaskIds.includes(verificationId) && !revised.body.blockedTaskIds.includes(implementationId));

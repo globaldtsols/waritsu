@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { EXECUTIVE_CONSTRAINTS_MAX, EXECUTIVE_GOAL_MAX } from '@/contracts/workflow';
+import { EXECUTIVE_CONSTRAINTS_MAX, EXECUTIVE_GOAL_MAX, REVISION_SUMMARY_MAX } from '@/contracts/workflow';
 
 type ViewId = 'overview' | 'sessions' | 'workflow' | 'tasks' | 'activity';
 type Interaction = {
@@ -814,7 +814,7 @@ function WorkflowPanel({ artifacts, busy, onSubmit }: { artifacts: ArtifactVersi
             </div>
             {revising === version.artifactId && <>
               <label className="field-label" htmlFor={`revision-${version.artifactId}`}>改訂内容</label>
-              <textarea id={`revision-${version.artifactId}`} className="textarea" value={revision} onChange={(event) => setRevision(event.target.value)} maxLength={4000} />
+              <textarea id={`revision-${version.artifactId}`} className="textarea" value={revision} onChange={(event) => setRevision(event.target.value)} maxLength={REVISION_SUMMARY_MAX} />
               <div className="manual-actions"><button className="button" disabled={busy || !revision.trim()} onClick={() => {
                 onSubmit(`/api/v1/artifacts/${version.artifactId}/versions`, {
                   expectedLatestVersion: version.versionNumber,
