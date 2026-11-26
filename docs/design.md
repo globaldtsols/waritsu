@@ -1,6 +1,6 @@
 # agentstack汎用AIエージェントハーネス 基本設計書
 
-- 更新日：2026-11-26（旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合。内容は無変更）
+- 更新日：2026-11-26（旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合。要件・判断の本文は変更なし。リンク表記・見出しレベルのみ新体系へ更新）
 - 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[開発指示書（フェーズごと）](development-instructions.md)。
 - 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
 
@@ -270,6 +270,8 @@ StudioのGitHub Copilot harnessとGitHub Copilotサービス/SDKを同一視し�
 - [Agent BuilderとCopilot Studioの比較](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-studio-experience)：用途・公開範囲・ガバナンスの違い。Agent Builderを汎用実行基盤の代替と決めない。
 
 ## 7. 技術判断記録
+
+> 注記（2026-11-26 再編）: 本節の判断本文中のファイル名・リンク先のみ四文書体系へ更新した。判断の内容・経緯は原文のままとする。
 
 ### 2026-10-03: ローカル専用モックを最初に作る
 

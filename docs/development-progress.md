@@ -43,6 +43,7 @@
 
 ## 実装着手前のゲート
 
+M2前にM1のE2E合格とレビューを記録する（Q06）。M2-H前にR0承認とM2基盤、M3前にM2-Hと実認証/隔離の準備を完了する。M3では選定runtime1つの承認済み範囲だけを検証し、未確認能力はdisabledを維持する。目標仕様のチェックリストを実装実績へ転記しない。（現行のゲート体系は[フェーズ計画](development-instructions.md)の PH 番号が正本）
 
 ## フェーズ別アーカイブ（2026-11-26 再編で移設）
 
@@ -205,8 +206,10 @@ CIワークフロー（#7）、AT13子エージェント検知・隔離（#8）�
 
 ## ドキュメント再編・フェーズ分割（PR #18）（新規追記 2026-11-26、移設元に無し）
 
-開発進捗記録の散乱を防ぐため、本ファイルを月次アーカイブ（docs/progress/YYYY-MM.md・追記のみ）とし、development-progress.md を薄いインデックス化、development-instructions.md にフェーズ分割（PH1〜PH10）を作成。書き分けルールは development-progress.md 冒頭に规定。
+開発進捗記録の散乱を防ぐため、本ファイルを月次アーカイブ（docs/progress/YYYY-MM.md・追記のみ）とし、development-progress.md を薄いインデックス化、development-phases.md にフェーズ分割（PH1〜PH10）を作成。書き分けルールは development-progress.md 冒頭に规定。
 
-- 承認記録: development-instructions.md は CTO 内部レビュー2往復（REQUEST CHANGES→APPROVE）を経て 2026-11-26 承認。承認コメントは PR #18 スレッドに投稿済み。
+- 承認記録: development-phases.md は CTO 内部レビュー2往復（REQUEST CHANGES→APPROVE）を経て 2026-11-26 承認。承認コメントは PR #18 スレッドに投稿済み。
 - レビュー経過: プリンシパルQAエンジニアによる PR #18 レビュー REQUEST CHANGES（P1無し、P2×2・P3×2）→ 指摘全対応（コミット `c7adb3a`・`efafe8c`、移設注記のラベル化、#5/#4/#17 のフェーズ帰属整備、承認記録参照先の明記）→ QA APPROVE 条件充足 → CTO 内部レビュー APPROVE（併せて本節の証跡追加と PH4 状態の但し書きを追記）。
 - 残課題として Issue #17（R0承認トラッキング Q01〜Q05）を新規登録。
+
+> 【追記注記（移設注記）2026-11-26】本節本文中の「development-phases.md」は執筆時（PR #18・2026-11-26）のファイル名で、原文のまま保持している。四文書体系再編（本PR）により同ファイルは development-instructions.md へ引き継がれた。
