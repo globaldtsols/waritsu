@@ -17,7 +17,7 @@
 
 ## 現在地（2026-11-26）
 
-- フェーズ: **PH4完了**（PR #6 マージ済み）。次は **PH5（R0要件ベースライン承認）** が最上位ゲート、**PH6（CI・技術負債）** は並行着手可。→ [フェーズ計画](development-phases.md)
+- フェーズ: **PH4完了（#5の人間検収のみ PH5 ゲートで残置）**（PR #6 マージ済み）。次は **PH5（R0要件ベースライン承認）** が最上位ゲート、**PH6（CI・技術負債）** は並行着手可。→ [フェーズ計画](development-phases.md)
 - `main` HEAD: マージコミット `ea54edf`（PR #6：Issue #5/#4 後続対応＋QA-1〜4 対応、QA APPROVE・CTO承認済み）。
 - 直近の検証（2026-11-26・macOS環境・専用DB）: typecheck／`npm test` 17件／integration／workflow／interaction／events／e2e 6件（chrome channel）／build すべて合格。詳細は [progress/2026-11.md](progress/2026-11.md)。
 - 未クローズの主要論点: R0承認（Q01〜Q05、トラッキング Issue #17。Issue #4 は reviewer枠・P09方針で Q02/Q04 の人間判断待ちのため OPEN）、Issue #5（実装マージ済み・人間検収待ち）、Issue #7〜#17。
