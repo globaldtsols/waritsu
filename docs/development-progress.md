@@ -20,15 +20,16 @@
 - フェーズ: **PH4完了**（PR #6 マージ済み）。次は **PH5（R0要件ベースライン承認）** が最上位ゲート、**PH6（CI・技術負債）** は並行着手可。→ [フェーズ計画](development-phases.md)
 - `main` HEAD: マージコミット `ea54edf`（PR #6：Issue #5/#4 後続対応＋QA-1〜4 対応、QA APPROVE・CTO承認済み）。
 - 直近の検証（2026-11-26・macOS環境・専用DB）: typecheck／`npm test` 17件／integration／workflow／interaction／events／e2e 6件（chrome channel）／build すべて合格。詳細は [progress/2026-11.md](progress/2026-11.md)。
-- 未クローズの主要論点: R0承認（Q01〜Q05、トラッキング Issue #17。Issue #4 は reviewer枠・P09方針で Q02/Q04 の人間判断待ちのため OPEN）、Issue #7〜#17。
+- 未クローズの主要論点: R0承認（Q01〜Q05、トラッキング Issue #17。Issue #4 は reviewer枠・P09方針で Q02/Q04 の人間判断待ちのため OPEN）、Issue #5（実装マージ済み・人間検収待ち）、Issue #7〜#17。
 
 ## 残課題の所在
 
-詳細は GitHub Issue 正本。現状 OPEN: **#4**, **#7〜#17**。
+詳細は GitHub Issue 正本。現状 OPEN: **#4**, **#5**, **#7〜#17**。
 
 | Issue | 内容（要約） | 担当フェーズ |
 |---|---|---|
 | #4 | 検証Task（reviewer）をmanual枠で実行する経路と枠割当方針（P09）の確定（Q02/Q04依存） | PH5 |
+| #5 | 企画・要件画面で送信に失敗したとき、未保存の入力を残す（PR #6 で実装マージ済み・人間検収待ち） | PH4（検収は PH5 ゲートで実施） |
 | #7 | CIワークフローによる自動テスト実行の追加 | PH6 |
 | #8 | AT13 子エージェント検知・隔離 | PH9 |
 | #9 | モーダルクローズ時の草稿保持 | PH6 |

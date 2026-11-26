@@ -29,7 +29,7 @@
 - **PH1 M0**（2026-10）: schema/5枠制約/CAS/冪等キー/Outbox/ワーカー/MockAdapter。記録: [progress/2026-10.md](progress/2026-10.md)。
 - **PH2 M1**（2026-10）: ダッシュボード操作・SSE・監査・handoff・E2E。10-19はUbuntu/Chromiumで合格、2026-11-26にmacOS環境で全suite再合格（**但しchrome channel経由**。CI側Chromiumでの再現未検証は #7 残り）。記録: 同＋[progress/2026-11.md](progress/2026-11.md)。
 - **PH3 M2/M2-H**（2026-10-19、R0未承認のため**仮実装**）: 草案→版管理→Task依存→承認付き模擬Tool→Provider能力表。仮定は [provisional-decisions.md](provisional-decisions.md) P01〜P20。R0承認の代替ではない。
-- **PH4 #5/#4後続＋QA**（2026-11-26、PR #6 → `ea54edf`）: 入力保持・冪等再送・SSEカーソル・409体系・P09可視化、QA-1〜4対応、ManualHandoff同期規則の純関数化。QA APPROVE・CTOマージ承認。検出負債は #15/#16 として登録済み。Q06現在地: 現環境での回帰は 2026-11-26 実施済み（chrome channel、検証明細は progress/2026-11.md）、CI側Chromium未検証のみ #7 へ残置。
+- **PH4 #5/#4後続＋QA**（2026-11-26、PR #6 → `ea54edf`）: 入力保持・冪等再送・SSEカーソル・409体系・P09可視化、QA-1〜4対応、ManualHandoff同期規則の純関数化。QA APPROVE・CTOマージ承認。検出負債は #15/#16 として登録済み。Issue #5 は実装マージ済みで**人間検収は未完了**（検収は PH5 の人間ゲートで実施）。Q06現在地: 現環境での回帰は 2026-11-26 実施済み（chrome channel、検証明細は progress/2026-11.md）、CI側Chromium未検証のみ #7 へ残置。
 
 ## PH5: R0 要件ベースライン承認（最上位ゲート、先行実装なし）
 
@@ -38,7 +38,7 @@
 - 成果物: R0担当者・レビュー日、UC02の具体的操作、Q01〜Q05の判断記録、承認済み要件v1。
 - 出口条件: 
   - Q01（R0担当・UC02操作）確定。
-  - R0承認そのものの記録・追跡は Issue **#17（新規作成）**。Issue #4 は別論点（検証Task reviewer枠・P09方針、Q02/Q04依存）。
+  - R0承認そのものの記録・追跡は Issue **#17**。Issue #4 は Q02/Q04 依存論点（検証Task reviewer枠・P09方針）として PH5 の出口条件に含む（枠割当方針は PH5 の人間判定フローで確定）。
   - Q02 初期runtime/方式の比較と契約試験計画の承認（PH9の入口）。
   - Q03/Q04 Session/Runと版、状態遷移、認証/隔離/保持境界の確定（PH7の入口）。
   - Q05 性能・費用・復旧・保持の数値とMVP/backlog確定（PH8の入口）。
