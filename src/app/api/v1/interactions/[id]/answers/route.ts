@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { answerSchema } from '@/contracts/interactions';
-import { AuthenticationError, getLocalActor } from '@/server/auth';
-import { ApiError } from '@/server/api';
+import { getLocalActor } from '@/server/auth';
+import { ApiError, errorResponse } from '@/server/api';
 import { ensureDatabase, withTransaction } from '@/server/db';
 
 export const runtime = 'nodejs';
@@ -81,7 +81,6 @@ export async function POST(
     if ('expired' in result) return NextResponse.json({ error: 'Request expired' }, { status: 410 });
     return NextResponse.json({ commandId: result.commandId, state: 'pending', replayed: result.replayed }, { status: result.replayed ? 200 : 202 });
   } catch (error) {
-    const status = error instanceof ApiError ? error.status : error instanceof AuthenticationError ? 401 : 503;
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Answer failed' }, { status });
+    return errorResponse(error, 'Answer failed');
   }
 }

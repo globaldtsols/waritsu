@@ -23,8 +23,23 @@ export async function GET(request: Request) {
     let lastHeartbeat = Date.now();
     let timer: ReturnType<typeof setInterval>;
 
+    const stop = () => {
+      closed = true;
+      clearInterval(timer);
+    };
+
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
+        // cancel 済みストリームへの enqueue は例外になる。例外を async コールバック外
+        // （＝unhandled rejection）へ漏らさないここで握り潰して停止扱いにする。
+        const safeEnqueue = (chunk: string) => {
+          if (closed) return;
+          try {
+            controller.enqueue(encoder.encode(chunk));
+          } catch {
+            stop();
+          }
+        };
         timer = setInterval(async () => {
           if (closed || polling) return;
           polling = true;
@@ -33,24 +48,26 @@ export async function GET(request: Request) {
               'SELECT id, event_type FROM session_events WHERE id > $1 ORDER BY id LIMIT 100',
               [cursor],
             );
+            // query 中に cancel されたなら、その tick は何も出さない。
+            if (closed) return;
             for (const row of rows.rows) {
               cursor = Number(row.id);
-              controller.enqueue(encoder.encode(`id: ${row.id}\nevent: update\ndata: ${JSON.stringify({ kind: row.event_type })}\n\n`));
+              safeEnqueue(`id: ${row.id}\nevent: update\ndata: ${JSON.stringify({ kind: row.event_type })}\n\n`);
+              if (closed) return;
             }
             if (Date.now() - lastHeartbeat > 15000) {
-              controller.enqueue(encoder.encode(': keep-alive\n\n'));
+              safeEnqueue(': keep-alive\n\n');
               lastHeartbeat = Date.now();
             }
           } catch {
-              controller.enqueue(encoder.encode('event: status\ndata: {"state":"degraded"}\n\n'));
+            safeEnqueue('event: status\ndata: {"state":"degraded"}\n\n');
           } finally {
             polling = false;
           }
         }, 1000);
       },
       cancel() {
-        closed = true;
-        clearInterval(timer);
+        stop();
       },
     });
 

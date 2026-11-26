@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { capabilityEnabled } from '@/contracts/agent-adapter';
-import { AuthenticationError, getLocalActor } from '@/server/auth';
+import { getLocalActor } from '@/server/auth';
+import { errorResponse } from '@/server/api';
 import { ensureDatabase, withTransaction } from '@/server/db';
 
 export const runtime = 'nodejs';
@@ -120,7 +121,6 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if ('queued' in result) return NextResponse.json({ state: 'queued', reason: result.reason }, { status: 202 });
     return NextResponse.json({ ...result, state: 'starting' }, { status: result.replayed ? 200 : 202 });
   } catch (error) {
-    const status = error instanceof AuthenticationError ? 401 : 503;
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Task start failed' }, { status });
+    return errorResponse(error, 'Task start failed');
   }
 }

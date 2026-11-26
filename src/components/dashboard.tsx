@@ -742,14 +742,21 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
   const serverVersion = handoff?.version ?? 0;
   const syncedVersion = useRef(serverVersion);
 
-  // 他ウィンドウやポーリングでサーバー側の版が上がったら取り込む。
-  // expectedVersion が陳腐化したまま同じ 409 を無限リトライする状態を防ぐ。
+  // 他ウィンドウやポーリングでサーバー側の版が上がったら、未保存編集が無い場合に限り取り込む。
+  // 未保存編集を保有したまま版だけ採用すると、後続保存が他ウィンドウの稿を上書きする
+  // last-write-wins になるため、その場合は version を据え置き notice で再保存を促す
+  // （サーバー側 expectedVersion CAS が 409 で守る）。
+  // 版が下がるのは取得順の入れ替えで後着した古いスナップショットなので、前進のみ採用して
+  // ローカル expectedVersion を巻き戻さない。
   useEffect(() => {
-    if (syncedVersion.current !== serverVersion) {
-      syncedVersion.current = serverVersion;
+    if (serverVersion <= syncedVersion.current) return;
+    syncedVersion.current = serverVersion;
+    if (draft === savedText) {
       setVersion(serverVersion);
+    } else {
+      setNotice('他ウィンドウで更新されました。内容を確認してから保存し直してください。');
     }
-  }, [serverVersion]);
+  }, [draft, savedText, serverVersion]);
 
   async function submit(action: 'save' | 'copy' | 'report_applied') {
     if (!draft.trim()) {

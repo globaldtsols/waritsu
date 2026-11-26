@@ -62,12 +62,12 @@
 
 - 企画・業務要求の草案作成で、送信失敗（503・接続断・タイムアウト相当）時に执行役の入力草稿を保持し、同じ内容の再試行は同じIdempotency-Keyでサーバー側冪等再送（200・`replayed:true`）となる。再送時は成功文言ではなく「同じ操作はすでに受け付け済みです。」を優先表示した（従来は成功文言が優先され再送が隠れていた）。
 - SSE（`/api/v1/events`）は `Last-Event-ID` 未添付の初回接続を最新以降から開始し、全履歴を再再生しない。有効なカーソルのみ差分追っかけ、空・不正値は最新開始にフォールバック。
-- 質問回答・権限/予算判断ルートは楽観的CAS競合を409（ApiError）で返し、回答kind不一致も409で分離。応答処理の一意制約衝突のマッピングを改善。
+- 質問回答・権限/予算判断・Task開始ルートは楽観的CAS競合を409（ApiError）で返し、回答kind不一致も409で分離。例外→HTTP変換は `src/server/api.ts` の `errorResponse` に統一し、Postgres一意制約衝突（23505）はPG生メッセージを返さず409 `Conflicting concurrent request` にマップする。
 - Task開始は有効なAgent定義版が無いTaskを409で拒否。キュー保持理由を `role_slot_busy_or_locked` と `no_free_slot` に分離し監査イベントへ記録。P09フォールバック（reviewer役割枠が無いため他mock枠で実行）は監査へ割当枠・役職・`roleMatched=false` を記録し、UIへ仮方針チップを表示。
 
 ### 検証の追加・拡張
 
-- `tests/e2e/workflow.spec.ts`: 3件追加（計5件）。503応答で入力を保持→同一内容リトライ成功・502応答（サーバー到達済み）で再試行しても草案が重複しない・接続断で入力を保持。
+- `tests/e2e/workflow.spec.ts`: 3件追加（同ファイル計4件）。503応答で入力を保持→同一内容リトライ成功・502応答（サーバー到達済み）で再試行しても草案が重複しない・接続断で入力を保持。E2E全体は `dashboard.spec.ts` 1件＋`workflow.spec.ts` 4件で計5件。
 - `scripts/workflow-check.ts` 拡張: キュー保持理由の分離、有効定義なしTaskの開始拒否（409）、全枠占用時の `no_free_slot`、P09フォールバックの監査内容。
 - `scripts/interaction-check.ts`（新規）: 同一要求への同時回答/判断は単一書き手で202×1と409×1のみ、同一キー再送の冪等、キー使い回し（別payload）409、kind不一致409。
 - `scripts/events-check.ts`（新規）: ヘッダー無しは最新以降、有効カーソルは差分、カーソル0は全追っかけ、空・不正値は最新開始。
@@ -82,6 +82,14 @@
 - `npm run test:events`: 合格（新規）
 - `npm run test:e2e`（`E2E_BROWSER_CHANNEL=chrome`）: 5件合格
 - `npm run build`: 合格
+
+### PR #6 QA指摘対応
+
+- QA-1: 質問回答／権限・予算判断／Task開始の3ルートのcatchを `errorResponse` に統一し、Postgres `23505`（一意制約衝突）をPG生メッセージではなく409 `Conflicting concurrent request` として返す。advisory lockのキーが `session_id` のため、同一Idempotency-Keyを別interactionへ同時送信すると従来503経路に到達し得た。
+- QA-2: `scripts/interaction-check.ts` に同一キー異対象の同時送信レースと、ブロック中の `commands` INSERT を別clientでcommitして `23505` を決定的に発生させるケースを追加（败者は409、`commands` は1行のみ、PG生メッセージを返さないことを検証）。
+- QA-3: `ManualHandoffPanel` のversion syncで、未保存編集がある場合はサーバー版を取り込まず notice を立てる。版が**前進**した場合のみ採用するため、取得順の入れ替えで後着した古いスナップショットが `expectedVersion` を巻き戻さない。
+- QA-4: `/api/v1/events` のtickを `stop()`／`safeEnqueue()` に集約し、cancel後に再開したawaitが復帰してもenqueueしない。enqueue失敗はクローズ処理と共通化し、unhandled rejection をなくした。
+- 保留: `manual-handoffs`, `sessions/[id]/complete`, `audit-events`, `events` の各ルートが独自に `instanceof AuthenticationError` で401/503を分けている点は Issue #14 のスコープとして残す。
 
 ### 環境上の注記
 
