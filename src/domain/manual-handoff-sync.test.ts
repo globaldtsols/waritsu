@@ -73,4 +73,51 @@ describe('manual handoff sync', () => {
     expect(committed.editor).toEqual({ draft: 'A', savedText: 'A', version: 4 });
     expect(committed.syncedVersion).toBe(4);
   });
+
+  it('keeps a dismissed conflict silent only while the dismissed version is the current one', () => {
+    const editor = { draft: 'Aの未保存稿', savedText: '共通の旧稿', version: 1 };
+    const server = snapshot('Bが保存した稿', 2);
+    const base = { editor, server, syncedVersion: 2 };
+
+    // 破棄した版のままの間は沈黙する（ keystroke ごとに preview を再点灯させない）。
+    const dismissed = syncManualHandoff({ ...base, dismissedVersion: 2 });
+    expect(dismissed.incoming).toBeNull();
+    expect(dismissed.notice).toBeNull();
+    expect(dismissed.editor).toBe(editor);
+
+    // 破棄が解けたら（409 受信時など）同じ版でも必ず再表面化する。ここを黙ったままだと
+    // preview が二度と出ず、書き込めない版で 409 を返し続ける恒久トラップに戻る。
+    expect(syncManualHandoff({ ...base, dismissedVersion: null }).incoming).toEqual(server);
+
+    // 下位版の破棄記録は、上位版の競合を黙らせる根拠にはならない。
+    expect(syncManualHandoff({ ...base, dismissedVersion: 1 }).incoming).toEqual(server);
+  });
+
+  it('does not resurface a conflict from a snapshot older than the newest one seen', () => {
+    const result = syncManualHandoff({
+      editor: { draft: 'Aの未保存稿', savedText: '共通の旧稿', version: 1 },
+      server: snapshot('古い稿', 2),
+      syncedVersion: 3,
+      dismissedVersion: null,
+    });
+
+    expect(result.incoming).toBeNull();
+    expect(result.notice).toBeNull();
+    expect(result.syncedVersion).toBe(3);
+  });
+
+  it('adopts the server snapshot when a dismissed conflict stops being dirty', () => {
+    const result = syncManualHandoff({
+      editor: { draft: 'X', savedText: 'X', version: 1 },
+      server: snapshot('Y', 2),
+      syncedVersion: 2,
+      dismissedVersion: 2,
+    });
+
+    // 破棄後に自分の編集を元へ戻したら失うものは無い。黙ったままにしておくと
+    // 書き込めない版で 409 が再発し続ける。
+    expect(result.editor).toEqual({ draft: 'Y', savedText: 'Y', version: 2 });
+    expect(result.applied).toEqual(snapshot('Y', 2));
+    expect(result.incoming).toBeNull();
+  });
 });

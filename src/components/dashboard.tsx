@@ -27,6 +27,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EXECUTIVE_CONSTRAINTS_MAX, EXECUTIVE_GOAL_MAX, REVISION_SUMMARY_MAX } from '@/contracts/workflow';
 import {
+  MANUAL_HANDOFF_DISMISSED_NOTICE,
+  MANUAL_HANDOFF_STALE_NOTICE,
   adoptManualHandoff,
   commitManualHandoff,
   syncManualHandoff,
@@ -747,6 +749,7 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
   const isSaved = draft.trim().length > 0 && draft === savedText;
   const pendingIntent = useRef<{ body: string; key: string } | null>(null);
   const syncedVersion = useRef(handoff?.version ?? 0);
+  const dismissedVersion = useRef<number | null>(null);
 
   // プロップの参照が入れ替わっても内容は同一というサーバー稿スナップショットとして扱う。
   const serverSnapshot = useMemo<ManualHandoffSnapshot | null>(() => handoff ? {
@@ -757,28 +760,32 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
     version: handoff.version,
   } : null, [handoff?.draftText, handoff?.savedAt, handoff?.copiedAt, handoff?.reportedAppliedAt, handoff?.version]);
 
-  // 版が前進した時だけ同期する。版が下がるのは取得順の入れ替えで後着した古い
-  // スナップショット、版が据わるのは自分の書き込みの反射なので、both 無視する
-  // （preview は据え置かれる）。前進時の挙動は src/domain/manual-handoff-sync にある：
+  // 表示中の稿に紐づく版がサーバー版に遅れている間、sync は競合を解決し続ける：
   // 未保存編集がなければ稿も版もサーバー稿へ揃え、未保存編集があればサーバー稿を
-  // preview として提示する。version を未保存編集から切り離して前進させると
+  // preview として取り込み待ちにする。version を未保存編集から切り離して前進させると
   // 表示中の旧稿で newest 版を書き込む last-write-wins に、版を進めないと
   // 409「Handoff changed」が恒久化するため、常に稿と版を一体で進める。
+  // 破棄（「自分の稿を保持」）は dismissedVersion として記録し、同一版の間だけ沈黙する。
+  // preview を消したままにすると書き込めない版で保存し続けるしかなく 409 が恒久化
+  // するので、破棄が解けたら（409 受信時など）必ず再表面化する。
   useEffect(() => {
     const result = syncManualHandoff({
       editor: { draft, savedText, version },
       server: serverSnapshot,
       syncedVersion: syncedVersion.current,
+      dismissedVersion: dismissedVersion.current,
     });
-    if (result.syncedVersion === syncedVersion.current) return;
     syncedVersion.current = result.syncedVersion;
-    setIncoming(result.incoming);
     if (result.applied) {
       setDraft(result.applied.draftText);
       setSavedText(result.applied.draftText);
       setVersion(result.applied.version);
       setCopiedAt(result.applied.copiedAt);
       setReportedAt(result.applied.reportedAppliedAt);
+      setIncoming(null);
+    } else if (result.incoming) {
+      // サーバー稿は useMemo で参照が安定するため、同じ preview の再設定は再渲染しない。
+      setIncoming(result.incoming);
     }
     if (result.notice) setNotice(result.notice);
   }, [draft, savedText, version, serverSnapshot]);
@@ -788,6 +795,7 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
     if (!incoming) return;
     const adopted = adoptManualHandoff(incoming);
     syncedVersion.current = Math.max(syncedVersion.current, adopted.editor.version);
+    dismissedVersion.current = null;
     setDraft(adopted.editor.draft);
     setSavedText(adopted.editor.savedText);
     setVersion(adopted.editor.version);
@@ -795,6 +803,16 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
     setReportedAt(adopted.applied.reportedAppliedAt);
     setIncoming(null);
     setNotice('他ウィンドウの稿を取り込みました。内容を確認して保存してください。');
+  }
+
+  // 破棄は「その版を見た」という記録として残す。以後の sync は同一版にのみ沈黙し、
+  // 上位版が来たら再表面化する。破棄したまま保存すれば 409 で、その時に preview が
+  // 戻るため再読み込みは不要。
+  function dismissIncoming() {
+    if (!incoming) return;
+    dismissedVersion.current = incoming.version;
+    setIncoming(null);
+    setNotice(MANUAL_HANDOFF_DISMISSED_NOTICE);
   }
 
   async function submit(action: 'save' | 'copy' | 'report_applied') {
@@ -814,7 +832,11 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
         body: bodyJson,
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? '手動ハンドオフを保存できません');
+      if (!response.ok) {
+        const failure = new Error(result.error ?? '手動ハンドオフを保存できません') as Error & { status: number };
+        failure.status = response.status;
+        throw failure;
+      }
       pendingIntent.current = null;
       // 書き込み成功時は、表示している稿に対する expectedVersion を必ず最新へ揃える。
       const committed = commitManualHandoff({
@@ -824,6 +846,8 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
       });
       setVersion(committed.editor.version);
       syncedVersion.current = committed.syncedVersion;
+      dismissedVersion.current = null;
+      setIncoming(null);
       if (action === 'save') {
         setSavedText(draft);
         setCopiedAt(null);
@@ -838,7 +862,24 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
       }
     } catch (error) {
       pendingIntent.current = { body: bodyJson, key: idempotencyKey };
-      setNotice(error instanceof Error ? error.message : '手動ハンドオフに失敗しました');
+      const message = error instanceof Error ? error.message : '手動ハンドオフに失敗しました';
+      const status = typeof (error as Error & { status?: unknown }).status === 'number' ? (error as Error & { status: number }).status : 0;
+      // 保持済みの快照が競合を説明できるか（＝表示中の稿の版よりサーバー版が新か）。
+      const conflict = serverSnapshot && serverSnapshot.version > version ? serverSnapshot : null;
+      if (status === 409) {
+        // CAS 競合＝表示中の稿では書き込めない。「自分の稿を保持」で消していた preview を
+        // 直ちに再表面化させ、notice が存在しないボタンを指示し続けない。快照がまだ
+        // 競合を説明できない場合は、更新着信後の sync で自動的に再表面化する。
+        dismissedVersion.current = null;
+        if (conflict) {
+          setIncoming(conflict);
+          setNotice(message);
+        } else {
+          setNotice(`${message} ${MANUAL_HANDOFF_STALE_NOTICE}`);
+        }
+      } else {
+        setNotice(message);
+      }
     } finally {
       setBusy(false);
     }
@@ -859,7 +900,7 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
           <textarea id="manual-incoming-draft" className="textarea" readOnly value={incoming.draftText} rows={4} />
           <div className="manual-actions">
             <button className="button primary" onClick={takeIncoming} disabled={busy}><Check size={13} />取り込む</button>
-            <button className="button" onClick={() => setIncoming(null)} disabled={busy}>自分の稿を保持</button>
+            <button className="button" onClick={dismissIncoming} disabled={busy}>自分の稿を保持</button>
           </div>
         </div>
       )}

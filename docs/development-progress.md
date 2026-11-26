@@ -68,8 +68,8 @@
 ### 検証の追加・拡張
 
 - `tests/e2e/workflow.spec.ts`: 3件追加（同ファイル計4件）。503応答で入力を保持→同一内容リトライ成功・502応答（サーバー到達済み）で再試行しても草案が重複しない・接続断で入力を保持。
-- `tests/e2e/manual-handoff.spec.ts`（新規）: 2ウィンドウ競合で、未保存稿を保持したまま相手の稿が「取り込む」対象として提示され、未保存稿の保存はCASが409で止めて上書きしないこと、取り込み後は同じ画面で保存し直せること（409が恒久化しないこと）を検証。E2E全体は `dashboard.spec.ts` 1件＋`manual-handoff.spec.ts` 1件＋`workflow.spec.ts` 4件で計6件。
-- `src/domain/manual-handoff-sync.ts`／`src/domain/manual-handoff-sync.test.ts`（新規）: 手動ハンドオフの稿と`expectedVersion`の同期規則を純関数化し、未保存編集時に版を進めない／取り込みで稿と版が同時に前進する／クリーン時は稿と版を揃える／後着した旧スナップショットは無視、を5ケースで固定。
+- `tests/e2e/manual-handoff.spec.ts`（新規）: 2ウィンドウ競合で、未保存稿を保持したまま相手の稿が「取り込む」対象として提示され、破棄（「自分の稿を保持」）したままの保存はCASが409で止めて上書きせずpreviewが再出現すること、取り込み後は同じ画面で保存し直せること（409が恒久化しないこと）を検証。E2E全体は `dashboard.spec.ts` 1件＋`manual-handoff.spec.ts` 1件＋`workflow.spec.ts` 4件で計6件。
+- `src/domain/manual-handoff-sync.ts`／`src/domain/manual-handoff-sync.test.ts`（新規）: 手動ハンドオフの稿と`expectedVersion`の同期規則を純関数化し、未保存編集時に版を進めない／取り込みで稿と版が同時に前進する／クリーン時は稿と版を揃える／後着した旧スナップショットは無視／破棄（dismissal）は記録された状態として同一版のみ沈黙、を8ケースで固定。
 - `scripts/workflow-check.ts` 拡張: キュー保持理由の分離、有効定義なしTaskの開始拒否（409）、全枠占用時の `no_free_slot`、P09フォールバックの監査内容。
 - `scripts/interaction-check.ts`（新規）: 同一要求への同時回答/判断は単一書き手で202×1と409×1のみ、同一キー再送の冪等、キー使い回し（別payload）409、kind不一致409。
 - `scripts/events-check.ts`（新規）: ヘッダー無しは最新以降、有効カーソルは差分、カーソル0は全追っかけ、空・不正値は最新開始。
@@ -77,7 +77,7 @@
 ### 検証結果（2026-11-26・当環境・専用DB・QA-3再指摘対応後に再実行）
 
 - `npm run typecheck`: 合格
-- `npm test`: 14件合格（6ファイル）
+- `npm test`: 17件合格（6ファイル）
 - `npm run test:integration`: 合格
 - `npm run test:workflow`: 合格
 - `npm run test:interaction`: 合格（新規）
@@ -99,7 +99,8 @@
 
 - `src/domain/manual-handoff-sync.ts` に同期規則を抽出：版が前進した時だけ同期し、未保存編集（`draft !== savedText`）があれば版を進めずサーバー稿を `incoming` として提示、未保存編集がなければ稿・版・コピー/申告状態をサーバー稿へ同時に揃える。`adoptManualHandoff` で「取り込む」＝稿と版を同時に前進、`commitManualHandoff` で書き込み成功時は表示中の稿に対する版を必ず最新へ揃える。
 - `src/components/dashboard.tsx` の `ManualHandoffPanel`: 上記を配線し、競合時はサーバー稿を read-only の「サーバー上の最新の稿」として表示、「取り込む」と「自分の稿を保持」を提示（通知文だけでは復旧できないためpreview必須）。`src/app/globals.css` に `.manual-conflict` を追加。
-- 追加検証: 単体5件（`src/domain/manual-handoff-sync.test.ts`）＋E2E 1件（`tests/e2e/manual-handoff.spec.ts`）。全suite再実行で `npm test` 14件合格（6ファイル）、`npm run test:e2e` 計6件合格。
+- 3次指摘（「自分の稿を保持」が恒久409の再発）: 破棄を `dismissedVersion`（**記録された状態**）として扱い、同一サーバー版の間だけ沈黙させる。破棄したまま保存すれば 409 なので、`submit()` の 409 catch で破棄を解いて保持済み快照から preview を即再表面化（リマウント不要）。同期判定は `syncedVersion` ではなく**表示中の稿に紐づく版 vs サーバー版**で行い、破棄後も競合が再表面化するのを保証。破棄後に編集を元へ戻した場合（未保存編集なし）は安全にサーバー稿を採用する。notice は「取り込む」が存在する時だけその操作を指示し、快照が競合を説明できない場合のみ「自動更新まで保存を再試行しない」旨へ切り替える。
+- 追加検証: 単体8件（`src/domain/manual-handoff-sync.test.ts`：破棄中は沈黙／破棄解除・下位版の破棄記録で再表面化／既知より古い快照では再表面化しない／破棄後にクリーンなら採用）＋E2E 1件（保持→保存→409→preview再出現→上書きされない→取り込む→保存成功）。`tests/e2e/manual-handoff.spec.ts` の当該ステップは、409時の再表面化を外すと `サーバー上の最新の稿` 不出現で失敗することを確認済み。全suite再実行で `npm test` 17件合格（6ファイル）、`npm run test:e2e` 計6件合格。
 
 ### 環境上の注記
 
