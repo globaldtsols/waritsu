@@ -1,6 +1,23 @@
-# AgentStack AI Control Room
+# AgentStack — 汎用AIエージェントハーネス
 
-要件は[要件定義書](docs/requirements.md)、構成と安全境界は[基本設計書](docs/design.md)、開発ゲートは[開発指示書（フェーズごと）](docs/development-instructions.md)を参照してください。現段階は認証情報不要のローカル専用モックです。実サービスAPIへは接続しません。
+AIセッションを最大5つの固定枠で運用する「汎用AIエージェントハーネス」のローカル実装です。現段階は**認証情報不要のローカル専用モック**で、実サービスAPIへは接続しません。技術構成・内部APIは[基本設計書](docs/design.md)の提案仕様であり、提供元の公式仕様ではありません。
+
+## ドキュメント（4文書体系）
+
+| 文書 | 内容（役割） |
+|---|---|
+| [要件定義書](docs/requirements.md) | 要件・受入条件・受入テスト（AT）・未決事項Q01〜Q06の**唯一の正本** |
+| [基本設計書](docs/design.md) | 現行構成・実装構成提案・内部API案・目標構成・ローカル運用・Provider Readiness・技術判断記録・仮実装/判断待ち（P01〜P20） |
+| [開発指示書（フェーズごと）](docs/development-instructions.md) | 共通の使い方とプロンプト・作業ルール・PH1〜PH10の入口/出口ゲート（CTO承認制）・各段階の仕様チェックリスト |
+| [開発進捗書（フェーズごと）](docs/development-progress.md) | 現在地サマリ・残課題のIssue対応表・フェーズ別の作業・検証記録（逐語アーカイブ） |
+
+**書き分けルール**（更新が必要なとき）: 要件・受入条件の変更は要件定義書のみ／技術構成・公式技術判断は基本設計書／ゲート条件の変更は開発指示書（CTO承認なしに不可）／日付入りの作業・検証記録は開発進捗書の該当PH節へ追記（過去条目は改変しない）／残課題・バグはGitHub Issueのみ（二重管理しない）。詳細は[開発進捗書](docs/development-progress.md)冒頭のルール表が正本。
+
+## 現状サマリ（詳細は開発進捗書が正本）
+
+- フェーズ: **PH1〜PH4完了**（PH4はIssue #5の人間検収のみPH5ゲートで残置）。次は **PH5（R0要件ベースライン承認）** が最上位ゲート、**PH6（CI・技術負債）** は並行着手可。
+- 残課題は GitHub Issue 正本。現状 OPEN: **#4**、**#5**（実装マージ済み・人間検収待ち）、**#7〜#17**。
+- M2/M2-Hのモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01–P20）」](docs/design.md)に記録し、Q02/Q04等の人間判断を待ちます。
 
 ## 起動
 
@@ -28,6 +45,8 @@ npm run typecheck
 npm test
 npm run test:integration
 npm run test:workflow
+npm run test:interaction
+npm run test:events
 npm run test:e2e
 npm run build
 npm audit
@@ -41,5 +60,3 @@ Playwright E2EはPostgreSQLに専用DBを作成/削除する権限とChromiumの
 - Session終了・枠解放は、モックワーカーが終了根拠を記録した後に限ります。
 - 利用量は「未取得」と表示し、外部接続はすべて無効です。
 - ローカルDBはDocker volumeに残ります。テスト専用E2E DB以外を自動削除しません。
-- 現在地・残課題（Issue対応表）・フェーズ別の作業・検証記録（逐語アーカイブ）は[開発進捗書（フェーズごと）](docs/development-progress.md)、フェーズゲートは [開発指示書（フェーズごと）](docs/development-instructions.md) を参照してください。
-- M2/M2-Hのモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01–P20）」](docs/design.md)にあります。
