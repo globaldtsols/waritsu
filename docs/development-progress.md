@@ -9,7 +9,7 @@
 | 要件・受入条件の変更 | [copilot-dashboard-development.md](copilot-dashboard-development.md)（唯一の要件正本）のみ |
 | 現在地サマリ・フェーズ状況 | このファイル「現在地」節を更新 |
 | 日付入りの作業・検証記録 | [docs/progress/YYYY-MM.md](progress/) へ**追記**（過去条目は改変しない） |
-| フェーズ分割・依存関係 | [development-phases.md](development-phases.md)（2026-11-26 CTO承認済み） |
+| フェーズ分割・依存関係 | [development-phases.md](development-phases.md)（2026-11-26 CTO承認済み、承認記録: PR #18 スレッド） |
 | 人間判断待ちの仮定 | [provisional-decisions.md](provisional-decisions.md) の P## 行 |
 | 確定した公式技術判断 | [decisions.md](decisions.md) へ日付付きで追記 |
 | 残課題・バグ | GitHub Issue のみ（ドキュメントへ二重管理しない。ここ・progress へは番号参照のみ書く） |
