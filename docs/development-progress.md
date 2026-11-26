@@ -1,6 +1,6 @@
 # 開発進捗
 
-更新日：2026-10-19。要件の正本は[要件・開発指示書](copilot-dashboard-development.md)。チェック済みは既存の実装/検証記録であり、今回の文書改訂でコードテストを再実行したものではない。
+更新日：2026-11-26（追記は「Issue #5/#4 対応（2026-11-26）」）。過去の検証記録（2026-10-19以前）はそのまま保持。要件の正本は[要件・開発指示書](copilot-dashboard-development.md)。
 
 ## M0: 基盤・安全条件・データ
 
@@ -53,6 +53,43 @@
 - [x] Provider能力表（mock以外unverified）で未確認Providerの起動・Tool実行を拒否。
 - [x] 検証: `npm run typecheck`、`npm test`（9件）、`npm run test:integration`、`npm run test:workflow`、`npm run test:e2e`（2件）、`npm run build`、`npm audit`（0件）。
 - [ ] 子エージェント検知・隔離、Knowledge/Memory、時間・費用上限、SSE再接続差分、同時利用者競合、ワーカー強制停止の障害注入。
+
+## Issue #5/#4 後続対応（2026-11-26）
+
+実行環境: macOS 26.6.2 / Node v26.13.0 / PostgreSQL 16.6（Docker・aarch64）/ Playwright 1.56.1。
+
+### 修正
+
+- 企画・業務要求の草案作成で、送信失敗（503・接続断・タイムアウト相当）時に执行役の入力草稿を保持し、同じ内容の再試行は同じIdempotency-Keyでサーバー側冪等再送（200・`replayed:true`）となる。再送時は成功文言ではなく「同じ操作はすでに受け付け済みです。」を優先表示した（従来は成功文言が優先され再送が隠れていた）。
+- SSE（`/api/v1/events`）は `Last-Event-ID` 未添付の初回接続を最新以降から開始し、全履歴を再再生しない。有効なカーソルのみ差分追っかけ、空・不正値は最新開始にフォールバック。
+- 質問回答・権限/予算判断ルートは楽観的CAS競合を409（ApiError）で返し、回答kind不一致も409で分離。応答処理の一意制約衝突のマッピングを改善。
+- Task開始は有効なAgent定義版が無いTaskを409で拒否。キュー保持理由を `role_slot_busy_or_locked` と `no_free_slot` に分離し監査イベントへ記録。P09フォールバック（reviewer役割枠が無いため他mock枠で実行）は監査へ割当枠・役職・`roleMatched=false` を記録し、UIへ仮方針チップを表示。
+
+### 検証の追加・拡張
+
+- `tests/e2e/workflow.spec.ts`: 3件追加（計5件）。503応答で入力を保持→同一内容リトライ成功・502応答（サーバー到達済み）で再試行しても草案が重複しない・接続断で入力を保持。
+- `scripts/workflow-check.ts` 拡張: キュー保持理由の分離、有効定義なしTaskの開始拒否（409）、全枠占用時の `no_free_slot`、P09フォールバックの監査内容。
+- `scripts/interaction-check.ts`（新規）: 同一要求への同時回答/判断は単一書き手で202×1と409×1のみ、同一キー再送の冪等、キー使い回し（別payload）409、kind不一致409。
+- `scripts/events-check.ts`（新規）: ヘッダー無しは最新以降、有効カーソルは差分、カーソル0は全追っかけ、空・不正値は最新開始。
+
+### 検証結果（2026-11-26・当環境・専用DB）
+
+- `npm run typecheck`: 合格
+- `npm test`: 9件合格（5ファイル）
+- `npm run test:integration`: 合格
+- `npm run test:workflow`: 合格
+- `npm run test:interaction`: 合格（新規）
+- `npm run test:events`: 合格（新規）
+- `npm run test:e2e`（`E2E_BROWSER_CHANNEL=chrome`）: 5件合格
+- `npm run build`: 合格
+
+### 環境上の注記
+
+Playwright 1.56.1 同梱のChromium/Headless Shell はこの環境ではCDNダウンロードが停滞して入手できなかった。`playwright.config.ts` に `E2E_BROWSER_CHANNEL` を追加し、ローカルインストールのGoogle Chrome（headless）でE2Eを実行した。CI（Playwright管理のChromium）での実行は未検証で、CI構築は別途Issue化済み。
+
+### この日の残課題（Issue登録済み）
+
+CIワークフロー、AT13子エージェント検知・隔離、モーダルクローズ時の草稿保持、SSEクライアント側の差分復元（AT10）、ワーカー強制停止の障害注入、使用量台帳と時間・費用上限、`src/domain/slot-policy.ts` の統合または削除、残りのルートの例外→HTTP変換の統一。
 
 ## 実装着手前のゲート
 

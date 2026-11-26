@@ -21,7 +21,7 @@ async function main() {
   const { pool, query } = await import('../src/server/db');
   try {
     await run(query);
-    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, outcome_unknown reconciliation, and tool limits.');
+    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -93,8 +93,11 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await call(routes.dependencies, implementationId, { dependsOnTaskId: verificationId })).status, 409, 'dependency cycles are rejected');
   assert.equal((await call(routes.start, verificationId, {})).status, 409, 'tasks with incomplete dependencies cannot start');
 
+  // 役割枠が空きなのに塞がっているケースを分けるため、PDM のシード予約だけを一時解放する。
+  await query("UPDATE slot_reservations SET released_at = NOW() WHERE session_id = 'session-pdm' AND released_at IS NULL");
   const queued = await call(routes.start, implementationId, {});
   assert.equal(queued.body.state, 'queued', 'the engineer slot is busy, so the task stays queued');
+  assert.equal(queued.body.reason, 'role_slot_busy_or_locked', 'a busy role slot is reported separately from a full pool');
   const staleQuestion = await one("SELECT id, version FROM interaction_requests WHERE session_id = 'session-engineer' AND state = 'open' LIMIT 1");
   assert.ok(staleQuestion, 'seeded engineer question exists');
   assert.equal((await call(routes.complete, 'session-engineer', {})).status, 202);
@@ -180,6 +183,18 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
 
   const verifying = await call(routes.start, verificationId, {});
   assert.equal(verifying.status, 202, 'verification tasks run on a free mock slot when no mock reviewer slot exists');
+  // P09 仮方針: reviewer のモック枠が無い場合、最小番号の空きモック枠にフォールバックする。
+  // ここでは PDM 枠（2）と実装枠（4）が空いているため 2 に着地し、役割不一致が監査に記録される。
+  assert.equal(verifying.body.slotNumber, 2, 'the P09 fallback uses the lowest-numbered free mock slot');
+  const fallbackAudit = await one(
+    "SELECT details FROM audit_events WHERE action = 'mock_task_start_requested' AND target_id = $1 ORDER BY id DESC LIMIT 1",
+    [verificationId],
+  );
+  assert.deepEqual(
+    [fallbackAudit.details.roleRequested, fallbackAudit.details.slotRole, fallbackAudit.details.slotMode, fallbackAudit.details.roleMatched],
+    ['reviewer', 'pdm', 'mock', false],
+    'the audit event records the P09 role mismatch',
+  );
   await drain();
   const verificationSessionId = verifying.body.sessionId as string;
   assert.equal((await one('SELECT agent_definition_version_id FROM sessions WHERE id = $1', [verificationSessionId])).agent_definition_version_id, 'agentdef-reviewer-v1');
@@ -199,6 +214,52 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await call(routes.start, verificationId, {})).status, 409, 'blocked tasks cannot start from an old requirement');
   assert.equal((await call(routes.decide, requirementVersionId, { decision: 'approve' })).status, 409, 'old versions cannot be approved');
   assert.equal((await call(routes.versions, businessArtifact.artifact_id, { expectedLatestVersion: 1, content: { summary: 'stale' } })).status, 409, 'stale version writes are rejected');
+
+  // 負例: 役割に有効なエージェント定義が無い場合は 409 で拒否し、定義 NULL のセッションを作らない。
+  const pdmActive = await one("SELECT id FROM agent_definition_versions WHERE role = 'pdm' AND status = 'active'");
+  await query("UPDATE agent_definition_versions SET status = 'retired' WHERE id = $1", [pdmActive.id]);
+  const probeTaskId = randomUUID();
+  await query(
+    `INSERT INTO tasks (id, title, status, priority, requirement_version_id, acceptance_criteria, assignee_role)
+     VALUES ($1, 'PDM タスク（負例）', 'queued', '中', NULL, '', 'pdm')`,
+    [probeTaskId],
+  );
+  const missingDefinition = await call(routes.start, probeTaskId, {});
+  assert.equal(missingDefinition.status, 409, 'a role without an active definition is refused instead of starting with NULL');
+  assert.match(missingDefinition.body.error, /No active agent definition/);
+  await query("UPDATE agent_definition_versions SET status = 'active' WHERE id = $1", [pdmActive.id]);
+  assert.equal((await call(routes.start, probeTaskId, {})).status, 202, 'restoring the active definition makes the same start succeed');
+  const probeSessionId = (await one('SELECT id FROM sessions WHERE task_id = $1', [probeTaskId])).id;
+  await query('DELETE FROM outbox WHERE command_id IN (SELECT id FROM commands WHERE session_id = $1)', [probeSessionId]);
+  await query('DELETE FROM commands WHERE session_id = $1', [probeSessionId]);
+  await query("DELETE FROM slot_reservations WHERE session_id = $1", [probeSessionId]);
+  await query("DELETE FROM sessions WHERE id = $1", [probeSessionId]);
+  await query('DELETE FROM tasks WHERE id = $1', [probeTaskId]);
+
+  // 負例: 空きモック枠が無い場合のキュー保持理由は no_free_slot に分離される。
+  await query(
+    `INSERT INTO tasks (id, title, status, priority, requirement_version_id, acceptance_criteria, assignee_role)
+     VALUES ($1, '全枠占用（負例）', 'queued', '中', NULL, '', 'engineer')`,
+    [probeTaskId],
+  );
+  // 枠1〜4に残る未解放予約を先に解放してからフェイクのセッションと予約を入れる
+  await query('UPDATE slot_reservations SET released_at = NOW() WHERE slot_number IN (1, 2, 3, 4) AND released_at IS NULL');
+  for (const slot of [1, 2, 3, 4]) {
+    await query("INSERT INTO sessions (id, slot_number, state) VALUES ($1, $2, 'running')", [`no-free-slot-${slot}`, slot]);
+    await query('INSERT INTO slot_reservations (slot_number, session_id) VALUES ($1, $2)', [slot, `no-free-slot-${slot}`]);
+  }
+  const noFree = await call(routes.start, probeTaskId, {});
+  assert.equal(noFree.status, 202);
+  assert.equal(noFree.body.state, 'queued', 'the task stays queued when the pool is full');
+  assert.equal(noFree.body.reason, 'no_free_slot', 'a full pool is reported separately from a busy role slot');
+  const noFreeAudit = await one(
+    "SELECT details FROM audit_events WHERE action = 'task_kept_queued' AND target_id = $1 ORDER BY id DESC LIMIT 1",
+    [probeTaskId],
+  );
+  assert.equal(noFreeAudit.details.reason, 'no_free_slot', 'the separated reason is written to the audit event');
+  await query("DELETE FROM slot_reservations WHERE session_id LIKE 'no-free-slot-%'");
+  await query("DELETE FROM sessions WHERE id LIKE 'no-free-slot-%'");
+  await query('DELETE FROM tasks WHERE id = $1', [probeTaskId]);
 }
 
 main().catch((error: unknown) => {

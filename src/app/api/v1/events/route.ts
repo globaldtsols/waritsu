@@ -9,7 +9,10 @@ export async function GET(request: Request) {
   try {
     getLocalActor();
     await ensureDatabase();
-    const requestedCursor = Number(request.headers.get('Last-Event-ID'));
+    // Last-Event-ID 未添付（初回接続）は最新の後ろから開始し、全履歴の再再生を避ける。
+    // ヘッダーがある場合のみそのカーソル以降を追い上げる。空・不正値も最新開始扱い。
+    const header = request.headers.get('Last-Event-ID')?.trim();
+    const requestedCursor = header ? Number(header) : Number.NaN;
     const initial = Number.isSafeInteger(requestedCursor) && requestedCursor >= 0
       ? requestedCursor
       : Number((await query<{ cursor: string }>('SELECT COALESCE(MAX(id), 0)::text AS cursor FROM session_events')).rows[0].cursor);

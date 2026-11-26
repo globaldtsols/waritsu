@@ -24,7 +24,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EXECUTIVE_CONSTRAINTS_MAX, EXECUTIVE_GOAL_MAX, REVISION_SUMMARY_MAX } from '@/contracts/workflow';
 
 type ViewId = 'overview' | 'sessions' | 'workflow' | 'tasks' | 'activity';
@@ -223,8 +223,11 @@ export function Dashboard() {
   const [error, setError] = useState('');
   const [streamConnected, setStreamConnected] = useState(false);
   const [view, setView] = useState<ViewId>('overview');
-  const [activeInteraction, setActiveInteraction] = useState<Interaction | null>(null);
-  const [activeSlot, setActiveSlot] = useState<Slot | null>(null);
+  const [activeInteractionId, setActiveInteractionId] = useState<string | null>(null);
+  const [activeSlotNumber, setActiveSlotNumber] = useState<number | null>(null);
+  // 選択中の項目はサーバー側データから常に引き直す。失敗時の再取得で expectedVersion 等の陳腐化を防ぐ。
+  const activeInteraction = data?.interactions.find((item) => item.id === activeInteractionId) ?? null;
+  const activeSlot = data?.slots.find((item) => item.slotNumber === activeSlotNumber) ?? null;
   const [selectedOption, setSelectedOption] = useState('');
   const [writtenAnswer, setWrittenAnswer] = useState('');
   const [decisionReason, setDecisionReason] = useState('');
@@ -281,30 +284,42 @@ export function Dashboard() {
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
-  async function submitAction(path: string, payload: object, successMessage?: string) {
+  // 失敗した操作は {path, body, key} を保持し、同一内容の再試行で同じ Idempotency-Key を使う。
+  // サーバーに届いたのにクライアント側で失敗が見えた場合の再送（草案の二重作成）を防ぐため。
+  const pendingIntent = useRef<{ path: string; body: string; key: string } | null>(null);
+
+  async function submitAction(path: string, payload: object, successMessage?: string): Promise<boolean> {
+    const bodyJson = JSON.stringify(payload);
+    const intent = pendingIntent.current;
+    const idempotencyKey = intent && intent.path === path && intent.body === bodyJson ? intent.key : crypto.randomUUID();
     setBusy(true);
     try {
       const response = await fetch(path, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Idempotency-Key': crypto.randomUUID(),
+          'Idempotency-Key': idempotencyKey,
         },
-        body: JSON.stringify(payload),
+        body: bodyJson,
       });
-      const body = await response.json();
+      const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error ?? '操作を受け付けられません');
+      pendingIntent.current = null;
       setToast(body.state === 'queued'
         ? '稼働枠が埋まっているため、Taskをキューに保持しました。'
-        : successMessage ? successMessage
         : body.replayed
           ? '同じ操作はすでに受け付け済みです。'
+          : successMessage ? successMessage
           : '操作を受け付けました。モック処理の観測結果を待っています。');
-      setActiveInteraction(null);
-      setActiveSlot(null);
       await refreshDashboard();
+      return true;
     } catch (caught) {
-      setToast(caught instanceof Error ? caught.message : '操作に失敗しました');
+      pendingIntent.current = { path, body: bodyJson, key: idempotencyKey };
+      setToast(caught instanceof TypeError ? '接続できませんでした' : caught instanceof Error ? caught.message : '操作に失敗しました');
+      // 失敗時もサーバー状態を取り込み、回答ダイアログの expectedVersion が陳腐化して
+      // 同じ 409 を無限リトライし続ける状態を防ぐ。入力内容は保持する。
+      await refreshDashboard();
+      return false;
     } finally {
       setBusy(false);
     }
@@ -314,29 +329,31 @@ export function Dashboard() {
     setSelectedOption('');
     setWrittenAnswer('');
     setDecisionReason('');
-    setActiveInteraction(interaction);
+    setActiveInteractionId(interaction.id);
   }
 
-  function submitQuestion() {
+  async function submitQuestion() {
     if (!activeInteraction) return;
     const answer = writtenAnswer.trim() || selectedOption;
     if (!answer) {
       setToast('選択肢を選ぶか、回答を入力してください。');
       return;
     }
-    void submitAction(`/api/v1/interactions/${activeInteraction.id}/answers`, {
+    const accepted = await submitAction(`/api/v1/interactions/${activeInteraction.id}/answers`, {
       expectedVersion: activeInteraction.version,
       answer,
     });
+    if (accepted) setActiveInteractionId(null);
   }
 
-  function submitDecision(decision: 'allow' | 'deny') {
+  async function submitDecision(decision: 'allow' | 'deny') {
     if (!activeInteraction) return;
-    void submitAction(`/api/v1/interactions/${activeInteraction.id}/decisions`, {
+    const accepted = await submitAction(`/api/v1/interactions/${activeInteraction.id}/decisions`, {
       expectedVersion: activeInteraction.version,
       decision,
       reason: decisionReason,
     });
+    if (accepted) setActiveInteractionId(null);
   }
 
   const activeCount = data?.slots.filter((slot) => slot.session !== null).length ?? 0;
@@ -434,7 +451,7 @@ export function Dashboard() {
               </div>
               {data?.slots.length ? (
                 <div className="slot-grid">
-                  {data.slots.map((slot) => <SlotCard key={slot.slotNumber} slot={slot} onOpen={() => setActiveSlot(slot)} />)}
+                  {data.slots.map((slot) => <SlotCard key={slot.slotNumber} slot={slot} onOpen={() => setActiveSlotNumber(slot.slotNumber)} />)}
                 </div>
               ) : <div className="empty-state">枠データを取得できません。</div>}
             </section>
@@ -448,16 +465,16 @@ export function Dashboard() {
               }, result === 'pass' ? 'Taskを検証合格として記録しました。' : 'Taskを差戻しとして記録しました。')} />
               {view === 'overview' && <ActivityPanel events={data?.events ?? []} audits={data?.audits ?? []} onOpenSession={(id) => {
                 const slot = data?.slots.find((item) => item.session?.id === id);
-                if (slot) setActiveSlot(slot);
+                if (slot) setActiveSlotNumber(slot.slotNumber);
               }} />}
             </div>
           )}
 
-          {view === 'workflow' && <WorkflowPanel artifacts={data?.artifacts ?? []} busy={busy} onSubmit={(path, payload, message) => void submitAction(path, payload, message)} />}
+          {view === 'workflow' && <WorkflowPanel artifacts={data?.artifacts ?? []} busy={busy} onSubmit={(path, payload, message) => submitAction(path, payload, message)} />}
 
           {view === 'activity' && <section className="section"><ActivityPanel events={data?.events ?? []} audits={data?.audits ?? []} onOpenSession={(id) => {
             const slot = data?.slots.find((item) => item.session?.id === id);
-            if (slot) setActiveSlot(slot);
+            if (slot) setActiveSlotNumber(slot.slotNumber);
           }} /></section>}
 
           <div className="footer-note"><span><Sparkles size={11} /> すべてデモデータ · 外部サービスには接続していません</span><span>時刻表示: Asia/Tokyo · {streamConnected ? 'SSE接続中' : '15秒ごとに再取得'}</span></div>
@@ -472,7 +489,7 @@ export function Dashboard() {
         onWrite={setWrittenAnswer}
         reason={decisionReason}
         onReason={setDecisionReason}
-        onClose={() => setActiveInteraction(null)}
+        onClose={() => setActiveInteractionId(null)}
         onSubmitQuestion={submitQuestion}
         onDecision={submitDecision}
         busy={busy}
@@ -480,8 +497,14 @@ export function Dashboard() {
       {activeSlot && <SessionDialog
         slot={activeSlot}
         events={data?.events.filter((event) => event.sessionId === activeSlot.session?.id) ?? []}
-        onClose={() => setActiveSlot(null)}
-        onComplete={() => activeSlot.session && void submitAction(`/api/v1/sessions/${activeSlot.session.id}/complete`, {})}
+        onClose={() => setActiveSlotNumber(null)}
+        onComplete={() => {
+          const sessionId = activeSlot.session?.id;
+          if (!sessionId) return;
+          void submitAction(`/api/v1/sessions/${sessionId}/complete`, {}).then((ok) => {
+            if (ok) setActiveSlotNumber(null);
+          });
+        }}
         toolCalls={data?.toolCalls.filter((call) => call.sessionId === activeSlot.session?.id) ?? []}
         onProposeTool={(faultInjection) => activeSlot.session && void submitAction(`/api/v1/sessions/${activeSlot.session.id}/tool-calls`, {
           toolName: 'mock_ticket_update',
@@ -552,7 +575,7 @@ function TasksPanel({ tasks, slots, busy, onStart, onReview }: { tasks: Task[]; 
             {task.status === 'review_pending' ? (
               <span className="manual-actions"><button className="button" disabled={busy} onClick={() => onReview(task, 'pass')}><Check size={13} />合格</button><button className="button" disabled={busy} onClick={() => onReview(task, 'fail')}>差戻し</button></span>
             ) : ['queued', 'changes_requested'].includes(task.status) ? (
-              <span className="manual-actions">{task.status === 'changes_requested' && <span className="task-state blocked">{taskLabels.changes_requested}</span>}<button className="button" disabled={busy} onClick={() => onStart(task)} title={slots.every((slot) => slot.session) ? '枠が埋まっている場合も、サーバー側でキューに保持します' : '利用可能な枠で開始'}><ArrowDownRight size={13} />{slots.every((slot) => slot.session) ? 'キュー' : '開始'}</button></span>
+              <span className="manual-actions">{task.status === 'changes_requested' && <span className="task-state blocked">{taskLabels.changes_requested}</span>}{task.assigneeRole && !slots.some((slot) => slot.mode === 'mock' && slot.role === task.assigneeRole) && <span className="task-state blocked" title="役割に対応するモック稼働枠がありません。空いているモック枠で先行実行する仮方針（P09）で対応しています。方針確定はQ02・Q04の人間判断待ちです。">割当 {task.assigneeRole} · 仮方針P09（Q02・Q04未決）</span>}<button className="button" disabled={busy} onClick={() => onStart(task)} title={slots.every((slot) => slot.session) ? '枠が埋まっている場合も、サーバー側でキューに保持します' : '利用可能な枠で開始'}><ArrowDownRight size={13} />{slots.every((slot) => slot.session) ? 'キュー' : '開始'}</button></span>
             ) : <span className={`task-state ${task.status}`}>{taskLabels[task.status] ?? task.status}</span>}
           </div>
         )) : <div className="empty-state">Taskはありません。</div>}
@@ -715,23 +738,40 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const isSaved = draft.trim().length > 0 && draft === savedText;
+  const pendingIntent = useRef<{ body: string; key: string } | null>(null);
+  const serverVersion = handoff?.version ?? 0;
+  const syncedVersion = useRef(serverVersion);
+
+  // 他ウィンドウやポーリングでサーバー側の版が上がったら取り込む。
+  // expectedVersion が陳腐化したまま同じ 409 を無限リトライする状態を防ぐ。
+  useEffect(() => {
+    if (syncedVersion.current !== serverVersion) {
+      syncedVersion.current = serverVersion;
+      setVersion(serverVersion);
+    }
+  }, [serverVersion]);
 
   async function submit(action: 'save' | 'copy' | 'report_applied') {
     if (!draft.trim()) {
       setNotice('返信案を入力してください。');
       return;
     }
+    const bodyJson = JSON.stringify({ sessionId, action, expectedVersion: version, draftText: draft });
+    const intent = pendingIntent.current;
+    const idempotencyKey = intent && intent.body === bodyJson ? intent.key : crypto.randomUUID();
     setBusy(true);
     try {
       if (action === 'copy') await navigator.clipboard.writeText(draft);
       const response = await fetch('/api/v1/manual-handoffs', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
-        body: JSON.stringify({ sessionId, action, expectedVersion: version, draftText: draft }),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+        body: bodyJson,
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? '手動ハンドオフを保存できません');
+      pendingIntent.current = null;
       setVersion(result.version);
+      syncedVersion.current = Math.max(syncedVersion.current, result.version);
       if (action === 'save') {
         setSavedText(draft);
         setCopiedAt(null);
@@ -745,6 +785,7 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
         setNotice('手動反映を自己申告として記録しました。外部での反映は未確認です。');
       }
     } catch (error) {
+      pendingIntent.current = { body: bodyJson, key: idempotencyKey };
       setNotice(error instanceof Error ? error.message : '手動ハンドオフに失敗しました');
     } finally {
       setBusy(false);
@@ -766,12 +807,20 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
   );
 }
 
-function WorkflowPanel({ artifacts, busy, onSubmit }: { artifacts: ArtifactVersion[]; busy: boolean; onSubmit: (path: string, payload: object, message: string) => void }) {
+function WorkflowPanel({ artifacts, busy, onSubmit }: { artifacts: ArtifactVersion[]; busy: boolean; onSubmit: (path: string, payload: object, message: string) => Promise<boolean> }) {
   const [goal, setGoal] = useState('');
   const [constraints, setConstraints] = useState('');
   const [revising, setRevising] = useState<string | null>(null);
   const [revision, setRevision] = useState('');
   const latest = artifacts.filter((version, index) => artifacts.findIndex((item) => item.artifactId === version.artifactId) === index);
+
+  // 成功時のみ入力欄をクリアする。失敗時はサーバーが保持している内容をそのまま残し、
+  // 同じ Idempotency-Key での再試行が可能な状態を維持する（#5）。
+  function submit(path: string, payload: object, message: string, onSuccess: () => void) {
+    void onSubmit(path, payload, message).then((ok) => {
+      if (ok) onSuccess();
+    });
+  }
 
   return (
     <section className="section" aria-labelledby="workflow-heading">
@@ -789,9 +838,10 @@ function WorkflowPanel({ artifacts, busy, onSubmit }: { artifacts: ArtifactVersi
           <label className="field-label" htmlFor="executive-constraints">制約</label>
           <textarea id="executive-constraints" className="textarea" value={constraints} onChange={(event) => setConstraints(event.target.value)} maxLength={EXECUTIVE_CONSTRAINTS_MAX} />
           <div className="manual-actions"><button className="button" disabled={busy || !goal.trim()} onClick={() => {
-            onSubmit('/api/v1/executive/messages', { goal, constraints }, '企画・業務要求の草案を保存しました。承認してください。');
-            setGoal('');
-            setConstraints('');
+            submit('/api/v1/executive/messages', { goal, constraints }, '企画・業務要求の草案を保存しました。承認してください。', () => {
+              setGoal('');
+              setConstraints('');
+            });
           }}>草案を作成</button></div>
         </div>
       </div>
@@ -816,11 +866,12 @@ function WorkflowPanel({ artifacts, busy, onSubmit }: { artifacts: ArtifactVersi
               <label className="field-label" htmlFor={`revision-${version.artifactId}`}>改訂内容</label>
               <textarea id={`revision-${version.artifactId}`} className="textarea" value={revision} onChange={(event) => setRevision(event.target.value)} maxLength={REVISION_SUMMARY_MAX} />
               <div className="manual-actions"><button className="button" disabled={busy || !revision.trim()} onClick={() => {
-                onSubmit(`/api/v1/artifacts/${version.artifactId}/versions`, {
+                submit(`/api/v1/artifacts/${version.artifactId}/versions`, {
                   expectedLatestVersion: version.versionNumber,
                   content: { ...version.content, summary: revision },
-                }, '新しい版を追加しました。下流の成果物とTaskは再承認まで止まります。');
-                setRevising(null);
+                }, '新しい版を追加しました。下流の成果物とTaskは再承認まで止まります。', () => {
+                  setRevising(null);
+                });
               }}>版を保存</button></div>
             </>}
           </div>

@@ -45,7 +45,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (pendingDependencies.rows[0].count > 0) return { dependenciesPending: true as const };
 
       const slot = await client.query(`
-        SELECT s.slot_number, s.provider, d.id AS definition_id, d.model
+        SELECT s.slot_number, s.provider, s.role, s.mode, d.id AS definition_id, d.model
         FROM agent_slots s
         LEFT JOIN agent_definition_versions d ON d.role = COALESCE($1::text, s.role) AND d.status = 'active'
         WHERE s.enabled AND s.mode = 'mock' AND ($1::text IS NULL OR s.role = $1 OR NOT EXISTS (
@@ -59,16 +59,31 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         FOR UPDATE OF s SKIP LOCKED
       `, [current.assignee_role]);
       if (slot.rowCount && !capabilityEnabled(slot.rows[0].provider, 'start')) return { unsupported: true as const };
+      if (slot.rowCount && !slot.rows[0].definition_id) return { missingDefinition: true as const };
       if (!slot.rowCount) {
+        // キュー保持理由を分離する: 空きモック枠そのものが無い場合と、
+        // 役割一致枠の待ち（または競合ロック）場合を監査で区別できるようにする。
+        const diagnostic = await client.query(
+          `SELECT EXISTS (
+             SELECT 1 FROM agent_slots m
+             WHERE m.enabled AND m.mode = 'mock' AND NOT EXISTS (
+               SELECT 1 FROM slot_reservations r WHERE r.slot_number = m.slot_number AND r.released_at IS NULL
+             )
+           ) AS any_free_mock`,
+        );
+        const reason = diagnostic.rows[0].any_free_mock ? 'role_slot_busy_or_locked' : 'no_free_slot';
         await client.query(
           `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
-           VALUES ($1, $2, 'task_kept_queued', $3, '{"reason":"no_free_slot"}'::jsonb)`,
-          [actor.id, actor.role, taskId],
+           VALUES ($1, $2, 'task_kept_queued', $3, $4::jsonb)`,
+          [actor.id, actor.role, taskId, JSON.stringify({ reason, assigneeRole: current.assignee_role ?? null })],
         );
-        return { queued: true as const };
+        return { queued: true as const, reason };
       }
 
       const slotNumber = Number(slot.rows[0].slot_number);
+      const slotRole = slot.rows[0].role as string;
+      const slotMode = slot.rows[0].mode as string;
+      const roleMatched = !current.assignee_role || slotRole === current.assignee_role;
       const sessionId = randomUUID();
       const commandId = randomUUID();
       await client.query(
@@ -90,7 +105,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       await client.query(
         `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
          VALUES ($1, $2, 'mock_task_start_requested', $3, $4::jsonb)`,
-        [actor.id, actor.role, taskId, JSON.stringify({ sessionId, slotNumber, commandId, agentDefinitionVersionId: slot.rows[0].definition_id, inputArtifactVersionId: current.requirement_version_id })],
+        [actor.id, actor.role, taskId, JSON.stringify({ sessionId, slotNumber, commandId, agentDefinitionVersionId: slot.rows[0].definition_id, inputArtifactVersionId: current.requirement_version_id, roleRequested: current.assignee_role ?? null, slotRole, slotMode, roleMatched })],
       );
       return { commandId, sessionId, slotNumber, replayed: false as const };
     });
@@ -101,7 +116,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if ('notApproved' in result) return NextResponse.json({ error: 'Task requirement version is not approved' }, { status: 409 });
     if ('dependenciesPending' in result) return NextResponse.json({ error: 'Task dependencies are not completed' }, { status: 409 });
     if ('unsupported' in result) return NextResponse.json({ error: 'Provider capability is not verified' }, { status: 409 });
-    if ('queued' in result) return NextResponse.json({ state: 'queued', reason: 'no_free_slot' }, { status: 202 });
+    if ('missingDefinition' in result) return NextResponse.json({ error: 'No active agent definition for the assigned role' }, { status: 409 });
+    if ('queued' in result) return NextResponse.json({ state: 'queued', reason: result.reason }, { status: 202 });
     return NextResponse.json({ ...result, state: 'starting' }, { status: result.replayed ? 200 : 202 });
   } catch (error) {
     const status = error instanceof AuthenticationError ? 401 : 503;
