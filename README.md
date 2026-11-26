@@ -33,7 +33,7 @@ npm run build
 npm audit
 ```
 
-Playwright E2EはPostgreSQLに専用DBを作成/削除する権限とChromiumのOSライブラリが必要です。操作手順と制約は[運用手順](docs/operations.md)を参照してください。
+Playwright E2EはPostgreSQLに専用DBを作成/削除する権限とChromiumのOSライブラリが必要です。Chromiumがダウンロードできない環境では `E2E_BROWSER_CHANNEL=chrome`（ローカルChrome）で実行できます（CI側Chromiumでの検証は未了、Issue #7）。操作手順と制約は[運用手順](docs/operations.md)を参照してください。
 
 ## 現在の境界
 
@@ -41,5 +41,5 @@ Playwright E2EはPostgreSQLに専用DBを作成/削除する権限とChromiumの
 - Session終了・枠解放は、モックワーカーが終了根拠を記録した後に限ります。
 - 利用量は「未取得」と表示し、外部接続はすべて無効です。
 - ローカルDBはDocker volumeに残ります。テスト専用E2E DB以外を自動削除しません。
-- M0/M1の進捗と未検証事項は[開発進捗](docs/development-progress.md)を参照してください。
+- 現在地・残課題（Issue対応表）・履歴インデックスは[開発進捗](docs/development-progress.md)、日付入りの詳細記録は docs/progress/、フェーズゲートは [フェーズ計画](docs/development-phases.md) を参照してください。
 - M2/M2-Hのモック実装で置いた仮の判断は[仮実装・判断待ち一覧](docs/provisional-decisions.md)にあります。
