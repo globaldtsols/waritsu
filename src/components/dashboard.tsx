@@ -24,8 +24,14 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EXECUTIVE_CONSTRAINTS_MAX, EXECUTIVE_GOAL_MAX, REVISION_SUMMARY_MAX } from '@/contracts/workflow';
+import {
+  adoptManualHandoff,
+  commitManualHandoff,
+  syncManualHandoff,
+  type ManualHandoffSnapshot,
+} from '@/domain/manual-handoff-sync';
 
 type ViewId = 'overview' | 'sessions' | 'workflow' | 'tasks' | 'activity';
 type Interaction = {
@@ -737,26 +743,59 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
   const [reportedAt, setReportedAt] = useState(handoff?.reportedAppliedAt ?? null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [incoming, setIncoming] = useState<ManualHandoffSnapshot | null>(null);
   const isSaved = draft.trim().length > 0 && draft === savedText;
   const pendingIntent = useRef<{ body: string; key: string } | null>(null);
-  const serverVersion = handoff?.version ?? 0;
-  const syncedVersion = useRef(serverVersion);
+  const syncedVersion = useRef(handoff?.version ?? 0);
 
-  // 他ウィンドウやポーリングでサーバー側の版が上がったら、未保存編集が無い場合に限り取り込む。
-  // 未保存編集を保有したまま版だけ採用すると、後続保存が他ウィンドウの稿を上書きする
-  // last-write-wins になるため、その場合は version を据え置き notice で再保存を促す
-  // （サーバー側 expectedVersion CAS が 409 で守る）。
-  // 版が下がるのは取得順の入れ替えで後着した古いスナップショットなので、前進のみ採用して
-  // ローカル expectedVersion を巻き戻さない。
+  // プロップの参照が入れ替わっても内容は同一というサーバー稿スナップショットとして扱う。
+  const serverSnapshot = useMemo<ManualHandoffSnapshot | null>(() => handoff ? {
+    draftText: handoff.draftText,
+    savedAt: handoff.savedAt ?? null,
+    copiedAt: handoff.copiedAt ?? null,
+    reportedAppliedAt: handoff.reportedAppliedAt ?? null,
+    version: handoff.version,
+  } : null, [handoff?.draftText, handoff?.savedAt, handoff?.copiedAt, handoff?.reportedAppliedAt, handoff?.version]);
+
+  // 版が前進した時だけ同期する。版が下がるのは取得順の入れ替えで後着した古い
+  // スナップショット、版が据わるのは自分の書き込みの反射なので、both 無視する
+  // （preview は据え置かれる）。前進時の挙動は src/domain/manual-handoff-sync にある：
+  // 未保存編集がなければ稿も版もサーバー稿へ揃え、未保存編集があればサーバー稿を
+  // preview として提示する。version を未保存編集から切り離して前進させると
+  // 表示中の旧稿で newest 版を書き込む last-write-wins に、版を進めないと
+  // 409「Handoff changed」が恒久化するため、常に稿と版を一体で進める。
   useEffect(() => {
-    if (serverVersion <= syncedVersion.current) return;
-    syncedVersion.current = serverVersion;
-    if (draft === savedText) {
-      setVersion(serverVersion);
-    } else {
-      setNotice('他ウィンドウで更新されました。内容を確認してから保存し直してください。');
+    const result = syncManualHandoff({
+      editor: { draft, savedText, version },
+      server: serverSnapshot,
+      syncedVersion: syncedVersion.current,
+    });
+    if (result.syncedVersion === syncedVersion.current) return;
+    syncedVersion.current = result.syncedVersion;
+    setIncoming(result.incoming);
+    if (result.applied) {
+      setDraft(result.applied.draftText);
+      setSavedText(result.applied.draftText);
+      setVersion(result.applied.version);
+      setCopiedAt(result.applied.copiedAt);
+      setReportedAt(result.applied.reportedAppliedAt);
     }
-  }, [draft, savedText, serverVersion]);
+    if (result.notice) setNotice(result.notice);
+  }, [draft, savedText, version, serverSnapshot]);
+
+  // 未保存編集を失わないことをユーザーに明示したうえで、稿・版・表示状態をサーバー稿へ揃える。
+  function takeIncoming() {
+    if (!incoming) return;
+    const adopted = adoptManualHandoff(incoming);
+    syncedVersion.current = Math.max(syncedVersion.current, adopted.editor.version);
+    setDraft(adopted.editor.draft);
+    setSavedText(adopted.editor.savedText);
+    setVersion(adopted.editor.version);
+    setCopiedAt(adopted.applied.copiedAt);
+    setReportedAt(adopted.applied.reportedAppliedAt);
+    setIncoming(null);
+    setNotice('他ウィンドウの稿を取り込みました。内容を確認して保存してください。');
+  }
 
   async function submit(action: 'save' | 'copy' | 'report_applied') {
     if (!draft.trim()) {
@@ -777,8 +816,14 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? '手動ハンドオフを保存できません');
       pendingIntent.current = null;
-      setVersion(result.version);
-      syncedVersion.current = Math.max(syncedVersion.current, result.version);
+      // 書き込み成功時は、表示している稿に対する expectedVersion を必ず最新へ揃える。
+      const committed = commitManualHandoff({
+        editor: { draft, savedText, version },
+        syncedVersion: syncedVersion.current,
+        resultVersion: result.version,
+      });
+      setVersion(committed.editor.version);
+      syncedVersion.current = committed.syncedVersion;
       if (action === 'save') {
         setSavedText(draft);
         setCopiedAt(null);
@@ -804,6 +849,20 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
       <div className="section-heading"><h3 className="section-title" id="manual-handoff-heading"><ClipboardCopy size={14} /> 手動ハンドオフ</h3><span className="kind-label">外部送信なし</span></div>
       <label className="field-label" htmlFor="manual-draft">返信案</label>
       <textarea id="manual-draft" className="textarea" value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={4000} placeholder="手動で反映する返信案" />
+      {incoming && (
+        <div className="manual-conflict" role="status">
+          <p className="dialog-note">
+            <AlertCircle size={13} /> 他ウィンドウが v{incoming.version} を保存しました。現在の未保存の稿をそのまま保存すると
+            409 になるため、取り込んでから編集し直してください。
+          </p>
+          <label className="field-label" htmlFor="manual-incoming-draft">サーバー上の最新の稿</label>
+          <textarea id="manual-incoming-draft" className="textarea" readOnly value={incoming.draftText} rows={4} />
+          <div className="manual-actions">
+            <button className="button primary" onClick={takeIncoming} disabled={busy}><Check size={13} />取り込む</button>
+            <button className="button" onClick={() => setIncoming(null)} disabled={busy}>自分の稿を保持</button>
+          </div>
+        </div>
+      )}
       <div className="manual-actions">
         <button className="button primary" onClick={() => void submit('save')} disabled={busy || !draft.trim()}><Check size={13} />保存</button>
         <button className="button" onClick={() => void submit('copy')} disabled={busy || !isSaved || !!copiedAt}><ClipboardCopy size={13} />コピー</button>
