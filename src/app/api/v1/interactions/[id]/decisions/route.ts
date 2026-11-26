@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { decisionSchema } from '@/contracts/interactions';
-import { AuthenticationError, getLocalActor } from '@/server/auth';
+import { getLocalActor } from '@/server/auth';
+import { ApiError, errorResponse } from '@/server/api';
 import { ensureDatabase, withTransaction } from '@/server/db';
 
 export const runtime = 'nodejs';
@@ -58,7 +59,7 @@ export async function POST(
          WHERE id = $1 AND version = $2 AND state = 'open'`,
         [id, current.version],
       );
-      if (changed.rowCount !== 1) throw new Error('Interaction changed while deciding');
+      if (changed.rowCount !== 1) throw new ApiError(409, 'Request changed; refresh before deciding');
       const toolCall = await client.query(
         `SELECT id, action_digest FROM tool_calls WHERE interaction_id = $1 AND state = 'approval_pending' FOR UPDATE`,
         [id],
@@ -91,7 +92,6 @@ export async function POST(
     if ('expired' in result) return NextResponse.json({ error: 'Request expired' }, { status: 410 });
     return NextResponse.json({ commandId: result.commandId, state: 'pending', replayed: result.replayed }, { status: result.replayed ? 200 : 202 });
   } catch (error) {
-    const status = error instanceof AuthenticationError ? 401 : 503;
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Decision failed' }, { status });
+    return errorResponse(error, 'Decision failed');
   }
 }

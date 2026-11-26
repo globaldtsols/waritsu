@@ -9,7 +9,10 @@ export async function GET(request: Request) {
   try {
     getLocalActor();
     await ensureDatabase();
-    const requestedCursor = Number(request.headers.get('Last-Event-ID'));
+    // Last-Event-ID 未添付（初回接続）は最新の後ろから開始し、全履歴の再再生を避ける。
+    // ヘッダーがある場合のみそのカーソル以降を追い上げる。空・不正値も最新開始扱い。
+    const header = request.headers.get('Last-Event-ID')?.trim();
+    const requestedCursor = header ? Number(header) : Number.NaN;
     const initial = Number.isSafeInteger(requestedCursor) && requestedCursor >= 0
       ? requestedCursor
       : Number((await query<{ cursor: string }>('SELECT COALESCE(MAX(id), 0)::text AS cursor FROM session_events')).rows[0].cursor);
@@ -20,8 +23,23 @@ export async function GET(request: Request) {
     let lastHeartbeat = Date.now();
     let timer: ReturnType<typeof setInterval>;
 
+    const stop = () => {
+      closed = true;
+      clearInterval(timer);
+    };
+
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
+        // cancel 済みストリームへの enqueue は例外になる。例外を async コールバック外
+        // （＝unhandled rejection）へ漏らさないここで握り潰して停止扱いにする。
+        const safeEnqueue = (chunk: string) => {
+          if (closed) return;
+          try {
+            controller.enqueue(encoder.encode(chunk));
+          } catch {
+            stop();
+          }
+        };
         timer = setInterval(async () => {
           if (closed || polling) return;
           polling = true;
@@ -30,24 +48,26 @@ export async function GET(request: Request) {
               'SELECT id, event_type FROM session_events WHERE id > $1 ORDER BY id LIMIT 100',
               [cursor],
             );
+            // query 中に cancel されたなら、その tick は何も出さない。
+            if (closed) return;
             for (const row of rows.rows) {
               cursor = Number(row.id);
-              controller.enqueue(encoder.encode(`id: ${row.id}\nevent: update\ndata: ${JSON.stringify({ kind: row.event_type })}\n\n`));
+              safeEnqueue(`id: ${row.id}\nevent: update\ndata: ${JSON.stringify({ kind: row.event_type })}\n\n`);
+              if (closed) return;
             }
             if (Date.now() - lastHeartbeat > 15000) {
-              controller.enqueue(encoder.encode(': keep-alive\n\n'));
+              safeEnqueue(': keep-alive\n\n');
               lastHeartbeat = Date.now();
             }
           } catch {
-              controller.enqueue(encoder.encode('event: status\ndata: {"state":"degraded"}\n\n'));
+            safeEnqueue('event: status\ndata: {"state":"degraded"}\n\n');
           } finally {
             polling = false;
           }
         }, 1000);
       },
       cancel() {
-        closed = true;
-        clearInterval(timer);
+        stop();
       },
     });
 

@@ -199,6 +199,8 @@ h1 { margin: 0; font-size: 25px; font-weight: 700; letter-spacing: 0; line-heigh
 .dialog-note { margin-top: 9px; color: #7c8983; font-size: 10px; }
 .manual-handoff { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .manual-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+.manual-conflict { margin-top: 10px; padding: 10px 12px; border: 1px solid #e6c39a; border-radius: 5px; background: var(--amber-soft); }
+.manual-conflict .textarea { margin-top: 4px; font-size: 12px; }
 .dialog-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 13px 21px 18px; border-top: 1px solid #edf0ee; }
 .dialog-footer-spread { justify-content: space-between; }
 .detail-list { display: grid; gap: 0; }

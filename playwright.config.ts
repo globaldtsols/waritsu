@@ -19,6 +19,8 @@ export default defineConfig({
   use: {
     baseURL,
     browserName: 'chromium',
+    // 環境変数でシステムインストールのChrome等を使用できる（Playwright同梱Chromiumがダウンロードできない環境の回避策）
+    ...(process.env.E2E_BROWSER_CHANNEL ? { channel: process.env.E2E_BROWSER_CHANNEL } : {}),
     headless: true,
     trace: 'retain-on-failure',
   },

@@ -10,6 +10,8 @@
     "test": "vitest run",
     "test:integration": "node --env-file=.env.local --import tsx scripts/database-check.ts",
     "test:workflow": "node --env-file=.env.local --import tsx scripts/workflow-check.ts",
+    "test:interaction": "node --env-file=.env.local --import tsx scripts/interaction-check.ts",
+    "test:events": "node --env-file=.env.local --import tsx scripts/events-check.ts",
     "test:e2e": "node --env-file=.env.local --import tsx scripts/e2e.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
