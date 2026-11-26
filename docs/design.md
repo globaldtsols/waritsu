@@ -1,0 +1,358 @@
+# agentstack汎用AIエージェントハーネス 基本設計書
+
+- 更新日：2026-11-26（旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合。内容は無変更）
+- 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[開発指示書（フェーズごと）](development-instructions.md)。
+- 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
+
+## 1. 現在の構成（ローカルモック）
+
+### 現在の構成
+
+- Next.js App Router: ダッシュボード、ローカル開発認証、内部API。
+- PostgreSQL 16: スロット、セッション、予約、InteractionRequest、Command、Outbox、公開イベント、監査イベントを永続化。
+- Node.jsワーカー: モックセッション用outbox命令を処理。slot 5の手動ハンドオフは外部送信せず別APIで記録する。
+- SSE: DBに保存されたSessionEventを通知。切断時は15秒ごとのAPI再取得で補完。
+- Vitest: ドメイン条件。PostgreSQL統合チェックとPlaywright E2Eも用意。
+
+### 5枠と予約
+
+`agent_slots.slot_number`は1〜5のCHECK制約を持つ。`slot_reservations`には枠単位の部分ユニークインデックスを置き、`released_at IS NULL`の予約は1件だけに制限する。状態が`waiting_input`、`waiting_approval`、`unknown`、`cancel_requested`でも、予約の終了根拠が記録されるまでは占有を維持する。
+
+Task開始はトランザクション内で空き枠をロックし、Session・予約・Command・Outbox・監査を保存する。満枠の場合はTaskをqueuedのままにする。セッション終了要求だけでは枠を解放せず、モックワーカーが`termination_evidence`、`released_at`、予約解放を記録してから再利用可能にする。
+
+### Interactionと配信
+
+質問回答と権限/予算判断は別API・別Command種別。要求レコードを行ロックし、要求version/state/期限を確認してからCommand、Outbox、監査を同一トランザクションで作成する。Idempotency-Keyは操作者単位でpayload hashと一意にする。モックワーカーは同一sessionの処理にPostgreSQL advisory lockを使い、処理観測を`delivered_observed`として記録する。
+
+これはモック内部の処理保証であり、未知の外部POSTに対するexactly-once保証ではない。外部サービス送信や課金操作は実装していない。
+
+手動ハンドオフは版付きの返信案と保存・コピー・反映自己申告を別操作としてDB/監査へ追記する。clipboard操作の記録や利用者の申告は外部反映の証拠ではなく、APIのdelivery stateは常に`not_sent`。manual sessionの終了をアプリから確定せず、予約を解放しない。
+
+### スキーマと認証
+
+`db/schema.sql`を`001_initial_schema`、手動ハンドオフを`002_manual_handoffs`として追跡し、PostgreSQL advisory lock下で適用する。将来の変更はversionを増やしたmigrationとして追加する。初期データは固定デモIDへのINSERTで、既存データを上書きしない。
+
+`MOCK_AUTH_ENABLED=true`は非production環境でのみ受け付ける。ローカル開発ユーザーはApprover権限を持ち、Entra ID/実RBACの代替ではない。productionでは全ローカル認証APIを拒否する。監査イベントはアプリから追記し、ダッシュボードと`GET /api/v1/audit-events`で閲覧できる。
+
+### 運用境界
+
+単一組織・ローカル利用を対象とする。DBテーブルにマルチテナント分離はない。公開ネットワークへの配置、実接続、有料API、Entra認証、本番デプロイには使用しない。
+
+## 2. 実装構成の提案（旧要件書 §4）
+
+### 4. 実装構成の提案
+
+既存リポジトリに構成がある場合はそれを尊重し、変更理由を記録する。未作成なら以下を初期案とする。バージョン番号は実装時に互換性を確認して固定し、根拠なく「最新版」を追従しない。
+
+| 領域 | 初期案 |
+|---|---|
+| Web | Next.js + React + TypeScript strict |
+| UI | 既存CSSとアクセシブルな共通コンポーネント。Tailwindは未採用 |
+| 内部API | Next.jsのサーバー側API。ドメインロジックを画面から分離 |
+| 入力検証 | Zod。API境界と外部応答境界で必須 |
+| DB | PostgreSQL + pg + 明示SQL。競合制御はDB制約とトランザクションで実装 |
+| バックグラウンド処理 | 同一リポジトリのNode.js常駐ワーカー。外部SDK・ポーリング・outboxを担当 |
+| 画面通知 | SSE。再接続時はイベントIDとDBスナップショットで復元 |
+| 認証 | 初期モック認証はローカル開発限定。実認証は接続先/配置からQ04で選定し、Microsoft環境ではEntra IDを候補にする |
+| テスト | Vitest、PostgreSQLを使用する統合テスト、Playwright |
+| 実行環境 | 初期はローカル。後続でWebとワーカーを別プロセスとしてコンテナ配置 |
+
+- 5枠のために多数のマイクロサービスを作らない。
+- サーバーレスの短いHTTPリクエスト内だけで長時間SDK購読を維持しない。
+- 初期キューはPostgreSQLのoutboxでよい。Redis等は必要性を確認してから追加する。
+- ブラウザーから提供元APIや秘密情報へ直接アクセスさせない。
+- デモの保存もDBを使う。localStorageだけでセッション・承認・監査を管理しない。
+- モック画面でも操作は実際にAPIとDBを通す。固定配列の見た目だけで完成にしない。
+
+#### 4.1 リポジトリ構成例（提案）
+
+```text
+src/app/                  画面・サーバーAPI
+src/components/           共通UI
+src/domain/               状態遷移・5枠制御・承認ポリシー
+src/application/          ユースケース・入力検証
+src/adapters/             mock / copilot-sdk / devin / foundry / m365 / manual
+src/server/               認証・DB・監査・秘密情報参照
+src/contracts/            DTO・イベント・共通型
+worker/                   常駐処理・outbox・照合・ポーリング
+db/                       SQL schema・版付きマイグレーション
+tests/                    単体・統合・E2Eテスト
+docs/                     設計判断・接続条件・進捗・運用
+```
+
+
+## 3. 内部API案（旧要件書 §10）
+
+### 10. 内部API案
+
+以下は目標とするアプリ側のAPIであり、提供元APIや現状の実装一覧ではない。現在の権限/予算判断は共通の`POST /api/v1/interactions/{id}/decisions`、モック終了要求は`POST /api/v1/sessions/{id}/complete`として実装されている。質問/判断は種別で区別する。既存APIの分割や破壊的変更を本改訂だけで実施しない。全件共通で認証、組織・対象オブジェクトの認可、入力検証を目標とする。
+
+| メソッド・パス | 用途 |
+|---|---|
+| GET /api/v1/dashboard | 5枠・要対応・接続状況のスナップショット |
+| GET /api/v1/slots | 有効・無効枠と能力 |
+| PATCH /api/v1/slots/{id} | 役割・提供元設定。活動中の交換は拒否 |
+| POST /api/v1/tasks | Task作成。要求版・承認・依存関係を検証 |
+| POST /api/v1/tasks/{id}/assign | PdM責任の割当確定。対象枠・入力版を固定 |
+| POST /api/v1/tasks/{id}/start | 空き枠予約またはTaskをキューへ。command/task IDを返す |
+| GET /api/v1/sessions/{id} | セッション・観測根拠・配信状態 |
+| GET /api/v1/interactions | 未回答要求。カーソル式ページング |
+| POST /api/v1/interactions/{id}/answers | 質問回答。expectedVersion必須 |
+| POST /api/v1/interactions/{id}/permission-decisions | 人間による許可・拒否。操作digestを固定 |
+| POST /api/v1/interactions/{id}/budget-decisions | 人間による予算変更。単位・範囲・有効期限を固定 |
+| POST /api/v1/sessions/{id}/instructions | 通常の追加指示 |
+| POST /api/v1/sessions/{id}/cancel | 停止要求。対応能力と対象実行を検証 |
+| POST /api/v1/manual-handoffs | 手動用返信案・反映申告。外部送信しない |
+| GET /api/v1/commands/{id} | 受付・受理・処理確認・結果不明の追跡 |
+| POST /api/v1/executive/messages | 執行役への入力。枠1の排他・予算も適用 |
+| GET/POST /api/v1/artifacts/{id}/versions | 版の取得・追加。更新は追記 |
+| POST /api/v1/artifact-versions/{id}/decisions | 人間による版の承認・差戻し |
+| GET /api/v1/audit-events | 権限付き監査閲覧 |
+| GET /api/v1/events | 認証済みSSE |
+
+- 副作用のあるPOSTにはIdempotency-Key、更新にはexpectedVersionまたはIf-Matchを要求する。
+- 応答にはcorrelationId、対象version、非同期の場合はcommandIdを含める。
+- 403：権限不足。409：版・回答・枠・冪等キーの競合。410：期限切れ要求。422：入力不正。429：レート制限。
+- 認証切れや未対応能力は型付きエラーにし、ブラウザーへ内部エラーや秘密情報を返さない。
+- 操作者のidentityは認証セッションから決定する。リクエスト本文のactorIdを信用しない。
+
+
+## 4. 目標構成：汎用ハーネス＋概念データ＋状態境界＋段階導入（未実装）
+
+### 目標構成：汎用ハーネス（未実装）
+
+開発支援と承認付き業務フローを共通の実行制御で扱う。StudioのGitHub Copilot harnessを直接取り込むと決めたものではない。既存SDK/runtimeの再利用とホスト型エージェント接続を比較し、最初は1つのruntimeを選定する（正本Q02）。推論ループ・sandbox・コネクタ群の全面自作は前提にしない。
+
+| 境界 | agentstackの責任 | SDK/runtime・接続先の責任と確認事項 |
+|---|---|---|
+| 定義とコンテキスト | Agent定義版、入力成果物版、知識ACL、許可Tool/Skill、使用モデルを固定 | 対応形式・コンテキスト制限・出典の返却 |
+| 実行ループ | 起動前の枠/承認/予算検査、反復/時間上限の方針、待機と復旧 | モデル呼出し・ツール反復の実行主体は方式選定。中断・再開・終了根拠の契約が必要 |
+| ツール操作 | 入出力schema、副作用分類、許可と人間承認、引数digest、資格情報参照 | ツール実行、権限とsandboxの強制。ホスト型でも強制点を特定できなければ対応能力を有効化しない |
+| 状態と配信 | Command/Outbox、観測の正規化、相関、結果不明時の照合方針 | 外部ID・受理証跡・イベント順序・履歴・再送契約。架空のAPIで補完しない |
+| 成果物と評価 | 版・依存・人間承認、要件との追跡、検証証跡と採否 | 出力とTool結果の返却。実行終了は成果物合格を意味しない |
+| Memoryと運用 | 保存範囲・ACL・保持/削除方針、監査、モデル/利用量の観測 | 実際の保存場所、削除能力、データ送出先、利用量の単位と遅延を確認 |
+
+承認を迂回する外部Tool実行経路を残したまま「agentstackで制御済み」と扱わない。上限や承認を実runtime側で強制できない場合は、対応機能を無効にするか、制約を明記して採用判断を差し戻す。
+
+### 概念データの関係（要件案）
+
+- AgentSlotは最大5枠。Taskは承認済みArtifactVersionと受入条件を参照し、空き枠の予約後に実行へ進む。
+- AgentDefinitionVersionはInstructions、モデル設定、許可Tool定義、採用するSkill版、Knowledge参照を持つ。実行はその版と入力版を固定する。
+- Sessionは現実装の実行管理単位。別のRunを導入するかはQ03で決定する。複数会話やRunを内部に作って5枠・未解放予約の上限を回避しない。
+- InteractionRequestに対するCommandは要求ID/版を参照する。Approvalは人間identity、対象操作digest、要求版、入力成果物版、期限と紐付ける。
+- ArtifactVersionは親版と要件IDを追跡し、検証結果は対象版と実行済み試験の証跡を参照する。
+- SessionEvent、AuditEvent、UsageObservationはTask/実行/Command/Toolの相関と観測元・時刻を持つ。秘密値と不要な機密情報は記録しない。
+
+これはテーブル追加済みの説明ではない。詳細カーディナリティ、外部IDの一意性、Memory保存方式、組織/プロジェクト分離、migrationはQ03/04の解消後に設計する。
+
+### 状態・障害と復旧の境界（目標）
+
+| 契機 | 状態・制御 | 予約/採否・復旧条件 |
+|---|---|---|
+| 起動前 | Task queued、承認/能力/予算/枠を検査 | 予約とSession/Command/Outboxを原子的に作成してから起動 |
+| 質問/承認要求 | waiting_input / waiting_approval | 枠保持。要求版・期限・本人権限を検証し、配信観測後に状態を照合 |
+| 承認拒否/期限切れ | 許可対象の操作を実行しない | 外部実行が停止したと決めつけない。runtime契約に従って停止/介入 |
+| POST応答喪失 | Command outcome_unknown、実行状態も必要に応じunknown | 枠保持。履歴・受理証跡で照合。安全な根拠なしに再送しない |
+| 停止要求/接続断 | cancel_requested / unknown、最後の観測は保持 | 要求/切断だけで解放せず、終了根拠を確認 |
+| 上流成果物変更 | 下流Taskをblocked、旧承認を無効化 | 可能なら停止要求。停止不能なら隔離し成果物採用を禁止 |
+| 終了観測 | 終了根拠を記録して実行を終了 | 予約解放は根拠付き。Taskはreview_pending、検証・人間判断は別 |
+| ワーカー再起動/古いイベント | DBと接続先を照合し、重複排除・逆転防止 | ロック切れで再起動せず、不明な外部POSTを新workerが繰返さない |
+
+完全な状態遷移表・許可操作・API別対応はQ03で確定し、上表をそのまま全runtimeへ適用可能とは扱わない。
+
+### 段階導入
+
+R0で要件と未決事項を整理し、人間承認を得る。M1回帰/E2E合格後、M2で成果物・承認基盤、M2-HでモックToolと共通ハーネス契約を検証する。実認証・隔離を準備したうえでM3の承認済み契約試験を行い、証拠のある能力だけを有効化する。M4で運用採用を判断する。段階の追加を既存の安全ゲート省略に使わない。
+
+## 5. ローカル運用
+
+### 起動
+
+1. `.env.example`を`.env.local`へ複写。値はローカル開発用のみ。
+2. `docker compose up -d postgres`でPostgreSQLを起動。
+3. `npm run dev`でWeb/APIを起動。
+4. 別ターミナルで`npm run worker`を起動。
+5. `http://localhost:3000`を開く。初期DB schemaとデモseedは初回API/worker接続時に作成される。
+
+Docker volume `workstack-postgres`は再起動しても残る。`docker compose down -v`はDBを削除するため、明示的にデモデータを破棄すると決めた場合以外は実行しない。
+
+### 状態の扱い
+
+- 「受付」は内部DB登録。「処理確認」はworkerがモック結果を観測した状態。
+- `cancel_requested`だけでは予約を解放しない。MockAdapterの終了根拠と`released_at`を確認する。
+- 手動ハンドオフの保存・コピー・反映自己申告は外部送信ではない。手動Sessionは終了根拠を確認するまで枠を保持する。
+- workerが止まった場合は同じコマンドを外部に再送しない。モックoutboxはworker再起動後にDBから再処理される。
+- DB接続切れ・同期遅延は状態不明/エラーとして扱い、完了や0利用量に置換しない。
+- 監査履歴は`GET /api/v1/audit-events`と「アクティビティ」で確認する。監査/SessionEventは初期段階では保持期限による自動削除を行わない。
+
+### E2E
+
+`npm run test:e2e`はPostgreSQLの`DATABASE_URL`に接続し、`workstack_e2e_<process id>`という専用DBを作成し、実行後にそのDBだけを削除する。接続ユーザーにはCREATE/DROP DATABASE権限が必要。
+
+Playwright ChromiumとOSごとの依存が必要。過去のDev Containerの共有ライブラリ不足は現在のmacOSでも発生するとは限らないため、現在のOS・Node・ブラウザー・DB権限を確認する。Dev Containerで不足が再現する場合は、開発イメージへ公式Playwright依存を追加して再ビルドする。root権限を得るためにアプリを本番環境へ公開しない。
+
+### セキュリティ
+
+ローカルApproverは開発用固定identityであり、本番認証ではない。`NODE_ENV=production`ではmock authを拒否する。秘密情報を`.env.local`以外へ置かず、実サービス接続や外部操作を行わない。
+
+### 将来の実接続前に確定する運用要件（未実装）
+
+正本Q01〜05の解除と人間承認後に運用手順を具体化する。現状のモックに次の機能があるとは扱わない。
+
+| 項目 | 有効化前の必須条件 |
+|---|---|
+| 接続と資格情報 | 選定runtime/SDK版、接続先、認証/RBAC、最小権限、秘密情報の参照/更新方法を確定。ローカルApproverを転用しない |
+| 課金試験 | 環境・対象操作・使用データ・費用/時間上限・終了確認・後片付けを人間が許可。Studioの構築/試験/評価の消費も確認 |
+| Toolとコード実行 | sandbox、ファイル/通信許可リスト、注入対策、承認強制点を確認。不明なら無効 |
+| 結果不明・停止 | 対象実行とCommandを特定し、外部履歴/受理/終了証拠で照合。予約を維持し、安全な再送根拠がない場合は担当者へ介入依頼 |
+| 上流版変更・拒否 | 下流をblockedにし、旧承認を無効化。停止不能時は隔離して成果物採用を禁止 |
+| 予算と使用量 | 単位・取得元・観測遅延・上限の強制点・超過時手順を確定。未取得を0とせず、強制不能な停止を保証しない |
+| データと監査 | Knowledge/Memory/成果物/ログ別にACL、保存先、保持期間、削除、redaction、バックアップ/復元後の扱いを確定 |
+| 障害・設定復元 | 監視の担当者と介入期限、定義版のrollback、復元試験を用意。設定復元で稼働中実行の版を差し替えない |
+
+実行中・入力待ち・承認待ち・停止確認待ち・unknownの枠を、運用判断だけで空きに戻さない。手動申告やコピーは外部反映/終了の証拠ではない。予期せぬ子AIや制御迂回を検知した場合は新規起動を停止し、隔離・通知・採用判断の差戻しを行う。
+
+保持期間等の具体値は未決であり、初期段階の「監査/SessionEventを自動削除しない」現状を実接続時の正式な保持方針と見なさない。公開配置・複数組織対応・本番利用には別途承認が必要。
+
+## 6. Provider Readiness
+
+更新日：2026-10-19。要件の正本は[要件定義書](requirements.md)。以下は接続の実装状態であり、公式資料の機能説明やライセンス保有を接続成功と同一視しない。初期runtimeはQ02で選定し、全提供元への同時接続はMVPに含めない。
+
+| Provider | Mode | 能力 | 状態 |
+|---|---|---|---|
+| MockAdapter | mock | seed状態、質問/判断受付、Task開始、状態観測、モック終了根拠 | 実装済み。ローカル専用 |
+| GitHub Copilot SDK | disabled | 未確認 | SDK版・セッション範囲・子エージェント抑制をPoCで確認するまで無効 |
+| Devin | disabled | 未確認 | 公式API/ライセンス/承認・子セッション制御の契約試験前は無効 |
+| Microsoft Foundry | disabled | 未確認 | API世代、承認フロー、長時間処理条件をPoCで確認するまで無効 |
+| Microsoft 365 Copilot | disabled | 未確認 | Chat API preview、委任認証、ライセンスの判断前は無効 |
+| Copilot Studio | disabled | 接続能力は未確認 | 環境・ライセンス利用可能との利用者申告あり。対象機能/APIの利用権・認証・外部制御・子AI抑制は未検証 |
+| Genspark | manual | 手動返信案の保存・コピー記録・反映自己申告 | slot 5のデモ枠。API送信なし。自己申告は外部未確認と表示 |
+
+公式SDKのメソッド名・能力・接続成功を推測していない。実接続、credential、外部課金、ネットワーク副作用は未実施。
+
+### 実行基盤の比較と採用条件
+
+| 方式 | 比較対象 | 確認する責任とリスク | 現在の判断 |
+|---|---|---|---|
+| SDK/runtime再利用 | GitHub Copilot SDK等。特定SDKの採用は未決 | モデル/Tool反復、永続化、中断、sandbox、承認フックをどこまで再利用できるか。SDK版・認証・子AI抑制が必要 | 要件適合性を比較する候補。実装なし |
+| ホスト型runtime接続 | Copilot Studio、Foundry等。能力別に比較 | agentstack外で走るTool/子AIにも承認・枠・予算を強制できるか。状態・外部ID・終了証拠・照合APIが必要 | 接続契約未検証。実装なし |
+
+StudioのGitHub Copilot harnessとGitHub Copilotサービス/SDKを同一視しない。Studioの作成UIでTools/Skills/Memoryが使えることは、agentstackから同じ操作をAPI経由で制御できる証拠ではない。停止不能・承認迂回・子AI抑制不能を通常メッセージ送信で代替しない。
+
+### 能力証拠と契約試験
+
+能力は`read_state`、`detect_question`、`send_instruction`、`answer_question`、`permission_decision`、`budget_limit`、`cancel`、`resume`、`child_suppression`を独立評価する。ハーネス用途では定義版の固定、Tool入出力/承認、コード・通信隔離、使用量、成果物、状態照合も評価する。実接続候補はいずれも現時点では`unverified`である。
+
+- `supported`：採用版・環境で契約試験に合格し、仕様根拠と観測証拠がある。
+- `conditional`：合格した能力に明示的な前提があり、前提をサーバー側で判定できる。不成立なら無効。
+- `unverified`：資料または対象環境の試験が不足。呼び出しを無効にする。
+- `unsupported`：非対応の根拠がある。未確認を非対応と断定しない。
+
+候補を絞った後、能力ごとに次のレコードを作成する。空欄の能力を有効化してはならない。
+
+| 記録項目 | 必要な内容 |
+|---|---|
+| 対象と責任 | Provider/runtime、接続先識別子（非秘密）、能力、HR/NFR/ATとの対応、調査/試験担当者 |
+| 仕様根拠 | 公式URL、参照日、API世代、SDK固定版、GA/previewと許容判断 |
+| 利用条件 | 認証方式・必要権限、機能別ライセンス、テナント/DLP条件、sandboxとデータ送出先 |
+| 試験計画 | 入力、期待観測、拒否/期限切れ/停止/再起動/結果不明、子AI抑制の仕様根拠と強制設定 |
+| 実行許可 | 人間の許可範囲、最大費用・時間、使用データ、実施環境、終了/後片付け条件 |
+| 試験結果 | 実施日、実測、外部受理/処理/終了証跡、制約、状態とその条件、再検証契機 |
+
+初期runtimeの採用判断は業務適合、安全制御、費用、運用負荷の比較後に人間が行う。実接続有効化はM3合格後。少数試験で子AIが出なかっただけでは抑制保証とせず、API/SDK更新・権限変更で能力を再検証する。
+
+### 公開情報の確認記録
+
+計画作成時の2026-10-19に次を照合した。2026-10-19の文書改訂では再取得・テナント試験は行っていない。
+
+- [Harnesses in Copilot Studio](https://learn.microsoft.com/en-us/microsoft-copilot-studio/harnesses-overview)：harnessはモデル呼出しとツール実行を調整するruntime。StudioのGitHub Copilot harnessはGitHub Copilotサービスそのものではない。
+- [Create a new agent](https://learn.microsoft.com/en-us/microsoft-copilot-studio/agents-experience/build-new-agent)：Instructions/Knowledge/Tools/Skills/Model/Memory/Connected agentsと試験・公開・監視。構築・試験・評価でもCopilot Creditsが発生しうる。
+- [Agent BuilderとCopilot Studioの比較](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/copilot-studio-experience)：用途・公開範囲・ガバナンスの違い。Agent Builderを汎用実行基盤の代替と決めない。
+
+## 7. 技術判断記録
+
+### 2026-10-03: ローカル専用モックを最初に作る
+
+認証・ライセンス・API契約が未確認の提供元には接続しない。実Provider APIはすべて無効。画面のモック操作はAPI、PostgreSQL、Outbox Workerを経由し、Genspark相当の手動枠は保存/コピー/自己申告だけを扱う。
+
+### 2026-10-03: Next.js App Router + PostgreSQL + pg
+
+既存アプリがないためTypeScriptの単一Webアプリを選択。Prismaではなく`pg`と明示SQLを採用し、CHECK制約、部分ユニークインデックス、行ロック、advisory lockを直接テスト可能にする。DB migrationは小規模なversion表とSQLで管理し、ORMを追加しない。
+
+### 2026-10-03: Next.js 16.3.8へ更新
+
+初回固定版Next.js 15.5.9に監査指摘があり、15系の修正版でもPostCSS指摘が残った。npm auditが修正済みと示したNext.js 16.3.8へ移行。Node 24とReact 19.1の互換性を確認し、本番ビルドを実行した。
+
+### 2026-10-03: Vitest 5.0.3へ更新
+
+Vitest 3.2.4/3.2.7に既知のmockerパストラバーサル指摘が残り、修正版Vitest 5.0.3とNode 24の互換性を確認して更新。`npm audit`で全依存0件を確認。
+
+### 未採用
+
+Tailwind、Prisma、SSEの外部broker、実提供元SDK、Entra IDは初期段階では追加しない。SSEはDBイベントを通知し、スナップショット再取得で復元する。外部接続のライセンスや課金は発生させない。
+
+### 2026-10-19: 汎用ハーネスを製品の方向性とする
+
+状態：利用者確認済みの方向性。実装方式・要件ベースラインの承認は未了。
+
+agentstack自体に汎用ハーネス機能を持たせる。初期用途は開発支援と承認付き業務フロー。Copilot Studioへ接続するだけの製品には限定しない。従来のMicrosoft 365 Copilot本体のPoC優先方針は見直し、最初のruntimeは業務適合と安全性から選ぶ。
+
+理由：共通の枠・承認・成果物・監査を維持しつつ、実行基盤の差を能力別契約で吸収するため。5枠、1枠1未解放実行、終了根拠、人間承認、結果不明POSTの扱いは変更しない。
+
+Copilot Studio環境とライセンスは利用可能との申告があるが、接続能力の確認とは別である。StudioのGitHub Copilot harnessをGitHub Copilotサービス/SDKと同一視せず、外部組込・全制御可能と仮定しない。
+
+### 2026-10-19: 要件の正本と現状を分離する
+
+状態：文書運用へ反映済み。
+
+[要件定義書](requirements.md)を要件の正本とし、[基本設計書「現在の構成・目標構成」](#1-現在の構成ローカルモック)は現状/目標、[基本設計書「Provider Readiness」](#6-provider-readiness)は能力証拠、[開発進捗](development-progress.md)は実装/検証実績を管理する。要件や試験ケースの追加を実装・試験合格・接続許可として扱わない。
+
+過去の検証結果は履歴として保持する。Chromium共有ライブラリ不足は過去のDev Containerでの記録であり、現在のmacOS環境で再現すると断定しない。
+
+### 2026-10-19: 最小導入とruntime方式の選定方針
+
+状態：提案。正本Q01〜05とR0の人間承認が必要。
+
+- 推奨MVPはruntime1つ、承認付きTool1つ、代表開発フロー1つ。長期Memory、複数実Provider、自動委譲は後続候補。
+- SDK/runtime再利用とホスト型接続を比較する。推論ループ、sandbox、コネクタの全面自作を既定にしない。
+- 共通制御はagentstack、実際のモデル/Tool実行と隔離は選定方式で責任を明記する。制御不能な能力は有効化しない。
+- Session/Runの分離、具体的業務操作、実認証、性能・費用・保持の値は未決。SQL migrationやSDK導入をこの文書で指示しない。
+- M1合格→M2成果物/承認→M2-Hモックハーネス→M3承認済み契約試験→M4運用採用の順とする。実認証・隔離は実接続/実ツールの前に準備する。
+
+選定結果は公式根拠・版・環境条件・検証結果・リスク受容・人間の承認を付けて本書へ追記する。課金PoCや本番公開は別承認とする。
+
+## 8. 仮実装・判断待ち（P01–P20）・未実装事項
+
+設計書の未決事項（Q01〜Q06）を正式決定せず、M2/M2-Hをローカルモックで実行可能にするために置いた仮の判断を記録する。いずれも人間の承認で確定・変更する。実Provider接続、課金、本番公開は行っていない。
+
+| ID | 対象 | 仮実装の内容 | 判断が必要な点 | 関連 |
+|---|---|---|---|---|
+| P01 | UC02の業務操作 | 承認付きToolは`mock_ticket_update`（模擬チケット`DEMO-101/102`の状態・コメント更新）1種のみ。DB内の`mock_tickets`だけを更新し外部送信しない | 実際の対象システム、操作、副作用、実操作か模擬操作か | Q01 |
+| P02 | runtime | 共通契約は`src/contracts/agent-adapter.ts`の能力表のみ。MockAdapterはworker内処理のまま。mock以外は全能力`unverified`、Gensparkは`unsupported`で起動不可 | 初期runtimeと方式、契約試験の合格基準 | Q02 |
+| P03 | Session/Runと版 | Session起動時に有効なAgent定義版・モデル・入力成果物版（Taskの開発要件版）をSessionへ固定。Runテーブルは作らない | Session/Run分離、定義版・成果物版の正式な関係 | Q03 |
+| P04 | 成果物の構造 | 企画・業務要求・開発要件を`summary`/`items`/`assumptions`の共通JSONで保存。要求ID（BR-1、REQ-1等）は本文中の文字列で、構造化IDは未実装 | 3.2の各項目（出典、受入条件、優先順位等）をどこまで構造化するか | 3.2 |
+| P05 | 草案生成 | 執行役・PdM・PMの草案は入力を埋め込んだ定型テンプレート（モックAI）。AI呼出しはせず、枠の予約・予算消費もしない | 執行役入力に枠1の排他・予算を適用する方式 | 9.4/Q02 |
+| P06 | 承認順序 | 承認できるのは成果物の最新版かつ`draft`のみ。上流版が全て承認済みでなければ下流を承認不可 | 承認者の権限分離（業務要求と開発要件で承認者を分けるか） | Q04 |
+| P07 | 上流変更 | 新しい版を追加すると旧版を`superseded`、下流版を再帰的に`upstream_changed`、それらを参照するTask（完了以外）を`blocked`にする。新版の親は各上流の最新版へ付け替える。稼働中Sessionへはイベント通知のみで自動停止しない | 稼働中Sessionの停止要求・隔離の方式、ブロックTaskの再開/破棄手順 | 3.1/AT17 |
+| P08 | Task生成 | PMモックは承認済み開発要件1版から「実装（engineer）」「検証（reviewer、実装に依存）」の2Taskを生成。同じ版からの再生成は拒否 | Task分解の粒度、PdMによる割当確定API（`/tasks/{id}/assign`）の要否 | 3.1 |
+| P09 | 枠割当 | `assignee_role`があるTaskは同じroleの枠だけ、無いTask（既存デモ）は最小番号の空き枠へ割当。mode=`mock`の枠のみ対象。そのroleのmock枠が無い場合（初期設定の`reviewer`は枠5が`genspark_manual`）は、空いているmock枠でそのroleのAgent定義版を使って実行。2026-11-26: フォールバックで割当されたTaskにはUIへ「割当 {role}・仮方針P09（Q02・Q04未決）」チップを表示、監査イベントへ役割不一致（roleMatched=false）とキュー保持理由（役割枠が埋まっている/空きmock枠なし）を記録するよう追記 | role固定か、空き枠への柔軟割当か。manual枠でTaskを実行する経路を設けるか | 2.1/Q02/Q04 |
+| P10 | 既存デモTask | 要件版を持たない既存デモTaskは承認ゲートなしで開始可能（M1回帰維持のため） | 実運用で要件版なしTaskを禁止するか | M2 |
+| P11 | レビュー | Session終了でTaskは`review_pending`。Approverが合格→`completed`、差戻し→`changes_requested`（再開始可能）。検証結果は`task_reviews`に保存し、検証成果物（Artifact）としては未保存 | 検証結果を成果物版として扱うか、評価ケース（AT27）の形式 | AT18/AT27 |
+| P12 | Tool承認 | 承認は既存の権限判断API（`/interactions/{id}/decisions`）で受け、tool・版・引数から作る`actionDigest`に束縛。実行時に再計算し不一致・期限切れ・再利用なら実行しない | 承認の有効期限（現在1時間）、引数変更時の再承認UI | AT25 |
+| P13 | 上限 | Tool呼出し回数上限をAgent定義版の`max_tool_calls`で強制（engineer v1は3回）。時間・費用・トークン上限は未実装 | 上限値と測定条件、時間/費用上限の強制点 | Q05/AT26 |
+| P14 | 結果不明 | 模擬Toolは`faultInjection: outcome_unknown`で「反映済みだが応答喪失」を再現。Sessionは`unknown`・予約維持・自動再送なし。Tool実行と同じトランザクションでTool callごとの適用記録（`mock_ticket_applications`）を残し、Approverの照合はこの記録で`succeeded`/`not_applied`を確定。未照合の結果不明Toolが残るSessionは終了できない | 実runtimeでの照合手段、未反映時の再提案フロー | AT06 |
+| P15 | Agent定義の有効化 | 定義版の作成（draft）と有効化（Approverのみ、roleごとにactive 1件）をAPIで提供。UIは未実装。稼働中Sessionの固定版は変えない | 定義変更の承認者、rollback手順、UIの要否 | HR01/HR11/AT23 |
+| P16 | 認証 | 全APIは既存のローカル固定Approverで実行。AI自己承認は「承認APIが人間actorのみ受け付ける」ことで防ぐ前提 | 実認証・RBAC・プロジェクトACL | Q04/NFR01 |
+| P17 | 冪等性 | 新規APIは`workflow_requests`（actor + Idempotency-Key + payload hash）で再送を同じ結果に、別本文を409にする。成果物判断は`artifact_decisions`で同等に管理 | 冪等キーの保持期間 | 7.1 |
+| P18 | 開発用設定 | Playwrightのdev serverを`--hostname 127.0.0.1`で起動（Next.js 16のdev資源のcross-origin遮断対策）。初期seedのイベント重複防止をユニーク索引からNOT EXISTSへ変更。2026-11-26: `E2E_BROWSER_CHANNEL`を追加し、Chromiumダウンロードが停滞する環境ではローカルChromeでE2E実行（CI側Chromiumでの実行は未検証） | なし（技術的修正）。CIでのChromium検証は #7 | Q06/#7 |
+| P19 | SSEカーソル | 2026-11-26: `/api/v1/events`は`Last-Event-ID`未添付の初回接続を最新以降から開始（全履歴再生禁止）。有効なカーソルのみ差分追っかけ、空・不正値は最新開始にフォールバック | カーソルの保持期間、再接続時の再購読方針、クライアント側復元（未実装。現行UIは update 毎の full GET で補う暫定手段で、#10 との境界）、AT11未解決要求の復元は未実績 | AT10/AT11/#10 |
+| P20 | 手動ハンドオフ競合 | 2026-11-26: 「見えている稿」と「書き込める版」を1つの値として同期（`src/domain/manual-handoff-sync.ts`純関数）。競合時はサーバー稿をread-only提示し「取り込む」／「自分の稿を保持」。破棄は`dismissedVersion`として記録し同一サーバー版の間のみ沈黙、破棄後の保存409では破棄を解いてpreviewを再表面化。取り込み/保存成功で稿と版が同時に前進 | 競合UIの方針（自分の稿保持が妥当か、統合編集が要るか）、409原因文言の分離（#15） | 6.配信モデル/#15 |
+
+### 未実装のまま残したもの（2026-11-26現在、Issue参照）
+
+- 子エージェント検知・隔離（必須シナリオ10、AT13）：検知対象の実runtimeがないため未実装。mockの`child_agents`能力は`unsupported`。→ #8（PH9）
+- Knowledge/Memory（HR02/HR06、AT24）、Skill（HR04）、モデルfallback（HR05後半）：Later/条件付きのため無効。
+- 予算上限の実測・停止（AT20/AT26の費用部分）：利用量は引き続き「未取得」表示。→ #12（PH8）
+- SSE再接続時のクライアント側差分復元（AT10/AT11、サーバー側カーソルはP19で実装済み）→ #10。モーダルクローズ時の草稿保持→ #9。
+- ワーカー強制停止の障害注入（AT07系）→ #11（PH7）。同時利用者のブラウザー競合は手動ハンドオフの2ウィンドウ競合1シナリオのみE2Eカバー済み（`tests/e2e/manual-handoff.spec.ts`、2026-11-26）。回答・承認・Task開始のブラウザーレベル同時競合は未検証（APIレベルの単一書き手は `interaction-check` で検証済み）。
+- CIワークフロー未構築（検証の自動実行が環境依存）→ #7（PH6）。
