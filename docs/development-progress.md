@@ -528,3 +528,34 @@ CTO 技術ノート:
 - 実契約テスト（HR13 自動承認なし・実フォールト注入・残余リスク PO 承認を含む④）は Strata エンドポイント URL とテスト用 API キーの提供後に実施
 
 **CI 補足**: PR #47（第6弾ドキュメント）で e2e resilience テスト 1 件が flakes（docs のみの変更）。再実行で緑を確認しマージ（main 5712b8f）。同じ resilience テストが PR #49 でも再発したため、送信成功後の状態反映待ちタイムアウトを 20s に拡大する e2e 強化を同 PR に含めた（ローカル e2e 10 件緑）。
+
+## 実測記録（2026-11-28 第8弾・#40 Strata 実環境契約プローブ初回実施）
+
+PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API キーの提供を受け、`npm run test:contract:strata` を**実環境に対して初回実行**した。
+
+| 項目 | 値 |
+|---|---|
+| エンドポイント | `https://unnecessary-payments-wesley-merchants.trycloudflare.com/v1`（Cloudflare 一時トンネル） |
+| 検出モデル | `qwen3.8-flash-next-unsloth-ud-q2_0`（1 モデル） |
+| 認証 | API キー（Bearer）— 成功。キー値はどのログ・ファイルにも非記載 |
+
+**プローブ結果（PASS=6 / FAIL=0 / SKIPPED=1）**:
+
+| 検査 | 結果 | 観測値 |
+|---|---|---|
+| 能力表 completeness（①） | PASS | strata_onprem × 8 能力が欠けなく定義 |
+| 疎通＋認証 | PASS | `/models` で 1 モデル取得 |
+| start（基本 chat） | PASS | `finish_reason=stop`、内容返却 |
+| tool_call（function calling・②必須） | PASS | `calculator` を tool_calls で呼出 |
+| usage（token 非ゼロ・②必須） | PASS | 例 `prompt=55, completion=28, total=83`（0 偽装なし・HR14-05 準拠） |
+| abort／timeout 意味論 | PASS | クライアント側中断が期待どおり機能 |
+| reconcile / answer / approval_decision / complete / child_agents | SKIPPED | AgentStack ライフサイクル接続後の試験が必須（次工程） |
+
+**能力表の更新（実測根拠のみを反映）**: `start`・`tool_call`・`usage` を **supported** に更新。`answer`・`approval_decision`・`complete`・`reconcile` は ライフサイクル経由の実測未了のため **conditional** 維持、`child_agents` は **unverified** 維持。単体テスト・契約チェック（`test:contract`）には「strata_onprem の supported は実測 3 能力のみ」という不変条件を追加し、未実測能力の発火を構造的に禁止した。
+
+**合否基準の現状**: ① 充足／② function calling・usage・abort は充足、**HR13（プロバイダ側自動承認なし・非特権 actor の拒否）と実環境フォールト注入（タイムアウト・outcome_unknown・順序逆転）・台帳整合性は未実施**／③ CI 組込み済み（未設定環境は SKIPPED）／④ 残余リスクの PO 承認は未実施。
+
+**CTO 技術ノート（次工程）**:
+- trycloudflare は**一時トンネル**であり preview 運用には固定の公開 HTTPS エンドポイント（正しい TLS 証明書）が必要。トンネル切断は契約試験の FAIL ではなく「環境未提供」として扱う。
+- HR13・フォールト注入試験には Strata を AgentStack ライフサイクル（start→answer→complete）へ実際に接続するアダプタ実装が前提。これの着手順: アダプタ実装 → HR13 試験 → フォールト注入 → ④ 残余リスク承認 → preview 開始。
+- 開発用キーはチャット経由で共有されたため、**preview 前のローテーションを推奨**（PO 決定「現時点では検討不要」は運用前提の維持として尊重しつつ、開発専用シークレットとして区別する）。認証情報は gitignore 済みの `.env.local` にのみ保持。

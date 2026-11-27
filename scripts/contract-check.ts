@@ -64,13 +64,21 @@ async function run(query: Query) {
   // 上限ポリシーの干渉を防ぎ、契約試験に専念する。
   await query("UPDATE agent_definition_versions SET max_active_minutes = 0 WHERE id = 'agentdef-engineer-v1'");
 
-  // 1) 能力表の実値: mock のみ supported。実ランタイムは契約検証まで発火禁止。
+  // 1) 能力表の実値: mock と実測 PASS 済みの strata_onprem 3 能力以外は supported を許さない。
+  //    （実測未了の能力を発火させない・HR14-05。実測根拠は scripts/strata-contract-check.ts）
+  const strataVerified = ['start', 'tool_call', 'usage'];
   assert.equal(capabilityEnabled('mock', 'child_agents'), true, 'mock child-agent detection is contract-verified');
   assert.equal(capabilityEnabled('mock', 'usage'), false, 'unmeasured usage stays disabled (HR14-05)');
   assert.equal(capabilityEnabled('genspark_manual', 'start'), false, 'manual provider stays launch-gated');
   for (const [provider, caps] of Object.entries(providerCapabilities)) {
     if (provider === 'mock') continue;
-    assert.ok(!Object.values(caps).includes('supported'), `${provider} must have no supported capability`);
+    const supported = Object.keys(caps).filter((c) => (caps as Record<string, string>)[c] === 'supported').sort();
+    if (provider === 'strata_onprem') {
+      assert.deepEqual(supported, [...strataVerified].sort(), 'strata_onprem supported set must match contract-verified capabilities');
+      assert.equal(capabilityEnabled('strata_onprem', 'child_agents'), false, 'unverified child-agent detection stays disabled');
+      continue;
+    }
+    assert.ok(supported.length === 0, `${provider} must have no supported capability`);
   }
 
   // 2) 抑制根拠あり（定義ホワイトリスト内）: 検知のみ記録し、セッションは継続。
