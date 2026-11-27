@@ -204,7 +204,7 @@ git push -u origin <topic>
 | 文書 | 役割 |
 |---|---|
 | [要件定義書](docs/requirements.md) | 要件・受入条件・受入テスト（AT）・未決事項 Q01〜Q07 の**唯一の正本** |
-| [基本設計書](docs/design.md) | 現行構成・内部 API 案・ローカル運用・Provider Readiness・技術判断記録・仮実装/判断待ち（P01〜P20） |
+| [基本設計書](docs/design.md) | 現行構成（ローカル環境・Azure展開のアーキテクチャ図を含む）・内部 API 案・ローカル運用・Provider Readiness・技術判断記録・仮実装/判断待ち（P01〜P20） |
 | [開発指示書（フェーズごと）](docs/development-instructions.md) | 共通の使い方とプロンプト・作業ルール・PH1〜PH10 の入口/出口ゲート（CTO 承認制）・各段階の仕様チェックリスト |
 | [開発進捗書（フェーズごと）](docs/development-progress.md) | 現在地サマリ・残課題の Issue 対応表・フェーズ別の作業と検証記録（逐語アーカイブ） |
 
