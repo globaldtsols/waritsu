@@ -21,7 +21,10 @@ concurrency:
 jobs:
   verify:
     name: typecheck / unit / integration / build / e2e (Chromium)
-    runs-on: ubuntu-latest
+    # ubuntu-24.04 (LTS) を固定。ubuntu-latest が 26.04 になった時点で
+    # Playwright 1.56.1 の install/deps が "does not support ubuntu26.04-x64" で失敗した（CI #7 初回ラン）。
+    # Playwright が 26.04 をサポートしたら latest/26.04 へ戻す。Issue #7 更新条件。
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     services:

@@ -233,6 +233,7 @@ docs/ の10文書を四文書体系（requirements.md 要件定義書・design.m
 - **新規テスト**: `src/server/api.test.ts`（errorResponse 6 パターン：23505+冪等→409／無関係 23505→503／フォールバック等）、`src/domain/event-stream.test.ts`、E2E `tests/e2e/resilience.spec.ts`（予算判断のリプレイ冪等／終了的 interaction への判断→案内＋入力保持／SSE 実時間更新／ダッシュボード 503 劣化時保持＋回復 の4本）。
 - 検証（2026-11-27・macOS・共有 Postgres・専用 e2e DB）: typecheck ✅（build 後）／vitest 8ファイル24件 ✅／統合スクリプト4本 ✅（interaction-check で 23505→409 を実ログで確認）／`next build` ✅／e2e 10件 ✅（chrome channel）。e2e 途中失敗は全て**テストコード側バグ**（①page.goto 漏れ、②`expect(async fn)`（`expect.poll` へ）、③`page.request.post` にルート glob を URL 誤用→404、④既存データで無識別だった SSE アサートを行数差分方式へ）で、製品コード側の退行はゼロ。
 - **PH6 出口ゲート状況**: 単体/統合/E2E のローカル合格 ✅。開発指示書の「CI 初回 GREEN」は**未達**（PR 後初ランで確認。合格まで #7 は OPEN 維持）。
+- CI 初回調査（2026-11-27・PR #23・run 45934427017）: build/typecheck/単体/統合4本まで**全て CI 上で合格**。`Install Playwright Chromium` のみ失敗で、原因は `ubuntu-latest`（Ubuntu 26.04）に対する Playwright 1.56.1 の未対応（`ERROR: Playwright does not support chromium on ubuntu26.04-x64`）。→ **`runs-on: ubuntu-24.04`（LTS）へ固定**（yml 内に根拠コメント。Playwright が 26.04 をサポートしたら戻す＝Issue #7 更新条件）。
 
 ## PH5（R0 意思決定支援資料・agent 草案）（新規追記 2026-11-27）
 
