@@ -172,6 +172,23 @@ export async function GET() {
         state: row.state,
         createdAt: row.created_at,
       })),
+      usage: await query(`
+        SELECT
+          (SELECT COUNT(*) FROM tool_calls)::int AS tool_calls_total,
+          (SELECT COUNT(*) FROM tool_calls WHERE state = 'succeeded')::int AS tool_calls_succeeded,
+          (SELECT COUNT(*) FROM usage_records WHERE metric = 'intervention')::int AS interventions,
+          (SELECT AVG((evidence->>'waitSeconds')::numeric) FROM usage_records WHERE metric = 'intervention') AS avg_wait_seconds,
+          (SELECT COALESCE(SUM(quantity), 0) FROM usage_records WHERE metric = 'active_seconds') AS active_seconds
+      `).then((result) => {
+        const row = result.rows[0] ?? {};
+        return {
+          toolCallsTotal: Number(row.tool_calls_total ?? 0),
+          toolCallsSucceeded: Number(row.tool_calls_succeeded ?? 0),
+          interventions: Number(row.interventions ?? 0),
+          avgWaitSeconds: row.avg_wait_seconds === null ? null : Number(row.avg_wait_seconds),
+          activeSeconds: Number(row.active_seconds ?? 0),
+        };
+      }),
     });
   } catch (error) {
     return errorResponse(error, 'Dashboard unavailable');

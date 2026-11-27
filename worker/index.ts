@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { ensureDatabase, pool } from '../src/server/db';
-import { processOne } from './process';
+import { enforceUsageLimits, processOne } from './process';
 
 async function main() {
   await ensureDatabase();
@@ -19,6 +19,7 @@ async function main() {
 
   while (running) {
     const worked = await processOne();
+    await enforceUsageLimits();
     if (!worked) await new Promise((resolve) => setTimeout(resolve, 500));
   }
   await new Promise<void>((resolve, reject) => {

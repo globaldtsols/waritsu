@@ -48,6 +48,7 @@ async function initializeDatabase(): Promise<void> {
     { version: '003_workflow', file: 'migrations/003_workflow.sql' },
     { version: '004_harness', file: 'migrations/004_harness.sql' },
     { version: '005_tool_receipts', file: 'migrations/005_tool_receipts.sql' },
+    { version: '006_usage_ledger', file: 'migrations/006_usage_ledger.sql' },
   ];
   const migrationClient = await pool.connect();
   try {
@@ -146,6 +147,9 @@ async function initializeDatabase(): Promise<void> {
       VALUES ('DEMO-101', 'open', 'デモ用の模擬チケット'), ('DEMO-102', 'open', 'デモ用の模擬チケット')
       ON CONFLICT (ticket_id) DO NOTHING
     `);
+    // PH8 暫定上限（2026-12-11 基準・P13 人間承認済み値への差し替え対象）: 実装枠のみ稼働時間上限 15 分
+    await client.query("UPDATE agent_definition_versions SET max_active_minutes = 15 WHERE role = 'engineer' AND max_active_minutes = 0 AND created_by = 'seed'");
+
     await client.query(`
       UPDATE sessions se SET agent_definition_version_id = d.id, model = d.model
       FROM agent_slots sl, agent_definition_versions d

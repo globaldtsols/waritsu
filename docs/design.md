@@ -393,6 +393,20 @@ CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、�
 
 **残るギャップ（実 runtime 接続前に別途必要）：** 実行が長時間化し外部系への非トランザクショナルな副作用を伴う場合（AT07 の実 runtime 系・AT28 後続）、トランザクションロールバックでは外部作用を消せないため、実行レベルの lease（実行中クレームの期限付き化・奪取）と fencing token（遅延着信の拒否）が必要になる。これは PH9／PH10（実 runtime 接続・契約試験）の設計課題として Issue 化し、G3 の障害注入試験計画に含める。なおハング（kill ではなくクラッシュしない停止）はロック保持のまま他ワーカーを待つ挙動で、現行は可用性の制限事項。lease 導入はこのケースも同時に解消する。
 
+### 2026-11-27: PH8 利用量台帳と稼働時間上限の強制点設計（Issue #12・P13・AT33）
+
+状態：エージェント実行による検証記録＋CTO・Product Manager・Project Manager 模擬協議に基づく設計。**上限値は暫定で人間（意思決定者）承認前**（2026-12-11 baseline 確定まで DR 番号は付与しない）。
+
+**台帳モデル。** 新テーブル `usage_records` は追記専用のファクト台帳（更新・削除なし）。記録する指標は harness から観測可能な 3  types のみ: `tool_call_proposed`（API 側・Tool 提案時に計測）、`intervention`（ワーカー側・人間の回答／判断が解決した時に待機秒数を evidence に記録し、`interaction_requests.resolved_at` も併記）、`active_seconds`（ワーカー側・セッション完了時に経過秒数を計測）。**token・費用は構造的に未取得**（MockAdapter の usage 能力が unsupported のため推定値を作らない）。API では常に `null` ＋ `status: unmeasured` とし、0 にしない（HR14-05）。
+
+**時間上限の強制点は二層（CTO 模擬協議）。** (1) **claim 側除外**: ワーカーの outbox claim で、上限超過セッション（経過 ≥ `max_active_minutes`・猶予窓なし）は判断系コマンド（`permission_decision`／`budget_decision`）以外の claim をスキップし、自動進行を止める。判断系を常に通過させるのは、人間が「延長」か「停止」を選べなくなるデッドロックを避けるため。(2) **警告 interaction**: ワーカー毎ループで `enforceUsageLimits()` が超過セッションを検知し、budget 型の警告 interaction（`request-usage-limit-*`・有効期限 1 日）を作成、セッションを `waiting_approval` にし `session_events.limit_reached` と監査 `usage_limit_exceeded` を記録する。既に未解決の警告がある場合は重複作成しない。
+
+**判断セマンティクス。** 「15分延長して継続」→ `limit_extension_until = NOW() + 15分` の**時間制限付き猶予窓**を与えて自動進行を再開（窓を過ぎれば再警告。無制限の延長ではない）。「上限を維持して停止」→ 既存 deny 経路で `blocked`。
+
+**上限値（暫定・PM 模擬一任）。** `agent_definition_versions.max_active_minutes`（0 は無制限、CHECK 0〜1440）。engineer v1 = **15 分**、猶予窓 = **15 分**。いずれも 2026-12-11 baseline で正式確定するまでの暫定値（P13・Q05 と同一路線。正式値は人間承認で差し替え）。
+
+**検証。** `scripts/usage-check.ts`（`npm run test:usage`。CI 常設）で台帳計測・判断保留中の自動進行停止・判断系の通過・猶予窓後の再開・deny による停止・AT33 結果指標（token/費用 null）まで実過程で検証。詳細は進捗書 PH8 節。
+
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 
 設計書の未決事項（Q01〜Q07）に起因する仮の判断を記録する。Q01〜Q07 は 2026-11-27 に意思決定者（Takashi Inaba（PO・CEO））が決定済み。P01〜P20 も同日、提案資料（docs/p01-p20-decision-support.md）の推奨案を PO・CEO が承認済み（P04・P06・P11・P19 は記載どおり保留）。実Provider接続、課金、本番公開は行っていない。
@@ -411,7 +425,7 @@ CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、�
 | P10 | 既存デモTask | 要件版を持たない既存デモTaskは承認ゲートなしで開始可能（M1回帰維持のため） | 実運用で要件版なしTaskを禁止するか → 2026-11-27 提案承認・方針確定: 要件版なし Task の新規作成を禁止（デモ seed のみ例外）。実装は PH8。 | M2 |
 | P11 | レビュー | Session終了でTaskは`review_pending`。Approverが合格→`completed`、差戻し→`changes_requested`（再開始可能）。検証結果は`task_reviews`に保存し、検証成果物（Artifact）としては未保存 | 検証結果を成果物版として扱うか、評価ケース（AT27）の形式 → 2026-11-27 提案承認: 保留。現行 task_reviews 正本を維持し、成果物版化は PH8 で判断。 | AT18/AT27 |
 | P12 | Tool承認 | 承認は既存の権限判断API（`/interactions/{id}/decisions`）で受け、tool・版・引数から作る`actionDigest`に束縛。実行時に再計算し不一致・期限切れ・再利用なら実行しない | 承認の有効期限（現在1時間）、引数変更時の再承認UI → 2026-11-27 決定: 承認有効期限 4 時間へ延長（現行1時間）、期限切れは UI から再要求、期限は Agent 定義版で設定可能。 | AT25 |
-| P13 | 上限 | Tool呼出し回数上限をAgent定義版の`max_tool_calls`で強制（engineer v1は3回）。時間・費用・トークン上限は未実装 | 上限値と測定条件、時間/費用上限の強制点 → 2026-11-27 決定: Tool 回数上限は現行維持（engineer=3）。時間・費用上限の強制点は PH8（#12）実装、値は 2026-12-11 baseline で確定（Q05 と同一路線）。 | Q05/AT26 |
+| P13 | 上限 | Tool呼出し回数上限をAgent定義版の`max_tool_calls`で強制（engineer v1は3回）。稼働時間上限はAgent定義版の`max_active_minutes`で PH8 に実装（engineer v1=15分・**暫定**。claim 側除外＋警告 interaction の二層強制。延長判断は15分の猶予窓）。token・費用はプロバイダ未検証で未取得（0 にしない） | 上限値と測定条件、時間/費用上限の強制点 → 2026-11-27 決定: Tool 回数上限は現行維持（engineer=3）。時間上限の強制点は PH8（#12）で実装済み（§7 同日項）。値（engineer 15分・猶予 15分）は 2026-12-11 baseline で正式確定（Q05 と同一路線・人間承認前）。費用上限は token/費用未取得のため継続棚上げ。 | Q05/AT26 |
 | P14 | 結果不明 | 模擬Toolは`faultInjection: outcome_unknown`で「反映済みだが応答喪失」を再現。Sessionは`unknown`・予約維持・自動再送なし。Tool実行と同じトランザクションでTool callごとの適用記録（`mock_ticket_applications`）を残し、Approverの照合はこの記録で`succeeded`/`not_applied`を確定。未照合の結果不明Toolが残るSessionは終了できない | 実runtimeでの照合手段、未反映時の再提案フロー → 2026-11-27 提案承認・方針確定: 照合→未反映なら人間が手動再提案（自動再送なし）。実 runtime の照合手段は G3 契約試験項目。 | AT06 |
 | P15 | Agent定義の有効化 | 定義版の作成（draft）と有効化（Approverのみ、roleごとにactive 1件）をAPIで提供。UIは未実装。稼働中Sessionの固定版は変えない | 定義変更の承認者、rollback手順、UIの要否 → 2026-11-27 決定: 有効化=Approver、rollback=旧版の再 active（手順文書化）、管理 UI は PH8 で実装。 | HR01/HR11/AT23 |
 | P16 | 認証 | 全APIは既存のローカル固定Approverで実行。AI自己承認は「承認APIが人間actorのみ受け付ける」ことで防ぐ前提 | 実認証・RBAC・プロジェクトACL → 2026-11-27 提案承認: Q04 で解消反映済み。RBAC/ACL 具体案は PH7 で CTO 起案→承認。 | Q04/NFR01 |

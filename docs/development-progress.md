@@ -334,3 +334,31 @@ docs/ の10文書を四文書体系（requirements.md 要件定義書・design.m
   3. 二重ワーカー同時起動 → `FOR UPDATE SKIP LOCKED` ＋セッション別 advisory lock で全コマンド exactly-once、枠の二重割当なし
 - lease/fencing 要否判断（CTO 模擬協議・提案）: **現行モックでは追加不要**（単一トランザクションの原子性・予約解放の終了根拠連動で担保）。実 runtime 接続時は外部副作用が消せないため実行レベルの lease／fencing トークンが必要 → 設計 Issue #36 に起案し PH9／PH10 で扱う。judgment 記録は design.md §7 に「人間承認前」と明示して追記。
 - Issue #11 は上記検証根拠とともに close。残 PH7 項目（P16 RBAC/ACL 具体案・P19 データ／カーソル保持方針）は `docs/ph7-acl-retention-proposal.md` として判断提案を作成中。
+
+## 2026-11-27: PH8 実装（利用量台帳・稼働/費用上限警告・AT33 指標・Issue #12）
+
+### 4人模擬協議記録（CTO・Product Manager・Project Manager・開発者）
+
+- **技術論点（CTO へ提起）**: 台帳スキーマと強制点。結論: 更新可能性のある集計テーブルは査定の追跡性で不利 → **追記専用 fact テーブル `usage_records`** へ集約。時間上限の強制は「ワーカー側で全処理を止める」案は人間の延長判断も止まり**デッドロック**になるため却下、**claim 側除外（判断系は常に通過）＋警告 interaction 作成の二層**を採用。token/費用は MockAdapter が usage を返さないため**構造的に未取得**であり、推定値や 0 を作らず `null + unmeasured` で表面化させる（HR14-05）。
+- **業務論点（Product Manager へ提起）**: 上限値の目標値は Q05 により PO から PM へ一任済み。PM 模擬判断: engineer の稼働時間上限 **15 分**、延長判断時の猶予は**無制限ではなく 15 分の時間制限付き窓**（超過ごとに再警告）。延長=「猶予を与える」、拒否=「停止」という運用意味を UI ラベルに反映。値は **2026-12-11 baseline で正式確定までの暫定**（人間承認前）。
+- **開発論点（Project Manager へ提起）**: 検証は既存スクリプト様式に倣い `scripts/usage-check.ts` を常設（CI 追加）。既存の遅延完了（非 running 中の complete → `cancel_requested`＋open interaction キャンセル）の PH5 セマンティクスは維持し、テストは直接 SQL で保留コマンドを差し込み自動進行停止を検証。
+
+### 実装内容
+
+- `db/migrations/006_usage_ledger.sql`（新規）: `usage_records`（metric は 3 種 CHECK・evidence jsonb）、`interaction_requests.resolved_at`、`agent_definition_versions.max_active_minutes`（0=無制限・CHECK 0〜1440）、`sessions.limit_extension_until`。`src/server/db.ts` に登録し、seed の engineer に暫定 15 分を付与（冪等 UPDATE）。
+- `worker/process.ts`: claim クエリに上限超過セッションの判断系除外を追加／interaction 解決時に `resolved_at` ＋ `intervention` 台帳（待機秒を evidence へ）／`request-usage-limit-*` の allow で 15 分猶予窓／セッション完了時 `active_seconds` 台帳／新規 `enforceUsageLimits()`（超過検知→警告 interaction＋`waiting_approval`＋`limit_reached` イベント＋監査 `usage_limit_exceeded`）。`worker/index.ts` は毎ループで呼出。
+- `src/app/api/v1/sessions/[id]/tool-calls/route.ts`: Tool 提案時に `tool_call_proposed` 台帳。
+- `src/app/api/v1/usage/route.ts`（新規）: 利用量サマリ＋AT33 結果指標（UC01 完了率・介入平均待機・追跡完全性）。token・費用は `null + unmeasured`。
+- ダッシュボード: 枠セクションのサブタイトルとセッション詳細「利用量」行に利用量を表示（未取得時は明記）。
+- `scripts/usage-check.ts`（新規）・`package.json` `test:usage`・CI step 追加。
+
+### 検証（PR 前にローカルで全件再実行）
+
+- `usage-check`（`npm run test:usage`）通過: ① 回答 1 件→intervention 台帳＋resolved_at＋待機秒 ② Tool 提案→`tool_call_proposed` 計上 ③ 稼働 2 時間遡上→警告 1 件・`waiting_approval`・監査 1 件・**保留コマンドは自動進行せず pending**（claim 除外） ④ 「15分延長」→猶予窓付与→保留コマンドが処理され、以後の complete も証拠付き完了＋`active_seconds` 計上 ⑤ deny→`blocked`・猶予窓なし ⑥ usage/dashboard API: 介入 4 件・token/費用は null＋unmeasured・UC01 完了率と追跡完全性 100%・警告セッション 2 件。
+- 既存回归: typecheck ✓・vitest 24 件 ✓・`test:workflow`/`test:interaction`/`test:events`/`test:fault` ✓・`test:e2e` 10 件 ✓（ローカル Chrome channel。同梱 Chromium のダウンロードが環境的网络で不完全だったため `E2E_BROWSER_CHANNEL=chrome` で代替実行。CI では公式 Chromium で実行）。
+
+### 論点・残課題
+
+- 上限値（engineer 15 分・猶予 15 分）は **PM 模擬一任による暫定**。2026-12-11 baseline での正式値は PO・CEO の人間承認で確定（P13 継続）。
+- 費用上限は token/費用が構造的に未取得のため**未実装のまま継続**（実 provider 接続後に計測→強制の順）。未取得の 0 化はしない。
+- PH7 ACL/保持方針提案（`docs/ph7-acl-retention-proposal.md` §3）は引き続き**承認待ち**。P16/P19 は未実装のまま PH8–10 の進行に非ブロッキング。

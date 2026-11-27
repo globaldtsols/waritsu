@@ -129,6 +129,13 @@ type AuditEvent = {
   details: Record<string, unknown>;
   createdAt: string;
 };
+type UsageSummary = {
+  toolCallsTotal: number;
+  toolCallsSucceeded: number;
+  interventions: number;
+  avgWaitSeconds: number | null;
+  activeSeconds: number;
+};
 type DashboardData = {
   mode: string;
   identity: string;
@@ -139,7 +146,14 @@ type DashboardData = {
   tasks: Task[];
   artifacts: ArtifactVersion[];
   toolCalls: ToolCall[];
+  usage: UsageSummary | null;
 };
+
+function usageSummaryLine(usage: UsageSummary | null | undefined): string {
+  if (!usage) return '費用・利用量は未取得です。';
+  const wait = usage.avgWaitSeconds === null ? '平均待機 未取得' : `平均待機 ${usage.avgWaitSeconds.toFixed(1)}秒`;
+  return `ローカル台帳: Tool ${usage.toolCallsTotal} 件（成功 ${usage.toolCallsSucceeded}）・介入 ${usage.interventions} 回（${wait}）。token・費用は未取得。`;
+}
 
 const navItems: { id: ViewId; label: string; icon: typeof PanelsTopLeft }[] = [
   { id: 'overview', label: 'ダッシュボード', icon: PanelsTopLeft },
@@ -511,7 +525,7 @@ export function Dashboard() {
               <div className="section-heading">
                 <div>
                   <h2 className="section-title" id="slots-heading"><Command size={15} color="#176f5b" /> エージェント枠</h2>
-                  <p className="section-subtitle">各枠につき未解放セッションは最大1件。費用・利用量は未取得です。</p>
+                  <p className="section-subtitle">各枠につき未解放セッションは最大1件。{usageSummaryLine(data?.usage)}</p>
                 </div>
                 <span className="text-link"><Database size={13} /> DB永続化</span>
               </div>
@@ -769,7 +783,7 @@ function SessionDialog({ slot, events, onClose, onComplete, toolCalls, onPropose
             <div className="detail-row"><span className="detail-label">開始時刻</span><span className="detail-value">{formatTime(session?.startedAt)} · Asia/Tokyo</span></div>
             <div className="detail-row"><span className="detail-label">Agent定義</span><span className="detail-value">{session?.definitionVersion ? `v${session.definitionVersion} · ${session.model ?? 'モデル未記録'}` : '未記録'}</span></div>
             <div className="detail-row"><span className="detail-label">入力成果物版</span><span className="detail-value">{session?.inputArtifactVersionId ?? 'なし（デモ初期データ）'}</span></div>
-            <div className="detail-row"><span className="detail-label">利用量</span><span className="detail-value">未取得</span></div>
+            <div className="detail-row"><span className="detail-label">利用量</span><span className="detail-value">{toolCalls.length ? `Tool ${toolCalls.length} 件（成功 ${toolCalls.filter((call) => call.state === 'succeeded').length}）・token/費用は未取得` : '未取得（ローカル計測なし）'}</span></div>
           </div>
           {session && (toolCalls.length > 0 || session.allowedTools.includes('mock_ticket_update')) && (
             <section className="manual-handoff" aria-labelledby="tool-calls-heading">
