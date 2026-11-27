@@ -323,3 +323,14 @@ docs/ の10文書を四文書体系（requirements.md 要件定義書・design.m
   - P16: Q04 反映。RBAC/ACL 具体案は PH7 で CTO 起案→承認。
   - P17: 冪等キー保持期間 24 時間（設定可能）。
 - 反映先: `docs/design.md` §8（各 P 行に判断記録を追記、P18 の #7 完了反映、旧くなった未実装項目の更新）、判断資料 §3 判断欄。次フェーズ着手時に P10/P12/P15(PH8)・P16/P19(PH7) の実装タスクへ落とす。
+
+## 2026-11-27: PH7 着手（ワーカー強制停止障害注入・Issue #11）
+
+- 開発指示書 PH7 の出口条件（#11 close と結果不明POST方針の人間判断済み化）を確認。後者は P14 が 2026-11-27 に承認済みのため充足済み。
+- `worker/process.ts` にテスト専用の障害注入フックを 2 箇所追加（`AGENTSTACK_WORKER_TEST_HANG_MS` / `AGENTSTACK_WORKER_TEST_HANG_AFTER_APPLY_MS`。env 未設定時は完全 no-op で本番動作に影響なし）。
+- `scripts/fault-injection-check.ts` を新規作成し、CI（`npm run test:fault`）に常設。検収シナリオと結果（PR #35・CI 通過・main マージ 105a427）:
+  1. claim 直後の SIGKILL → 全面ロールバック・予約維持・自動再送なし、再起動後 exactly-once（attempts=1・監査 1 件）
+  2. Tool 副作用適用後・commit 前の SIGKILL → 副作用（ticket 更新・適用履歴・承認消費）ごとロールバック、二重適用なし
+  3. 二重ワーカー同時起動 → `FOR UPDATE SKIP LOCKED` ＋セッション別 advisory lock で全コマンド exactly-once、枠の二重割当なし
+- lease/fencing 要否判断（CTO 模擬協議・提案）: **現行モックでは追加不要**（単一トランザクションの原子性・予約解放の終了根拠連動で担保）。実 runtime 接続時は外部副作用が消せないため実行レベルの lease／fencing トークンが必要 → 設計 Issue #36 に起案し PH9／PH10 で扱う。judgment 記録は design.md §7 に「人間承認前」と明示して追記。
+- Issue #11 は上記検証根拠とともに close。残 PH7 項目（P16 RBAC/ACL 具体案・P19 データ／カーソル保持方針）は `docs/ph7-acl-retention-proposal.md` として判断提案を作成中。
