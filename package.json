@@ -14,6 +14,7 @@
     "test:events": "node --env-file=.env.local --import tsx scripts/events-check.ts",
     "test:usage": "node --env-file=.env.local --import tsx scripts/usage-check.ts",
     "test:contract": "node --env-file=.env.local --import tsx scripts/contract-check.ts",
+    "test:kill": "node --env-file=.env.local --import tsx scripts/kill-switch-check.ts",
     "test:fault": "node --env-file=.env.local --import tsx scripts/fault-injection-check.ts",
     "test:e2e": "node --env-file=.env.local --import tsx scripts/e2e.ts",
     "test:watch": "vitest",

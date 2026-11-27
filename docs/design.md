@@ -421,6 +421,12 @@ CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、�
 
 **検証。** `scripts/contract-check.ts`（`npm run test:contract`。CI 常設）で能力表の completeness／ゲート、ホワイトリスト=検知継続、根拠なし=隔離＋人間判断＋判断中の新規子拒否（409）、allow の都度根拠、deny の隔離維持とセッション停止、能力ゲート（非 supported provider の報告 409）、complete／枠解放後の報告拒否まで実過程で検証。詳細は進捗書 PH9 節。
 
+### 2026-11-27（PH10 準備）: キルスイッチと G3 証拠台帳。実環境ゲートは #40 で人間承認待ち
+
+**キルスイッチ（G3 rollback／kill switch のモック側実装）。** 環境変数 `AGENTSTACK_KILL_SWITCH=1|true` で**自動進行のみ**を止める（PH8 使用量上限と同じ二層哲学。CTO 模擬協議: 人間承認・回答 API を止めると止血自体の事後処理ができなくなる）。発動中はワーカーの claim を停止（`processOne` 入口でも防御的に false）、タスク起動 API は 503、保留中の commands/outbox は無傷で保持され解除後に自動再処理。ヘルスエンドポイントに `killSwitch`／`running: claiming_halted` を公開。検証は `scripts/kill-switch-check.ts`（`npm run test:kill`・CI 常設）。手順書は [runbook-rollback.md](runbook-rollback.md)。
+
+**G3 証拠台帳。** [g3-evidence.md](g3-evidence.md) に G3 出口項目（対象版契約試験・障害注入・Limited preview・rollback／kill switch）のモック証拠と**実環境未実施項目**を仕分け。モックの緑は実環境出口条件の代替ではないことを明記。PH10/M3 実環境ゲートは入口条件（実ランタイム最終承認・接続範囲・認証情報・M2-H 確認・Limited preview 計画承認）の人間承認・人間作業が必要なため **Issue #40** に起案して保留。Issue #25 は `changes_requested` の DDL・UI・API・テスト統一済みと確認しクローズ（2026-11-27）。
+
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 
 設計書の未決事項（Q01〜Q07）に起因する仮の判断を記録する。Q01〜Q07 は 2026-11-27 に意思決定者（Takashi Inaba（PO・CEO））が決定済み。P01〜P20 も同日、提案資料（docs/p01-p20-decision-support.md）の推奨案を PO・CEO が承認済み（P04・P06・P11・P19 は記載どおり保留）。実Provider接続、課金、本番公開は行っていない。

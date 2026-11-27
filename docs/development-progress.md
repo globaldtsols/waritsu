@@ -391,3 +391,45 @@ docs/ の10文書を四文書体系（requirements.md 要件定義書・design.m
 - 検知方式（Adapter 申告正）と契約試験合格基準は**人間承認前**の暫定契約。実 runtime での実行監視監査（申告漏れ検知）は Issue #36 で設計し PH10/以降で扱う。
 - 子エージェント管理 UI（ホワイトリスト編集画面等）は未実装。定義 API では設定可能。
 - Issue #8 の出口条件（#8 close・選択 runtime の契約試験実施・未検証能力の無効維持）はモック契約レベルで充足。実ランタイム契約試験は Issue #25・PH10 の実 runtime ゲート側の継続。
+
+## 2026-11-27: PH10 準備（モックレベルの G3 準備・実環境ゲートは人間承認待ちで停止）
+
+### 方針と境界（正直記録）
+
+開発指示書 PH10 の出口条件は「AT/HR 該当 Must の**実環境**合格」「G3 出口項目（対象版の契約試験、障害注入、Limited preview、rollback／kill switch）の**実環境での実施記録**」「残存リスクの人間承認」。**これらは実ランタイム選定の最終承認・接続範囲・認証情報の準備（＝PH10 入口条件の人間承認・人間作業）なしには成立しない。** モック環境で実環境の出口条件を代替することはできないため、本 PH では**モックレベルで可能な準備のみ実施**し、実環境ゲートは Issue **#40** として起案・保留する。ここを「完了」と誤認させないことが最重要と判断した（CTO 模擬協議結論）。
+
+### 模擬協議（CTO・PM）
+
+- **CTO**: キルスイッチは「自動進行のみ停止」が正しい。人間承認・回答 API を止めると、止めたこと自体の事後処理（保留中セッションの人間判断）ができなくなる。PH8 の使用量上限と同じ二層哲学（停止は自動進行にのみ作用）。発動状態は ヘルスエンドポイントで可視化する。
+- **CTO**: 保留中の commands/outbox は無傷で保持し、解除後に自動再処理させる。「止めた間に消える」是最悪。CI スクリプトで毎回の回帰保証を入れる。
+- **PM**: ロールバックはアプリ（revert・フォワードオンリー迁移）、エージェント定義（P15 旧版再アクティブ）、データ（原則不可・隔離運用）の3経路を分けて手順書化。Limited preview はモックに相当物がないため G3 台帳で ✂（未着手）のまま正直に出す。
+- **PM**: Issue #25 は点検の結果すでに解決済み（DDL・UI・API・テストすべて `changes_requested` 統一済み）と判明。証拠を添えてクローズした。
+
+### 実装内容
+
+- `src/server/kill-switch.ts`（新規）: 環境変数 `AGENTSTACK_KILL_SWITCH`（`1`/`true`）を**呼び出しごとに読み取り**。発動中はワーカーの claim（`processOne` 入口でも防御的に停止）、タスク起動 API は 503。人間系 API は開いたまま。
+- `worker/index.ts`: ループ毎に発動判定、状態遷移をログ出力、`/api/v1/health` に `killSwitch` と `running: "claiming_halted"` を公開。
+- `src/app/api/v1/tasks/[id]/start/route.ts`: DB アクセス前に 503 ガード。
+- `scripts/kill-switch-check.ts`（新規）＋ `package.json` `test:kill` ＋ CI step「Kill switch check」: 発動中の claim 停止（保留コマンドは pending のまま）、起動 API 503、解除後の自動再開（delivered_observed 到達）と 202 受理を検証。
+- `docs/runbook-rollback.md`（新規）: キルスイッチ発動/解除、アプリリリース revert、エージェント定義 P15 ロールバック、データ原則、検証チェックリスト。
+- `docs/g3-evidence.md`（新規）: G3 項目別のモック証拠（PR・CI スクリプト）と実環境未実施項目の台帳。
+
+### 検証
+
+- `test:kill` 通過（発動中 claim 停止・保留コマンド無傷・解除後再開・起動 API 503→解除後 202）。
+- 既存回归: typecheck ✓・vitest 26 件 ✓。CI に test:kill を追加し PR で GREEN を確認予定。
+
+### クローズ・起案
+
+- **Issue #25 クローズ**（2026-11-27）: `changes_requested` は migration 003 L45・dashboard・reviews/start/dependencies ルート・workflow-check L165 で統一済みと確認（クローズコメントに証拠列挙）。
+- **Issue #40 起案**: PH10/M3 実ランタイムゲート。ブロッカー（実ランタイム最終承認・接続範囲・認証情報・M2-H 確認・Limited preview 計画承認）と実施タスク一覧を明記。#36 と連動。
+
+### CI フラつき対応（#41）
+
+- PR #41 の CI 1 回目attemptで「Fault injection check」が失敗（子プロセスが outbox を 20s 以内に claim できず）。再実行では成功するため、既存のフラつきと判別（本 PR の変更とは無関係）。原因は CI コールドスタートで `fault-injection-child` の単発 claim が 1 回空振りすると即終了してしまうこと。
+- 対策: 子を「1 件処理できるまで 100ms 間隔で再試行」に変更、親の claim 待ちを 20s→40s に拡大。親はハング中に必ず SIGKILL するためシナリオ意味は不変。ローカル再実行で通過確認済み。
+
+### 残課題（実環境ゲート＝#40 に集約）
+
+- 実環境での契約試験／障害注入／kill switch 訓練／Limited preview 実施記録、残存リスクの PO・CEO 承認。
+- 実行監視・lease/fencing 実環境適用（#36）。PH7 ACL/retention 提案 §3 への回答未達（P16/P19）。P13 数値は 2026-12-11 まで暫定。

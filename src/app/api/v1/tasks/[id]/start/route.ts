@@ -4,11 +4,16 @@ import { capabilityEnabled } from '@/contracts/agent-adapter';
 import { getLocalActor } from '@/server/auth';
 import { errorResponse } from '@/server/api';
 import { ensureDatabase, withTransaction } from '@/server/db';
+import { killSwitchActive } from '@/server/kill-switch';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
+    // PH10/G3 kill switch: 新規 Session 起動（ランタイム側の自動進行）のみ止める。
+    if (killSwitchActive()) {
+      return NextResponse.json({ error: 'Kill switch is active: starting new sessions is stopped' }, { status: 503 });
+    }
     const actor = getLocalActor();
     await ensureDatabase();
     const { id: taskId } = await context.params;
