@@ -2,8 +2,8 @@
 
 > **本書はエージェントが起草したドラフト（v0.1・作成 2026-11-27）で、2026-11-27 にユーザー（意思決定者）の
 > レビューにより v1.0 として承認された（Q07）。**
-> G0 出口条件（Product Owner・業務責任者・Security/Privacy 担当によるレビュー完了）は意思決定者の承認で充足したものとして扱う。
-> 各ロールの個別署名は未提供のため §9 に正直に記録する。intended use／Runtime／Tool／Channel／Risk 境界変更時は再レビュー（§7）。
+> G0 出口条件（Product Owner・業務責任者・Security/Privacy 担当によるレビュー完了）は Product Owner **Takashi Inaba（PO・CEO）** の正式署名（2026-11-27・§9）で充足（業務・Sec/Privacy ロールは PO・CEO に一任、§9 に記録）。
+> intended use／Runtime／Tool／Channel／Risk 境界変更時は再レビュー（§7）。
 
 ## 1. Intended use（意図した用途）と範囲外
 
@@ -77,4 +77,4 @@
 | （現状 0 件） | | | | |
 
 レビュー完了記録: 承認者: **ユーザー（意思決定者）** 日付: **2026-11-27** 判定: **承認（v1.0）**
-  ※ Product Owner／業務責任者／Security・Privacy ロールの個別署名欄は未提供。意思決定者の承認で covered として記録（[R0 承認支援資料](r0-approval-support.md) §13-1）。
+  ※ Product Owner 正式署名: **Takashi Inaba（PO・CEO） 2026-11-27**（[R0 承認支援資料](r0-approval-support.md) §13）。業務責任者／Security・Privacy ロールは個別指名未提供のため PO・CEO に一任として記録。
