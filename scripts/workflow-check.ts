@@ -183,7 +183,7 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
 
   const verifying = await call(routes.start, verificationId, {});
   assert.equal(verifying.status, 202, 'verification tasks run on a free mock slot when no mock reviewer slot exists');
-  // P09 仮方針: reviewer のモック枠が無い場合、最小番号の空きモック枠にフォールバックする。
+  // P09 正式方針 B（Issue #4・ユーザー決定 2026-11-27）: reviewer のモック枠が無い場合、最小番号の空きモック枠にフォールバックする。
   // ここでは PDM 枠（2）と実装枠（4）が空いているため 2 に着地し、役割不一致が監査に記録される。
   assert.equal(verifying.body.slotNumber, 2, 'the P09 fallback uses the lowest-numbered free mock slot');
   const fallbackAudit = await one(
