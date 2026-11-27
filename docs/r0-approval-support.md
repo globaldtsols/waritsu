@@ -145,6 +145,8 @@
 
 対象版: design.md 現行（作業ブランチ）＋ db/schema.sql。レビュアーが各項目に✓/✗/コメントを記入。
 
+> 事前点検レポート（設計記載・DB・コードの対応箇所と論点を起草したもの）: [g1-design-review-precheck.md](g1-design-review-precheck.md)（2026-11-27 起草・判定欄は空欄）
+
 - [ ] trust boundary（Standard UI→API→Worker→Provider の信頼境界と、Provider 側判断が効かない箇所）
 - [ ] データフロー（要求→Task→Session→ArtifactVersion→Audit の連結と Outbox 配信）
 - [ ] Human Approval（承認束縛: actionDigest・expectedVersion・interaction 期限）
