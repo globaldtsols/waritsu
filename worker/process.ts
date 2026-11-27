@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { actionDigest } from '../src/domain/action-digest';
 import { withTransaction } from '../src/server/db';
@@ -13,12 +14,22 @@ async function holdTransaction(client: PoolClient, key: string): Promise<void> {
 
 export async function processOne(): Promise<boolean> {
   return withTransaction(async (client) => {
+    // 稼働時間上限を超過したセッションの判断系以外の command は claim しない（自動進行の停止・PH8）。
+    // 人間の判断（budget/permission_decision）は上限超過でも常に処理できなければならない。
     const result = await client.query(`
       SELECT o.command_id, c.session_id, c.interaction_id, c.task_id, c.request_version,
         c.command_type, c.payload
       FROM outbox o
       JOIN commands c ON c.id = o.command_id
+      JOIN sessions se ON se.id = c.session_id
+      LEFT JOIN agent_definition_versions d ON d.id = se.agent_definition_version_id
       WHERE o.status = 'pending'
+        AND (
+          c.command_type IN ('permission_decision', 'budget_decision')
+          OR COALESCE(d.max_active_minutes, 0) = 0
+          OR se.limit_extension_until > NOW()
+          OR (NOW() - se.started_at) < (COALESCE(d.max_active_minutes, 0) * INTERVAL '1 minute')
+        )
       ORDER BY o.created_at
         FOR UPDATE OF o SKIP LOCKED
       LIMIT 1
@@ -34,8 +45,9 @@ export async function processOne(): Promise<boolean> {
       : 'running';
 
     if (command.interaction_id) {
+      const opened = await client.query('SELECT kind, created_at FROM interaction_requests WHERE id = $1', [command.interaction_id]);
       const interaction = await client.query(
-        `UPDATE interaction_requests SET state = 'resolved'
+        `UPDATE interaction_requests SET state = 'resolved', resolved_at = NOW()
          WHERE id = $1 AND state = 'responding' AND version = $2`,
         [command.interaction_id, command.request_version],
       );
@@ -47,6 +59,20 @@ export async function processOne(): Promise<boolean> {
         );
         return true;
       }
+      // 人の判断 1 件 intervention として台帳化。待機時間は介入リードタイム（AT33）に使う。
+      if (opened.rowCount) {
+        const waitSeconds = Math.round(((Date.now() - new Date(opened.rows[0].created_at).getTime()) / 1000) * 10) / 10;
+        await client.query(
+          `INSERT INTO usage_records (session_id, metric, quantity, source, evidence)
+           VALUES ($1, 'intervention', 1, 'worker', $2::jsonb)`,
+          [command.session_id, JSON.stringify({ interactionId: command.interaction_id, kind: opened.rows[0].kind, waitSeconds })],
+        );
+      }
+    }
+
+    // 上限警告 interaction への「延長」判断は 15 分の猶予窓を与え、期限切れで再警告する。
+    if (command.command_type === 'budget_decision' && command.interaction_id?.startsWith('request-usage-limit-') && decision === 'allow') {
+      await client.query("UPDATE sessions SET limit_extension_until = NOW() + INTERVAL '15 minutes' WHERE id = $1", [command.session_id]);
     }
 
     let completionHeld = false;
@@ -71,6 +97,12 @@ export async function processOne(): Promise<boolean> {
       await client.query(
         `UPDATE sessions SET state = 'completed', termination_evidence = 'mock_adapter_completed',
          released_at = NOW(), last_synced_at = NOW(), version = version + 1 WHERE id = $1`,
+        [command.session_id],
+      );
+      await client.query(
+        `INSERT INTO usage_records (session_id, metric, quantity, source, evidence)
+         SELECT id, 'active_seconds', EXTRACT(EPOCH FROM (NOW() - started_at)), 'worker', '{}'::jsonb
+         FROM sessions WHERE id = $1`,
         [command.session_id],
       );
       await client.query('UPDATE slot_reservations SET released_at = NOW() WHERE session_id = $1 AND released_at IS NULL', [command.session_id]);
@@ -168,6 +200,53 @@ async function executeApprovedTool(client: PoolClient, interactionId: string, de
   }
   await finish('succeeded', { ticketId: call.arguments.ticketId, status: call.arguments.status });
   return { sessionState: 'running', toolCallState: 'succeeded', commandState: 'delivered_observed', summary: `承認済みToolを1回実行（${call.arguments.ticketId} → ${call.arguments.status}）` };
+}
+
+// PH8（Issue #12）稼働時間上限の警告と自動進行停止。
+// 上限超過のセッションに budget 警告を作り waiting_approval にして待機させる。
+// claim 側（processOne）も判断系以外の command を弾くので二重に進行しない。
+export async function enforceUsageLimits(): Promise<number> {
+  return withTransaction(async (client) => {
+    const candidates = await client.query(`
+      SELECT se.id, d.max_active_minutes,
+        EXTRACT(EPOCH FROM (NOW() - se.started_at)) / 60 AS elapsed_minutes
+      FROM sessions se
+      JOIN agent_definition_versions d ON d.id = se.agent_definition_version_id
+      WHERE se.released_at IS NULL
+        AND se.state IN ('running', 'starting', 'waiting_input')
+        AND d.max_active_minutes > 0
+        AND (NOW() - se.started_at) >= (d.max_active_minutes * INTERVAL '1 minute')
+        AND (se.limit_extension_until IS NULL OR se.limit_extension_until <= NOW())
+        AND NOT EXISTS (
+          SELECT 1 FROM interaction_requests ir
+          WHERE ir.session_id = se.id AND ir.id LIKE 'request-usage-limit-%' AND ir.state IN ('open', 'responding')
+        )
+      FOR UPDATE OF se SKIP LOCKED
+    `);
+    let warned = 0;
+    for (const row of candidates.rows) {
+      const interactionId = `request-usage-limit-${randomUUID()}`;
+      const limit = Number(row.max_active_minutes);
+      const elapsed = Math.floor(Number(row.elapsed_minutes));
+      await client.query(
+        `INSERT INTO interaction_requests (id, session_id, kind, title, prompt, options, state, version, expires_at)
+         VALUES ($1, $2, 'budget', '稼働時間上限到達の警告', $3, '["15分延長して継続", "上限を維持して停止"]'::jsonb, 'open', 1, NOW() + INTERVAL '1 day')`,
+        [interactionId, row.id, `上限 ${limit} 分に対して経過 ${elapsed} 分。自動進行を停止しました。延長しなければこの枠は停止状態になります。`],
+      );
+      await client.query("UPDATE sessions SET state = 'waiting_approval', version = version + 1 WHERE id = $1 AND released_at IS NULL", [row.id]);
+      await client.query(
+        "INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'limit_reached', $2)",
+        [row.id, `稼働時間上限 ${limit} 分に到達。自動進行を停止し、人間の判断を要求`],
+      );
+      await client.query(
+        `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
+         VALUES ('mock-worker', 'system', 'usage_limit_exceeded', $1, $2::jsonb)`,
+        [row.id, JSON.stringify({ metric: 'active_minutes', limit, elapsedMinutes: elapsed, interactionId })],
+      );
+      warned += 1;
+    }
+    return warned;
+  });
 }
 
 async function hasUnreconciledTool(client: PoolClient, sessionId: string): Promise<boolean> {

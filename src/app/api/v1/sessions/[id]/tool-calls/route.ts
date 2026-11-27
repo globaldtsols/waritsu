@@ -63,6 +63,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       );
       await client.query(`UPDATE sessions SET state = 'waiting_approval', version = version + 1 WHERE id = $1`, [id]);
       await client.query(
+        `INSERT INTO usage_records (session_id, metric, quantity, source, evidence) VALUES ($1, 'tool_call_proposed', 1, 'api', $2::jsonb)`,
+        [id, JSON.stringify({ toolCallId, toolName: body.toolName })],
+      );
+      await client.query(
         `INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'approval_requested', $2)`,
         [id, `モックAIがTool実行を提案（${body.toolName}）。人間の承認待ち`],
       );
