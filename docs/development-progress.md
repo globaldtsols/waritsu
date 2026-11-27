@@ -559,3 +559,65 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 - trycloudflare は**一時トンネル**であり preview 運用には固定の公開 HTTPS エンドポイント（正しい TLS 証明書）が必要。トンネル切断は契約試験の FAIL ではなく「環境未提供」として扱う。
 - HR13・フォールト注入試験には Strata を AgentStack ライフサイクル（start→answer→complete）へ実際に接続するアダプタ実装が前提。これの着手順: アダプタ実装 → HR13 試験 → フォールト注入 → ④ 残余リスク承認 → preview 開始。
 - 開発用キーはチャット経由で共有されたため、**preview 前のローテーションを推奨**（PO 決定「現時点では検討不要」は運用前提の維持として尊重しつつ、開発専用シークレットとして区別する）。認証情報は gitignore 済みの `.env.local` にのみ保持。
+
+---
+
+## 第9弾：IdP 連携までの管理者アカウント限定ログイン（2026-11-28／PO 承認）
+
+### 背景・論点
+
+- PO 指示「IdP 連携前までは、管理者アカウントでのみ AgentStack へログインできるようにしてください」は、PH10 #40 の実運用化（Strata 接続済み・M2-H ゲート充足）と #48（Entra ID / SAML グループ → ロールマッピング）の実装が先行していたため、その間隙を埋める過渡的なアクセス制御として受け取った。
+- 現状の実装は「モック認証のみ」であり、production では全 API が 401 で全拒否になる一方で、**トップページ（ダッシュボード）はログイン UI を持たず、そのままでは誰も運用できない**状態だった。この状態を「安全だが不使用」のまま置いてよいか、それとも最小限のログイン機構を置くかが実装上の論点。
+- 認証方式の選択肢は (A) 環境変数 IP / パスワード照会でゲートする簡易ロック（ミトン）、(B) ログインページ＋Cookie セッション＋監査の最小ログイン、(C) OIDC/SAML を前倒し実装（#48 と範囲重複）。
+
+### 4人協議（CTO / プロダクトマネージャー / プロジェクトマネージャー / 開発）
+
+- CTO（技術方針）:
+  - (A) の簡易ロックは「認証情報の扱いが曖昧なまま本番に置かれる」「監査イベントが作れず HR13/HR14 の証跡要求を満たせない」として却下。(C) は #48 の本題であり範囲重複になるため、過渡措置としては不適と判断。
+  - (B) を採用。実装方針は Next.js の既存 API（Route Handler + Server Component + Cookie）だけで構成し、追加ライブラリ・外部 IdP SDK を持ち込まない。
+  - **Next.js 16 では middleware は proxy（`proxy.ts`）に改名**されており、公式ドキュメントは「proxy を使ってはならないケース」としてセッション管理を明示している。よって **proxy は使わず**、認可判定は Route Handler 側（`getLocalActor(request)`）で Fail Closed に置き、UI はログイン済み/未ログインの両状態を Server Component で描き分ける方式にした。プロキシによるリダイレクト頼みの認証は行わない。
+  - パスワードは**平文を DB・リポジトリ・ログに一切置かない**。scrypt（N=16384, r=8, p=1, 32byte）＋ランダムソルトのハッシュのみを `AGENTSTACK_ADMIN_PASSWORD_HASH` で受け取る。セッションは `AGENTSTACK_SESSION_SECRET` による HMAC-SHA256 署名付き opaque token を HttpOnly / SameSite=Lax / Path=/ の Cookie に格納し、署名検証は `timingSafeEqual`。ユーザー名比較もタイミング差を減らすためハッシュ計算を条件なしに実行する。
+  - セッション署名シークレットが未設定・短すぎる場合はログインを 503 とし、認証系が不完全な状態で API を開かない（Fail Closed）。
+- プロダクトマネージャー（業務・UX）:
+  - トップ画面は「未ログイン＝ログインフォーム」「ログイン済み＝ダッシュボード＋上部に current actor とログアウト」の 2 状態のみ。権限エラーの分岐を増やさない。
+  - ログイン成否は `audit_events` に `auth.login` / `auth.login_failed` として記録し、既存の監査イベント API から閲覧可能にする（承認証跡と同じ運用に寄せる）。
+  - ブルートフォース対策として**同じ IP・ユーザー名で 15 分以内に 5 回失敗すると 15 分間ロック（429）**を要求。管理者 1 名の運用で失敗ロックで自分自身が締め出されるリスクは、再試行までの時間と成功時クリアで許容可能と判断。
+  - セッション有効期限切れ時の自動リダイレクトは実装しない（過渡措置として明文化）。有効期限は既定 12 時間。
+- プロジェクトマネージャー（計画・証跡）:
+  - これは**#48 による Entra ID / SAML グループ連携までの暫定措置**であり、「認証が整った」とは記録しない。#40 の runtime プロンプト（「あなたは唯一の管理者アカウントです」）との整合を取り、監査の actorId は `admin:<username>` 形式で区別できるようにする。
+  - ローカル開発・E2E・CI は `MOCK_AUTH_ENABLED=true` の既存経路を維持し、第8弾までのテストを破壊しないこと。production では `MOCK_AUTH_ENABLED` が true でも常に無視されることを条件にする。
+- PO（人間判断）:
+  - 上記のうち **(B) ログインページ＋Cookie セッション** を承認。アカウント数は**1 名（PO 本人のみ）**を指定。
+
+### 実装（承認後）
+
+- `src/server/auth.ts`:
+  - `verifyAdminCredentials()`（scrypt 検証）、`signSession()` / `verifySessionToken()`（HMAC 署名セッション）、`loginAttemptAllowed()` / `recordLoginFailure()` / `clearLoginThrottle()`（試行制限）、`sessionConfigured()`、`actorFromSessionCookieValue()`、`getLocalActor(request)` を追加。
+  - 解決順は **有効なセッション Cookie → 環境変数の管理者アカウント → モック Actor（development/test かつ `MOCK_AUTH_ENABLED=true` のみ）**。production ではモック経路に到達しない。
+- API: `POST /api/v1/auth/login`（Zod 検証・試行制限・監査記録・Set-Cookie）、`POST /api/v1/auth/logout`（未認証でも 200 の冪等）、`GET /api/v1/auth/session`（未ログインは 401）。
+- UI: `src/app/page.tsx` を Server Component 化し Cookie から初回 actor を解決。`src/components/auth-gate.tsx`（未ログイン＝`LoginForm`、ログイン済み＝セッションバー＋`AgentStackDashboard`）、`src/components/login-form.tsx` を新規作成。既存 21 個の Route Handler の `getLocalActor()` 呼び出しを `getLocalActor(request)` に更新。
+- 運用支援: `scripts/generate-admin-credentials.ts` と `npm run auth:generate -- <username>` を追加（ハッシュ・一時パスワード・`AGENTSTACK_SESSION_SECRET` を標準出力）。認証情報の扱いと生成手順を `.env.example`・README・基本設計書に記載。
+
+### 検証結果
+
+- `npx vitest run src`: **43 tests passed**（auth 単体 19 件。署名改変拒否・期限切れ・別 secret 拒否・scrypt 失敗・試行制限 6 回目 429・成功後クリア・production ではモック無視 を含む）。
+- `npm run typecheck`: passed。`npm run build -- --turbopack`: passed（`/api/v1/auth/{login,logout,session}` が動的 ƒ として登録）。
+- `E2E_BROWSER_CHANNEL=chrome npm run test:e2e`: **10 tests passed**（モック認証経路を維持し、第8弾までの E2E を全て維持）。
+- `npm run test:usage`: passed（`getLocalActor` シグネチャ変更追従）。
+- **本番モード実機検証**（`next build` → `NODE_ENV=production npx next start`＋PostgreSQL、管理者環境変数を注入）で以下を実測し、全項目 PASS:
+  1. 未認証でダッシュボード API → **401**（モック actor の漏れなし）
+  2. 未認証でトップページ → ログインフォーム表示
+  3. 誤パスワード → **401**、`audit_events` に `auth.login_failed`（actorId=`anonymous:po-admin`）
+  4. 正パスワード → **200**＋`agentstack_session` Cookie 設定
+  5. Cookie 付きでダッシュボード API → **200**（actorId=`admin:po-admin`）
+  6. Cookie 付きでトップページ → ダッシュボード表示・ログインフォームなし
+  7. `GET /api/v1/auth/session` → ロール approver / actorId を返却
+  8. logout → **200**・Cookie 削除
+  9. logout 後のダッシュボード API → **401**
+  10. 誤パスワード 5 回 → 6 回目 **429**（試行制限）、監査は失敗ごとに記録（計 6 件）
+- 生成した認証情報は gitignore 済みの `.env.local` のみに設定し、リポジトリへはハッシュもシークレットもコミットしていない。
+
+### ゲート判定
+
+- PH10 の過渡運用に必要な「管理者以外ログイン不可」は満たす。**認証基盤の完成とみなすゲート（#48）は未充足のまま**。次のゲートは #48 の Entra ID / SAML グループ→ロールマッピングで、これが実装された時点で本ログイン機構は置き換え・削除する。
+- 残す既知の制限（明示）: ① 多端末で同時セッションを持てるが監査の actorId は同一、② パスワードローテーション機能なし（`auth:generate` 再実行で環境変数を差し替える運用）、③ セッション失効時の自動ログアウトなし、④ ログアウト以外にセッション.revocation（即時失効）機構なし。#48 でこれらも IdP 側機構に置換する予定。

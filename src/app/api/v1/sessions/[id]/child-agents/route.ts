@@ -14,7 +14,7 @@ export const runtime = 'nodejs';
 // 新規起動を止める（AT13「予期せぬ子の発生は隔離と新規起動停止」）。
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const actor = getLocalActor();
+    const actor = getLocalActor(request);
     await ensureDatabase();
     const { id } = await context.params;
     const key = idempotencyKeyOf(request);

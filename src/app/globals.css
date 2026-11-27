@@ -258,3 +258,24 @@ h1 { margin: 0; font-size: 25px; font-weight: 700; letter-spacing: 0; line-heigh
 
 .spin { animation: spin 1.1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* --- 暫定管理者ログイン（#48 Entra OIDC 連携までの過渡措置） --- */
+.session-bar {
+  display: flex; align-items: center; justify-content: flex-end; gap: 9px;
+  width: min(1480px, 100%); margin: 0 auto; padding: 12px 34px 0;
+}
+.login-page { display: grid; min-height: 100vh; place-items: center; padding: 32px 18px; }
+.login-card {
+  width: min(400px, 100%); padding: 26px 26px 22px;
+  border: 1px solid var(--line); border-radius: 8px; background: white;
+  box-shadow: 0 12px 32px rgba(20, 48, 36, 0.07);
+}
+.login-card h1 { font-size: 19px; }
+.login-note { margin: 8px 0 18px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.login-input {
+  width: 100%; min-height: 36px; margin-bottom: 14px; padding: 8px 10px;
+  border: 1px solid #cad5cf; border-radius: 5px; color: var(--ink);
+}
+.login-input:focus { outline: 2px solid var(--green-soft); border-color: var(--green); }
+.login-error { margin: 0 0 12px; padding: 8px 10px; border: 1px solid #e5c2bd; border-radius: 5px; background: var(--red-soft); color: #7d2b23; font-size: 11px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.login-submit { width: 100%; margin-top: 4px; }

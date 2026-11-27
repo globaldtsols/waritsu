@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    getLocalActor();
+    getLocalActor(request);
     await ensureDatabase();
     // Last-Event-ID 未添付（初回接続）は最新の後ろから開始し、全履歴の再再生を避ける。
     // ヘッダーがある場合のみそのカーソル以降を追い上げる。空・不正値も最新開始扱い。

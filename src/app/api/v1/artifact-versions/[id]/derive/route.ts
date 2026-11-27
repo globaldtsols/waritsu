@@ -9,7 +9,7 @@ export const runtime = 'nodejs';
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const actor = getLocalActor();
+    const actor = getLocalActor(request);
     await ensureDatabase();
     const { id } = await context.params;
     const key = idempotencyKeyOf(request);

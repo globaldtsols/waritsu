@@ -5,9 +5,9 @@ import { errorResponse } from '@/server/api';
 
 export const runtime = 'nodejs';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    getLocalActor();
+    getLocalActor(request);
     await ensureDatabase();
     const [slots, interactions, events, audits] = await Promise.all([
       query(`

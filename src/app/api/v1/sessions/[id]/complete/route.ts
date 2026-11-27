@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const actor = getLocalActor();
+    const actor = getLocalActor(request);
     await ensureDatabase();
     const { id: sessionId } = await context.params;
     const idempotencyKey = request.headers.get('Idempotency-Key')?.trim();
