@@ -379,6 +379,20 @@ CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、�
 
 実行基盤はコンテナ化し、特定クラウドに依存しないアーキテクチャとする。開発・動作確認は Docker Compose（ローカル）で本番環境構築のフェーズまで実施し、ステージング・本番運用では Azure・AWS の PaaS も活用する。具体的な PaaS 選択・IaC・シークレット管理・監視は本番環境構築フェーズ（G4 関連。フェーズ追加は CTO 承認）前に個別決定する。接続・課金・本番公開は別途承認という既存方針、および Q04（社内単一組織限定・ゼロトラスト意識）は不変。詳細は §5「デプロイ方針」に記録。
 
+### 2026-11-27: ワーカー強制停止の障害注入検証と lease/fencing 要否判断（Issue #11・AT07系）
+
+状態：エージェント実行による検証記録＋CTO模擬協議に基づく判断提案。**人間（意思決定者）の承認前のため DR 番号は付与しない。**
+
+検証は `scripts/fault-injection-check.ts`（`npm run test:fault`。CI 常設）で実過程を実施し、PR #35 で main に統合（CI 通過・マージ 105a427）。ワーカーの処理は「outbox claim（`FOR UPDATE OF o SKIP LOCKED`）→ 結果適用 → outbox 完了」を単一トランザクションで完結させる構造で、テスト用の強制停止フック（env 未設定時は完全 no-op）で SIGKILL を再現した。
+
+1. **claim 直後（結果適用前）の SIGKILL**：トランザクション全面ロールバック。outbox は `pending`・`attempts=0` のまま（自動再送なし）、予約は維持され、セッション状態・イベント・監査は書き込まれない。再起動後のワーカーが同一コマンドを処理し exactly-once（`attempts=1`・監査 1 件）。
+2. **Tool 副作用適用後・commit 前の SIGKILL**：`mock_tickets` 更新・適用履歴・承認消費・`tool_calls` 状態がすべてロールバック（二重適用なし）。再処理後は succeeded・適用 1 件・承認消費 1 件。
+3. **二重ワーカー同時起動**：行ロック（SKIP LOCKED）とセッション別 `pg_advisory_xact_lock` により全コマンド `attempts=1`・監査 1 件。同一セッションへの同時処理も発生しない。
+
+**判断提案（CTO 模擬協議）：現行モック構成では lease／fencing トークンは追加不要。** 根拠は (1) 副作用が単一トランザクションで原子性を持つためクラッシュ＝完全ロールバックで二重適用が起こり得ない、(2) 予約解放は終了根拠（`released_at`）の記録と連動し、kill 後も予約が維持されて枠の二重割当がない、(3) reprocess は pending 行の再 claim のみで、`Idempotency-Key`・`commands` 状態・セッション別ロックが二重作用を防ぐ。
+
+**残るギャップ（実 runtime 接続前に別途必要）：** 実行が長時間化し外部系への非トランザクショナルな副作用を伴う場合（AT07 の実 runtime 系・AT28 後続）、トランザクションロールバックでは外部作用を消せないため、実行レベルの lease（実行中クレームの期限付き化・奪取）と fencing token（遅延着信の拒否）が必要になる。これは PH9／PH10（実 runtime 接続・契約試験）の設計課題として Issue 化し、G3 の障害注入試験計画に含める。なおハング（kill ではなくクラッシュしない停止）はロック保持のまま他ワーカーを待つ挙動で、現行は可用性の制限事項。lease 導入はこのケースも同時に解消する。
+
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 
 設計書の未決事項（Q01〜Q07）に起因する仮の判断を記録する。Q01〜Q07 は 2026-11-27 に意思決定者（Takashi Inaba（PO・CEO））が決定済み。P01〜P20 も同日、提案資料（docs/p01-p20-decision-support.md）の推奨案を PO・CEO が承認済み（P04・P06・P11・P19 は記載どおり保留）。実Provider接続、課金、本番公開は行っていない。
@@ -412,7 +426,7 @@ CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、�
 - Knowledge/Memory（HR02/HR06、AT24）、Skill（HR04）、モデルfallback（HR05後半）：Later/条件付きのため無効。
 - 予算上限の実測・停止（AT20/AT26の費用部分）：利用量は引き続き「未取得」表示。→ #12（PH8）
 - SSE再接続時のクライアント側差分復元（AT10/AT11、サーバー側カーソルはP19で実装済み）→ #10。モーダルクローズ時の草稿保持→ #9。
-- ワーカー強制停止の障害注入（AT07系）→ #11（PH7）。同時利用者のブラウザー競合は手動ハンドオフの2ウィンドウ競合1シナリオのみE2Eカバー済み（`tests/e2e/manual-handoff.spec.ts`、2026-11-26）。回答・承認・Task開始のブラウザーレベル同時競合は未検証（APIレベルの単一書き手は `interaction-check` で検証済み）。
+- ワーカー強制停止の障害注入（AT07系）：検証完了（2026-11-27・`npm run test:fault`／CI 常設・#11 close）。lease/fencing は現行モックでは追加不要、実 runtime 接続時に実行レベル lease／fencing を別途設計（§7 判断記録・#36）。同時利用者のブラウザー競合は手動ハンドオフの2ウィンドウ競合1シナリオのみE2Eカバー済み（`tests/e2e/manual-handoff.spec.ts`、2026-11-26）。回答・承認・Task開始のブラウザーレベル同時競合は未検証（APIレベルの単一書き手は `interaction-check` で検証済み）。
 - CIワークフロー構築済み・#7 完了（PH6。Chromium e2e を CI で継続検証中）。
 - 承認取り消し（revoked）APIとLifecycle管理（HR13／AT28の一部）：拒否・期限切れ・消費済み・actionDigest不一致による実行拒否は実装済み（P12）だが、revokedへの遷移・照会・UIは未実装。
 - Optional Integration／Channel Adapter（HR14、AT29〜AT32）：実装対象のIntegrationなし。Standard UI単独でのUC01/UC02完結・Channel等価性・Cost independenceは正式な受入試験として未実施（現行mock構成が実質Local Runtime単独だが、試験記録はない）。
