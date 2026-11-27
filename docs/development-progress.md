@@ -16,29 +16,22 @@
 
 ## 現在地（2026-11-27）
 
-- フェーズ: **PH6（CI・技術負債 #7/#9/#10/#13〜#16）実装完了・PR #23・CI初回GREEN達成（2026-11-27・run 45934638404・CI側Chromium E2E 10件）→ QA/CTO レビュー待ち**。**PH5（R0承認）は意思決定支援資料（agent草案）作成済み・人間レビュー待ち＝G0未通過**、**PH4の#5人間検収**も PH5 ゲートで残置。PH5のG0が最上位ゲート。→ [フェーズ計画](development-instructions.md)
-- ブランチ: `tinaba-dev-phase5`（本PH6＋PH5草案のPR）。`main` HEAD: マージコミット `0493c71`（PR #18。その直前が `ea54edf`＝PR #6）。
+- フェーズ: **PH6完了（PR #23 マージ済み・2026-11-27・#7/#9/#10/#13〜#16 クローズ・CI初回GREEN 2026-11-27 達成）**。次は **PH5（R0要件ベースライン承認）＝G0 人間レビュー待ち**（支援資料 agent 草案作成済み）が最上位ゲート、**PH4の#5人間検収**も同ゲートで残置。→ [フェーズ計画](development-instructions.md)
+- ブランチ: `tinaba-dev-phase5` は PR #23 としてマージ済み（remote ブランチ削除済み）。`main` HEAD: マージコミット `6edcef1`（PR #23＝PH6＋PH5草案。その直前が `0493c71`＝PR #18）。
 - 直近の検証（2026-11-27・macOS環境・専用DB・chrome channel）: typecheck／`npm test` 8ファイル24件／integration・workflow・interaction・events／e2e 10件／build すべて合格（詳細は本節下部「PH6（2026-11-27）」）。
-- 未クローズの主要論点: R0承認（Q01〜Q07。トラッキング Issue #17。支援資料: [R0承認支援資料](r0-approval-support.md)・[RAI影響評価v0.1](responsible-ai-impact-assessment.md)。Issue #4 は reviewer枠・P09方針で Q02/Q04 の人間判断待ちのため OPEN）、Issue #5（実装マージ済み・人間検収待ち）、Issue #7〜#17（うち #9/#10/#13〜#16 は本PRで対応予定・マージまでOPEN）。
+- 未クローズの主要論点: R0承認（Q01〜Q07。トラッキング Issue #17。支援資料: [R0承認支援資料](r0-approval-support.md)・[RAI影響評価v0.1](responsible-ai-impact-assessment.md)。Issue #4 は reviewer枠・P09方針で Q02/Q04 の人間判断待ちのため OPEN）、Issue #5（実装マージ済み・人間検収待ち）、Issue #8/#11/#12（PH7〜PH9）。#7/#9/#10/#13〜#16 は PR #23 でクローズ済み。
 
 ## 残課題の所在
 
-詳細は GitHub Issue 正本。現状 OPEN: **#4**, **#5**, **#7〜#17**。
+詳細は GitHub Issue 正本。現状 OPEN: **#4**, **#5**, **#8**, **#11**, **#12**, **#17**（2026-11-27 時点。#7/#9/#10/#13〜#16 は PR #23 マージによりクローズ済み）。
 
 | Issue | 内容（要約） | 担当フェーズ |
 |---|---|---|
 | #4 | 検証Task（reviewer）をmanual枠で実行する経路と枠割当方針（P09）の確定（Q02/Q04依存） | PH5 |
 | #5 | 企画・要件画面で送信に失敗したとき、未保存の入力を残す（PR #6 で実装マージ済み・人間検収待ち） | PH4（検収は PH5 ゲートで実施） |
-| #7 | CIワークフローによる自動テスト実行の追加 | PH6 |
 | #8 | AT13 子エージェント検知・隔離 | PH9 |
-| #9 | モーダルクローズ時の草稿保持 | PH6 |
-| #10 | SSEクライアント側のLast-Event-ID差分復元（AT10） | PH6 |
 | #11 | ワーカー強制停止の障害注入 | PH7 |
 | #12 | 使用量台帳と時間・費用上限 | PH8 |
-| #13 | `src/domain/slot-policy.ts` 統合/削除 | PH6 |
-| #14 | 残routesの例外→HTTP変換統一 | PH6 |
-| #15 | 409原因文言の分離・reload誘導是正 | PH6 |
-| #16 | 23505マッピング粒度・サーバ側ログ | PH6 |
 | #17 | R0 要件ベースライン承認のトラッキング（Q01〜Q05） | PH5 |
 
 ## 実装着手前のゲート
@@ -235,6 +228,7 @@ docs/ の10文書を四文書体系（requirements.md 要件定義書・design.m
 - **PH6 出口ゲート状況**: 単体/統合/E2E のローカル合格 ✅。開発指示書の「CI 初回 GREEN」は**未達**（PR 後初ランで確認。合格まで #7 は OPEN 維持）。
 - CI 初回調査（2026-11-27・PR #23・run 45934427017）: build/typecheck/単体/統合4本まで**全て CI 上で合格**。`Install Playwright Chromium` のみ失敗で、原因は `ubuntu-latest`（Ubuntu 26.04）に対する Playwright 1.56.1 の未対応（`ERROR: Playwright does not support chromium on ubuntu26.04-x64`）。→ **`runs-on: ubuntu-24.04`（LTS）へ固定**（yml 内に根拠コメント。Playwright が 26.04 をサポートしたら戻す＝Issue #7 更新条件）。
 - **CI GREEN 記録（2026-11-27・PR #23・run 45934638404・commit 8a06a55）**: 全ステップ ✅。build→typecheck→単体→統合4本→**CI側Chromium E2E 10 passed（51.9s）**。runner は ubuntu-24.04 固定。これで **PH6 出口ゲートの「CI 初回 GREEN」は達成**。残は QA/CTO レビュー（人間工程）。
+- **マージ・クローズ記録（2026-11-27・ユーザー承認）**: PR #23 をマージコミット `6edcef1` でマージ（ユーザー承認 2026-11-27・レビュー承認に基づく）。**Issue #7・#9・#10・#13・#14・#15・#16 を各検証根拠コメント付きでクローズ**（run 45934638404 参照）。PH6 出口ゲート充足。**#4・#5・#17 は人間判断・検収待ちのため OPEN 維持**（PH5 ゲート）。次の PH は PH7（#11 障害注入）だが、PH5 の G0 承認が先行ゲート。
 
 ## PH5（R0 意思決定支援資料・agent 草案）（新規追記 2026-11-27）
 
