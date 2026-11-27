@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { manualHandoffSchema } from '@/contracts/manual-handoff';
-import { AuthenticationError, getLocalActor } from '@/server/auth';
+import { MANUAL_HANDOFF_MESSAGES, manualHandoffSchema } from '@/contracts/manual-handoff';
+import { getLocalActor } from '@/server/auth';
 import { ensureDatabase, withTransaction } from '@/server/db';
+import { errorResponse } from '@/server/api';
 
 export const runtime = 'nodejs';
 
@@ -99,16 +100,15 @@ export async function POST(request: Request) {
       return { action: input.action, version: nextVersion, replayed: false as const };
     });
 
-    if ('conflict' in result) return NextResponse.json({ error: 'Idempotency-Key was already used with another payload' }, { status: 409 });
-    if ('missing' in result) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
-    if ('unsupported' in result) return NextResponse.json({ error: 'This slot does not use manual handoff' }, { status: 409 });
-    if ('released' in result) return NextResponse.json({ error: 'Session is already released' }, { status: 409 });
-    if ('stale' in result) return NextResponse.json({ error: 'Handoff changed; reload before continuing' }, { status: 409 });
-    if ('draftChanged' in result) return NextResponse.json({ error: 'Save the current draft before copying or reporting it' }, { status: 409 });
-    if ('notCopied' in result) return NextResponse.json({ error: 'Copy the saved draft before reporting manual application' }, { status: 409 });
+    if ('conflict' in result) return NextResponse.json({ error: MANUAL_HANDOFF_MESSAGES.conflictKeyReuse }, { status: 409 });
+    if ('missing' in result) return NextResponse.json({ error: MANUAL_HANDOFF_MESSAGES.sessionNotFound }, { status: 404 });
+    if ('unsupported' in result) return NextResponse.json({ error: MANUAL_HANDOFF_MESSAGES.unsupported }, { status: 409 });
+    if ('released' in result) return NextResponse.json({ error: MANUAL_HANDOFF_MESSAGES.released }, { status: 409 });
+    if ('stale' in result) return NextResponse.json({ error: MANUAL_HANDOFF_MESSAGES.stale }, { status: 409 });
+    if ('draftChanged' in result) return NextResponse.json({ error: MANUAL_HANDOFF_MESSAGES.draftChanged }, { status: 409 });
+    if ('notCopied' in result) return NextResponse.json({ error: MANUAL_HANDOFF_MESSAGES.notCopied }, { status: 409 });
     return NextResponse.json({ ...result, deliveryState: 'not_sent' }, { status: result.replayed ? 200 : 202 });
   } catch (error) {
-    const status = error instanceof AuthenticationError ? 401 : 503;
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Manual handoff failed' }, { status });
+    return errorResponse(error, 'Manual handoff failed');
   }
 }

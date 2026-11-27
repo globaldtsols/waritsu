@@ -31,10 +31,10 @@ test('a concurrent manual handoff save is offered as a draft to adopt, and dismi
   await dialogA.getByRole('button', { name: '自分の稿を保持' }).click();
   await expect(dialogA.getByLabel('サーバー上の最新の稿')).toBeHidden();
   await dialogA.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(dialogA.getByText('Handoff changed; reload before continuing')).toBeVisible();
+  await expect(dialogA.getByText('表示中の稿がサーバー版より古いため保存が拒否されました')).toBeVisible();
   await expect(dialogA.getByLabel('サーバー上の最新の稿')).toHaveValue(draftB);
 
-  // 破棄後も未保存稿のまま保存すれば CAS が 409 で止め、B の稿は静かに上書きされない。
+  // 破棄後も未保存稿のまま保存すれば CAS が 409 で止める（原因別 notice は #15）。B の稿は静かに上書きされない。
   await dialogA.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialogA.getByLabel('返信案')).toHaveValue(draftA);
   await expect.poll(async () => {

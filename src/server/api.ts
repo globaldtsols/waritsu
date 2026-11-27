@@ -61,10 +61,28 @@ export async function audit(client: PoolClient, actor: LocalActor | { id: string
   );
 }
 
+// 例外→HTTPマッピングの単一出入口（#14 / #16）。
+// - ApiError は自分で選んだステータス、AuthenticationError は 401。
+// - PostgreSQL エラー（sqlstate を持つ）は必ずサーバーログに制約名・sqlstate・メッセージを残す。
+//   クライアント応答から原因情報を落としても調査可能にするため。
+// - 23505 (unique_violation) のうち 409「同時リクエスト競合」を返すのは idempotency 台帳の
+//   ユニーク制約 ((actor_id, idempotency_key)) に触れた場合のみ。他の制約違反は
+//   想定外の実装バグであり、409「競合だから再試行」と誤誘導せず 503 扱いにする。
+// - 想定外エラー（一時的なDB障害など）は 503 + fallback。クライアントが安全に再試行できる境界。
 export function errorResponse(error: unknown, fallback: string) {
   if (error instanceof ApiError) return NextResponse.json({ error: error.message }, { status: error.status });
   if (error instanceof AuthenticationError) return NextResponse.json({ error: error.message }, { status: 401 });
-  if ((error as { code?: string }).code === '23505') return NextResponse.json({ error: 'Conflicting concurrent request' }, { status: 409 });
+  const dbError = error as { code?: unknown; constraint?: unknown; message?: unknown };
+  if (typeof dbError.code === 'string') {
+    console.error('[api] database error before HTTP mapping', {
+      sqlstate: dbError.code,
+      constraint: typeof dbError.constraint === 'string' ? dbError.constraint : undefined,
+      message: typeof dbError.message === 'string' ? dbError.message : undefined,
+    });
+    if (dbError.code === '23505' && typeof dbError.constraint === 'string' && dbError.constraint.includes('idempotency_key')) {
+      return NextResponse.json({ error: 'Conflicting concurrent request' }, { status: 409 });
+    }
+  }
   return NextResponse.json({ error: fallback }, { status: 503 });
 }
 

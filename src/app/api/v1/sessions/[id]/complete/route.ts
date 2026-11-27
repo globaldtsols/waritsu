@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { AuthenticationError, getLocalActor } from '@/server/auth';
+import { getLocalActor } from '@/server/auth';
 import { ensureDatabase, withTransaction } from '@/server/db';
+import { errorResponse } from '@/server/api';
 
 export const runtime = 'nodejs';
 
@@ -83,7 +84,6 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if ('pending' in result) return NextResponse.json({ error: 'Session completion is already being verified' }, { status: 409 });
     return NextResponse.json({ ...result, state: 'cancel_requested' }, { status: result.replayed ? 200 : 202 });
   } catch (error) {
-    const status = error instanceof AuthenticationError ? 401 : 503;
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Session completion failed' }, { status });
+    return errorResponse(error, 'Session completion failed');
   }
 }

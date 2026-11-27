@@ -15,7 +15,7 @@ AIセッションを最大5つの固定枠で運用する「汎用AIエージェ
 
 ## 現状サマリ（詳細は開発進捗書が正本）
 
-- フェーズ: **PH1〜PH4完了**（PH4はIssue #5の人間検収のみPH5ゲートで残置）。次は **PH5（R0要件ベースライン承認）** が最上位ゲート、**PH6（CI・技術負債）** は並行着手可。
+- フェーズ: **PH1〜PH4完了**（PH4はIssue #5の人間検収のみPH5ゲートで残置）。**PH6（CI・技術負債 #7・#9・#10・#13〜#16）は実装完了・PR作成中**、**PH5（R0要件ベースライン承認）は意思決定支援資料（agent草案）作成済み・人間レビュー待ち**。PH5のG0ゲート通過が最上位。
 - 残課題は GitHub Issue 正本。現状 OPEN: **#4**、**#5**（実装マージ済み・人間検収待ち）、**#7〜#17**。
 - M2/M2-Hのモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01–P20）」](docs/design.md)に記録し、Q02/Q04等の人間判断を待ちます。
 
@@ -52,7 +52,7 @@ npm run build
 npm audit
 ```
 
-Playwright E2EはPostgreSQLに専用DBを作成/削除する権限とChromiumのOSライブラリが必要です。Chromiumがダウンロードできない環境では `E2E_BROWSER_CHANNEL=chrome`（ローカルChrome）で実行できます（CI側Chromiumでの検証は未了、Issue #7）。操作手順と制約は[基本設計書「ローカル運用」](docs/design.md)を参照してください。
+Playwright E2EはPostgreSQLに専用DBを作成/削除する権限とChromiumのOSライブラリが必要です。Chromiumがダウンロードできない環境では `E2E_BROWSER_CHANNEL=chrome`（ローカルChrome）で実行できます。CI（GitHub Actions／Issue #7、`.github/workflows/ci.yml`）では CI 側 Chromium ダウンロード（`npx playwright install --with-deps chromium`）で実行し、`E2E_BROWSER_CHANNEL` は設定しません。CI側Chromiumでの合格記録は最初のGREENランまで未了です。操作手順と制約は[基本設計書「ローカル運用」](docs/design.md)を参照してください。
 
 ## 現在の境界
 

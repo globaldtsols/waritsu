@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ensureDatabase, query } from '@/server/db';
 import { getLocalActor } from '@/server/auth';
+import { errorResponse } from '@/server/api';
 
 export const runtime = 'nodejs';
 
@@ -173,8 +174,6 @@ export async function GET() {
       })),
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Dashboard unavailable';
-    const status = message.includes('authentication') || message.includes('disabled') ? 401 : 503;
-    return NextResponse.json({ error: message }, { status });
+    return errorResponse(error, 'Dashboard unavailable');
   }
 }
