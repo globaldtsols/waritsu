@@ -473,3 +473,9 @@ docs/ の10文書を四文書体系（requirements.md 要件定義書・design.m
 2. 必須 PASS: ①function calling（tool_call）／②`usage`（token）／③取消＝client 側 abort 後の台帳整合性／④タイムアウト・結果不明・順序逆転の実環境障害注入／⑤HR13＝Provider 側 Approve 経路なし＋無権限 actor の判断 API 拒否／⑥HR14-05＝usage 未取得を 0 にしない
 3. `scripts/contract-check.ts` に strata シナリオ追加・CI 緑
 4. 以上全項目 PASS ＋残存リスクの PO 承認で合格とする
+
+## 決定記録（2026-11-28 第3弾・#40 ブロッカー1 解消）
+
+- **提案3（Strata 能力宣言表）と提案5（契約試験の合否基準）を提案どおり承認** — Takashi Inaba（PO・CEO）2026-11-28。
+- これにより **#40 ブロッカー1（実ランタイム選定の最終承認）は解消**。実務上は引き続き、能力表の各セルは契約試験の緑セルのみ `supported` に更新する（承認＝基準への準拠であって、strata の各能力を事前 supported にしたことではない）。
+- 残るブロッカー: #2（Strata エンドポイントのワーカー環境からの到達性、API キーの保管先・ローテーション運用）、#3（M2-H ゲート充足確認）、#4（Limited preview 計画承認）。
