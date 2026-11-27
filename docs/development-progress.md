@@ -16,7 +16,7 @@
 
 ## 現在地（2026-11-27）
 
-- フェーズ: **PH6完了（2026-11-27）**。**PH5: ユーザー（意思決定者）より Q01〜Q07 の人間判断を受領（2026-11-27・§13-1 記録済み）**。PH5 の残りは **G1 設計レビュー（r0資料§12）、Issue #5 人間検収、正式な氏名・署名記録**。**PH4の#5人間検収**も同ゲートで残置。→ [フェーズ計画](development-instructions.md)
+- フェーズ: **PH6完了（2026-11-27）**。**PH5: ユーザー（意思決定者）より Q01〜Q07 の人間判断を受領（2026-11-27・§13-1 記録済み）**。PH5 の残りは **G1 設計レビュー（r0資料§12）、Issue #5 人間検収、正式な氏名・署名記録**（G1 は事前点検レポート `docs/g1-design-review-precheck.md` を起草済み・2026-11-27）。**PH4の#5人間検収**も同ゲートで残置。→ [フェーズ計画](development-instructions.md)
 - ブランチ: PR #23/#24 マージ済み（remote ブランチ削除済み）。`main` HEAD: マージコミット `7b3db9c`（PR #24＝PH6完了記録）。
 - 直近の検証（2026-11-27・macOS環境・専用DB・chrome channel）: typecheck／`npm test` 8ファイル24件／integration・workflow・interaction・events／e2e 10件／build すべて合格。CI（GitHub Actions・Chromium）も GREEN（run 45934638404 / 45934910481）。
 - 未クローズの主要論点: Issue #5（実装マージ済み・人間検収待ち）、Issue #17（R0 トラッキング。Q01〜Q07・#4 解消受領済み。G1 レビュー・#5・署名記録が残）、Issue #25（Q03 フォロー: `changes_requested` の DDL/設計整合）、Issue #8/#11/#12（PH7〜PH9）。#7/#9/#10/#13〜#16 は PR #23、**#4 は方針 B 確定によりクローズ（2026-11-27）**。RAI は v1.0 承認済み。
