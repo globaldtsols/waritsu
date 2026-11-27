@@ -1,72 +1,215 @@
-# AgentStack — 汎用AIエージェントハーネス
+# AgentStack
 
-AIセッションを最大5つの固定枠で運用する「汎用AIエージェントハーネス」のローカル実装です。現段階は**認証情報不要のローカル専用モック**で、実サービスAPIへは接続しません。技術構成・内部APIは[基本設計書](docs/design.md)の提案仕様であり、提供元の公式仕様ではありません。
+[![CI](https://github.com/globaldtsols/agentstack/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/globaldtsols/agentstack/actions/workflows/ci.yml?query=branch%3Amain)
+![Node.js](https://img.shields.io/badge/Node.js-24-green)
+![Next.js](https://img.shields.io/badge/Next.js-16-blue)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
 
-## ドキュメント（4文書体系）
+AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 AI エージェントハーネス」の実装です。枠の排他割当、承認・回答のやり取り（InteractionRequest）、`Command` / `Outbox` パターンによる非同期処理、SSE による更新通知、利用量台帳と監査イベントを、PostgreSQL の制約とアプリ側トランザクションで担保します。
 
-| 文書 | 内容（役割） |
-|---|---|
-| [要件定義書](docs/requirements.md) | 要件・受入条件・受入テスト（AT）・未決事項Q01〜Q07の**唯一の正本** |
-| [基本設計書](docs/design.md) | 現行構成・実装構成提案・内部API案・目標構成・ローカル運用・Provider Readiness・技術判断記録・仮実装/判断待ち（P01〜P20） |
-| [開発指示書（フェーズごと）](docs/development-instructions.md) | 共通の使い方とプロンプト・作業ルール・PH1〜PH10の入口/出口ゲート（CTO承認制）・各段階の仕様チェックリスト |
-| [開発進捗書（フェーズごと）](docs/development-progress.md) | 現在地サマリ・残課題のIssue対応表・フェーズ別の作業・検証記録（逐語アーカイブ） |
+> [!IMPORTANT]
+> 本リポジトリは**ローカル検証用のモック実装**です。実サービス API への接続、公開ネットワークへの配置、複数組織対応、本番デプロイは実施していません（未決事項 Q04）。記載している技術構成・内部 API は[基本設計書](docs/design.md)の提案仕様であり、提供元の公式仕様ではありません。
 
-**書き分けルール**（更新が必要なとき）: 要件・受入条件の変更は要件定義書のみ／技術構成・公式技術判断は基本設計書／ゲート条件の変更は開発指示書（CTO承認なしに不可）／日付入りの作業・検証記録は開発進捗書の該当PH節へ追記（過去条目は改変しない）／残課題・バグはGitHub Issueのみ（二重管理しない）。詳細は[開発進捗書](docs/development-progress.md)冒頭のルール表が正本。
+## 目次
 
-## 現状サマリ（詳細は開発進捗書が正本）
+- [このプロジェクトでできること](#このプロジェクトでできること)
+- [開発の現状](#開発の現状)
+- [前提条件](#前提条件)
+- [クイックスタート](#クイックスタート)
+- [構成（環境変数）](#構成環境変数)
+- [認証とアクセス制御](#認証とアクセス制御)
+- [ビルドとテスト](#ビルドとテスト)
+- [CI による検証](#ci-による検証)
+- [リポジトリの構造](#リポジトリの構造)
+- [制約と既知の問題](#制約と既知の問題)
+- [開発への参加](#開発への参加)
+- [ドキュメント](#ドキュメント)
+- [ライセンス](#ライセンス)
 
-- フェーズ: **PH1〜PH4完了**（Issue #5 の人間検収は 2026-11-27 合格・クローズ済み）。**PH5/G0 通過**（Q01〜Q07・Issue #4・G1 設計レビュー・検収・正式署名〔Takashi Inaba／PO・CEO〕完了、RAI v1.0 承認）、**PH6 完了**（CI・#7・#9・#10・#13〜#16、PR #23）、**PH7 完了**（ワーカー強制停止障害注入、Issue #11・PR #35）、**PH8 完了**（利用量台帳・上限警告・AT33、Issue #12・PR #38）、**PH9 完了**（子エージェント検知・隔離 AT13・モック契約レベル、Issue #8・PR #39）。**PH10 はモックレベルの準備のみ完了**（kill switch・ロールバック手順書・G3 証拠台帳・#25 クローズ）。実環境ゲートは **Issue #40 に人間承認待ちで保留**。
-- 残課題は GitHub Issue 正本。現状 OPEN: **#36**（実 runtime 向け lease/fencing 設計）、**#40**（PH10/M3 実環境ゲート・人間承認待ち）。#25（changes_requested 統一）・#8・#11・#12 は close（2026-11-27）。Must 全件レビューは未決事項（r0 資料 §13）。
-- M2/M2-Hのモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01–P20）」](docs/design.md)に記録し、Q02/Q04等の人間判断を待ちます。
+## このプロジェクトでできること
 
-## 起動
+| 機能 | 実装箇所 | 検証 |
+|---|---|---|
+| 5 枠の排他割当（未解放予約は DB 制約で 1 件） | `db/schema.sql` | `npm run test:integration` |
+| タスク着手 → 成果物提出 → 承認・差し戻しのワークフロー | `src/server/workflow.ts` | `npm run test:workflow` |
+| 質問・判断の InteractionRequest（期限切れ・冪等性・二重回答防止） | `src/app/api/v1/interactions` | `npm run test:interaction` |
+| SessionEvent の SSE 通知と再接続時の補完 | `src/app/api/v1/events` | `npm run test:events` |
+| 利用量台帳・上限警告・自動進行停止 | `db/migrations/006_usage_ledger.sql` | `npm run test:usage` |
+| 子エージェント検知と隔離（能力ゲート） | `db/migrations/007_child_agent_isolation.sql` | `src/contracts/agent-adapter.test.ts` |
+| ワーカー強制停止の障害注入と `outcome_unknown` | `src/server/api.ts` | `npm run test:fault` |
+| kill switch（ランタイム停止）とロールバック手順 | `src/server/kill-switch.ts` | `npm run test:kill` |
+| モックアダプター契約と Strata（OpenAI 互換）契約プローブ | `src/contracts` | `npm run test:contract` / `test:contract:strata` |
 
-必要環境: Node.js 24、npm 11、Docker Compose。
+## 開発の現状
 
-```bash
-cp .env.example .env.local
-npm install
-docker compose up -d postgres
-npm run dev
-```
+- PH1〜PH9 完了（PH9: 子エージェント検知・隔離 AT13／Issue #8・PR #39）。
+- PH10 はモックレベルの準備まで完了（kill switch・ロールバック手順書・G3 証拠台帳）。実環境ゲートは [#40](https://github.com/globaldtsols/agentstack/issues/40) で人間承認待ちです。
+- M2/M2-H のモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01〜P20）」](docs/design.md)に記録し、Q02/Q04 などの人間判断を待ちます。
 
-別のターミナルでモックワーカーを起動します。
+## 前提条件
 
-```bash
-npm run worker
-```
+| 条件 | バージョン | 備考 |
+|---|---|---|
+| Node.js | 24 | `node -v` で確認 |
+| npm | 11 | `package-lock.json` の lockfileVersion に合わせる |
+| Docker Compose | any | PostgreSQL 16.6 コンテナの起動に使用 |
+| PostgreSQL クライアント権限 | 16 | E2E 実行時にテスト DB の作成・削除が必要 |
+| Chromium / Chrome | any | E2E 実行時のみ。CI では Playwright 版 Chromium を自動インストール |
 
-画面は http://localhost:3000 で開きます。PostgreSQLのDocker volumeに操作結果が保存され、回答・承認はDBのoutboxをワーカーが処理します。デモユーザーはローカル開発専用のApproverです。本番環境ではモック認証を拒否します。
+## クイックスタート
 
-### 管理者のみでログインする（IdP 連携までの過渡措置）
+1. リポジトリをクローンし、依存関係をインストールします。
 
-Entra ID / SAML 連携（Issue #48）が完了するまで、ログインは**管理者アカウント 1 名のみ**を許可します。認証情報生成:
+   ```bash
+   git clone https://github.com/globaldtsols/agentstack.git
+   cd agentstack
+   cp .env.example .env.local
+   npm install
+   ```
+
+2. PostgreSQL を起動します。
+
+   ```bash
+   docker compose up -d postgres
+   ```
+
+3. ダッシュボードと API を起動します。スキーマ（`db/schema.sql` と `db/migrations/`）は最初の DB 接続時に自動で適用されます。
+
+   ```bash
+   npm run dev
+   ```
+
+4. 別のターミナルでモックワーカーを起動します（`Command` / `Outbox` を処理し、セッションを終了させます）。
+
+   ```bash
+   npm run worker
+   ```
+
+5. <http://localhost:3000> を開きます。ローカル開発（`NODE_ENV=development`）ではモックの Approver としてそのままダッシュボードが表示されます。
+
+## 構成（環境変数）
+
+設定は `.env.local` に置きます。このファイルは gitignore 済みで、リポジトリにコミットしません。
+
+| 環境変数 | 既定値 | 説明 |
+|---|---|---|
+| `DATABASE_URL` | `postgresql://workstack:workstack_local_only@localhost:5432/workstack` | PostgreSQL 接続文字列 |
+| `MOCK_AUTH_ENABLED` | `true` | 開発・テスト専用のモック認証。**production では設定していても常に無視されます** |
+| `AGENTSTACK_ADMIN_USERNAME` | `admin` | 暫定管理者ログインのユーザー名（1 名のみ） |
+| `AGENTSTACK_ADMIN_PASSWORD_HASH` | なし | 管理者パスワードの scrypt ハッシュ。未設定時はログイン不可（503）で全 API が 401 |
+| `AGENTSTACK_SESSION_SECRET` | なし | セッション Cookie 署名用シークレット（32 文字以上）。未設定時は同上 |
+| `AGENTSTACK_KILL_SWITCH` | なし | `1` / `true` でランタイム側の処理を停止（PH10/G3） |
+| `WORKER_HEALTH_PORT` | `3101` | ワーカーのヘルスチェックがリッスンするポート（127.0.0.1 固定） |
+| `AGENTSTACK_STRATA_BASE_URL` | なし | Strata（OpenAI 互換）エンドポイント。未設定時、契約プローブは SKIPPED |
+| `AGENTSTACK_STRATA_API_KEY` | なし | 同上の API キー。ログには出力しません |
+| `AGENTSTACK_STRATA_MODEL` | `default` | 同上のモデル名 |
+| `AGENTSTACK_STRATA_TIMEOUT_MS` | `30000` | 同上のタイムアウト |
+
+> [!WARNING]
+> パスワードの平文・API キー・セッションシークレットをリポジトリ、Issue、コメント、ログに置かないでください。本番相当の運用では Azure Key Vault / AWS Secrets Manager などから環境変数へ注入します。
+
+## 認証とアクセス制御
+
+IdP 連携（Issue #48）が実装されるまでの**過渡的な措置**として、本番環境では管理者アカウント 1 名のみのログインを許可します。
 
 ```bash
 npm run auth:generate -- <username>
 ```
 
-出力される `AGENTSTACK_ADMIN_PASSWORD_HASH` と `AGENTSTACK_SESSION_SECRET` を `.env.local` に設定します（本番は Azure Key Vault / AWS Secrets Manager）。パスワードの平文は保存しません。`MOCK_AUTH_ENABLED=true` は development/test 専用で、production では設定しても常に拒否します。
+出力される `AGENTSTACK_ADMIN_PASSWORD_HASH` と `AGENTSTACK_SESSION_SECRET` を `.env.local` に設定すると、<http://localhost:3000> のログインフォームからサインインできます。
 
-## 検証
+- パスワードは scrypt（N=16384、r=8、p=1）ハッシュのみを保存し、平文はどこにも残しません。
+- セッションは HMAC-SHA256 署名付きの opaque token を HttpOnly / SameSite=Lax Cookie に格納します（既定 12 時間）。改変された Cookie は復号前に拒否します。
+- 同じ IP・ユーザー名で 15 分以内に 5 回失敗すると、15 分間ログインできません（429）。
+- ログインの成否は `audit_events` に `auth.login` / `auth.login_failed` として記録されます。
+- 認証系の設定が不十分な場合は Fail Closed です（ログイン 503、全 API 401）。
+
+> [!NOTE]
+> この機構は #48 の Entra ID / SAML グループ → ロールマッピング実装時に置き換え・削除を前提としています。制限事項は「制約と既知の問題」を参照してください。
+
+## ビルドとテスト
+
+| コマンド | 内容 |
+|---|---|
+| `npm run typecheck` | TypeScript の型チェック（`tsc --noEmit`） |
+| `npm test` | Vitest 単体テスト（ドメイン条件・認証・契約） |
+| `npm run test:integration` | PostgreSQL の制約・スキーマ検証 |
+| `npm run test:workflow` | ワークフロー条件（タスク／成果物／承認） |
+| `npm run test:interaction` | InteractionRequest 条件（期限・冪等性） |
+| `npm run test:events` | SSE と再取得の補完条件 |
+| `npm run test:usage` | 利用量台帳・上限警告・AT33 条件 |
+| `npm run test:contract` | モックアダプターの契約確認 |
+| `npm run test:contract:strata` | Strata 契約プローブ（未設定時は SKIPPED） |
+| `npm run test:fault` | 障害注入（ワーカー強制停止）確認 |
+| `npm run test:kill` | kill switch 確認 |
+| `npm run test:e2e` | Playwright E2E（専用 DB を作成・削除します） |
+| `npm run build` | 本番ビルド |
+| `npm audit` | 依存関係の脆弱性確認 |
+
+E2E は PostgreSQL でテスト専用 DB を作成・削除できる権限と、Chromium の OS ライブラリが必要です。Chromium をダウンロードできない環境では `E2E_BROWSER_CHANNEL=chrome`（ローカル Chrome）で実行できます。実行時に使う DB は `workstack_e2e_<pid>` で、テスト後に削除されます。開発用 DB を自動削除することはありません。
+
+## CI による検証
+
+main への push とすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/agentstack/actions/workflows/ci.yml) が typecheck → unit → integration → workflow → interaction → events → fault → usage → contract → Strata probe → kill switch → Playwright E2E（Chromium）を順に実行します。E2E の失敗時は Playwright のトレースを artifact で確認できます。
+
+> [!TIP]
+> Strata 契約プローブは開発マシンで実行する場合と同じ環境変数を CI のシークレットとして与えると実行され、未設定の場合は SKIPPED になります。
+
+## リポジトリの構造
+
+| パス | 内容 |
+|---|---|
+| `src/app` | Next.js App Router。画面と `/api/v1/*` の Route Handler |
+| `src/components` | ダッシュボード、ログインフォーム、AuthGate |
+| `src/server` | 認証、DB アクセス、ワークフロー、監査、kill switch |
+| `src/domain` | ドメイン条件・状態遷移 |
+| `src/contracts` | アダプター契約（モック／Strata） |
+| `worker` | Outbox 命令を処理するモックワーカー |
+| `db` | `schema.sql` と追加マイグレーション（002〜007） |
+| `scripts` | 統合チェック、契約プローブ、E2E 起動、認証情報生成 |
+| `tests/e2e` | Playwright E2E 仕様 |
+| `docs` | 要件定義書・基本設計書・開発指示書・開発進捗書ほか |
+
+## 制約と既知の問題
+
+- 認証は IdP 連携前のもので、パスワードローテーション、セッションの即時失効、有効期限切れ時の自動ログアウト、MFA の代替はありません（#48 で解消予定）。
+- 利用量の token・費用は未取得の場合 `null` のまま表示します。
+- ワーカーはローカルプロセスであり、クラッシュ時の自動再起動はありません。
+- 5 枠以外の同時実行制御、マルチテナント分離、暗文保存、バックアップ手順は未実装です。
+
+未決事項・残課題は GitHub Issue が正本です。
+
+| Issue | 内容 |
+|---|---|
+| [#36](https://github.com/globaldtsols/agentstack/issues/36) | 実 runtime 接続向けの lease / fencing トークン設計（PH9/PH10・G3） |
+| [#40](https://github.com/globaldtsols/agentstack/issues/40) | PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施・人間承認待ち） |
+| [#48](https://github.com/globaldtsols/agentstack/issues/48) | IdP グループ → ロール → LLM（provider）利用許可マッピングの設計 |
+
+## 開発への参加
+
+1. `main` からトピックブランチを切り、機能ごとに PR を作成します。
+2. CI の全チェックが green になることを確認します（E2E を除外してマージしません）。
+3. レビュー承認後に squash merge します。
+4. 文書は[書き分けルール](#ドキュメント)に従い、該当する正本だけへ反映します。
 
 ```bash
-npm run typecheck
-npm test
-npm run test:integration
-npm run test:workflow
-npm run test:interaction
-npm run test:events
-npm run test:e2e
-npm run build
-npm audit
+git switch -c <topic> origin/main
+# 実装
+npm run typecheck && npm test && npm run test:e2e
+git push -u origin <topic>
 ```
 
-Playwright E2EはPostgreSQLに専用DBを作成/削除する権限とChromiumのOSライブラリが必要です。Chromiumがダウンロードできない環境では `E2E_BROWSER_CHANNEL=chrome`（ローカルChrome）で実行できます。CI（GitHub Actions／Issue #7、`.github/workflows/ci.yml`）では CI 側 Chromium ダウンロード（`npx playwright install --with-deps chromium`）で実行し、`E2E_BROWSER_CHANNEL` は設定しません。CI側Chromiumでの合格記録は最初のGREENランまで未了です。操作手順と制約は[基本設計書「ローカル運用」](docs/design.md)を参照してください。
+## ドキュメント
 
-## 現在の境界
+| 文書 | 役割 |
+|---|---|
+| [要件定義書](docs/requirements.md) | 要件・受入条件・受入テスト（AT）・未決事項 Q01〜Q07 の**唯一の正本** |
+| [基本設計書](docs/design.md) | 現行構成・内部 API 案・ローカル運用・Provider Readiness・技術判断記録・仮実装/判断待ち（P01〜P20） |
+| [開発指示書（フェーズごと）](docs/development-instructions.md) | 共通の使い方とプロンプト・作業ルール・PH1〜PH10 の入口/出口ゲート（CTO 承認制）・各段階の仕様チェックリスト |
+| [開発進捗書（フェーズごと）](docs/development-progress.md) | 現在地サマリ・残課題の Issue 対応表・フェーズ別の作業と検証記録（逐語アーカイブ） |
 
-- 5つの固定枠と、未解放予約をDB制約で管理します。
-- Session終了・枠解放は、モックワーカーが終了根拠を記録した後に限ります。
-- 利用量は「未取得」と表示し、外部接続はすべて無効です。
-- ローカルDBはDocker volumeに残ります。テスト専用E2E DB以外を自動削除しません。
+**書き分けルール**: 要件・受入条件の変更は要件定義書のみ／技術構成・公式技術判断は基本設計書／ゲート条件の変更は開発指示書（CTO 承認なしに不可）／日付入りの作業・検証記録は開発進捗書の該当 PH 節へ追記（過去条目は改変しない）／残課題・バグは GitHub Issue のみ（二重管理しない）。詳細は[開発進捗書](docs/development-progress.md)冒頭のルール表が正本です。
+
+## ライセンス
+
+社内検証用の非公開プロトタイプとして開発しており、公開ライセンスは設定していません。第三者への再配布・商用利用は前提としていません。
