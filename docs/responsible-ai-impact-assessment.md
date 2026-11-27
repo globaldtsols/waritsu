@@ -40,7 +40,7 @@
 ## 4. Human oversight（人間監督）の担保点
 
 - 承認なし成立不可: permission/budget interaction、成果物版承認、Task レビュー、UC02 反映申告。
-- 可視性: タイムライン（SSE）、監査イベント、役割不一致チップ（P09 仮方針の明示）、handoff 版数。
+- 可視性: タイムライン（SSE）、監査イベント、役割不一致チップ（正式方針 B の明示）、handoff 版数。
 - 復旧: 差戻し→再開始、Session 解放、reconcile（outcome_unknown）、ページ再起動で収斂。
 - 人間が不在でも止まる設計（Unattended 実行不可: 判断系 API は人間セッション前提）。
 
@@ -55,7 +55,7 @@
 - 認証は mock（`MOCK_AUTH_ENABLED=true` のときのみ有効、production では fail-closed）。ACL・Project 境界未実装。
 - Provider は MockAdapter のみ。費用・能力・失敗の現実挙動は未検証。
 - 保持・削除ポリシー未定義（DLP 未実装＝スコープ外として明示）。
-- P09（枠割当）は仮方針。Issue #4/Q02/Q04 の人間決定待ち。
+- P09（枠割当）は 2026-11-27 に方針 B（現行 P09 の柔軟割当）として正式確定（Issue #4）。役割不一致（roleMatched=false）は UI・監査で継続可視化。
 - DDL の task 状態と設計文書 P11 の `changes_requested` に差（Q03 で確定）。
 
 ## 7. Responsible Release Criteria（版ごとの通過条件ドラフト）
