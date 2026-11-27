@@ -2,6 +2,15 @@ import type { PoolClient } from 'pg';
 import { actionDigest } from '../src/domain/action-digest';
 import { withTransaction } from '../src/server/db';
 
+// テスト専用フック（Issue #11 障害注入）: 未設定なら一切動作しない。
+// claim 後・トランザクション内でハングさせ、SIGKILL 時のロールバックを実過程で検証する。
+async function holdTransaction(client: PoolClient, key: string): Promise<void> {
+  const ms = process.env[key];
+  if (!ms) return;
+  await client.query('SELECT 1');
+  await new Promise((resolve) => setTimeout(resolve, Number(ms)));
+}
+
 export async function processOne(): Promise<boolean> {
   return withTransaction(async (client) => {
     const result = await client.query(`
@@ -18,6 +27,7 @@ export async function processOne(): Promise<boolean> {
 
     const command = result.rows[0];
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [command.session_id]);
+    await holdTransaction(client, 'AGENTSTACK_WORKER_TEST_HANG_MS');
     const decision = command.payload.decision as string | undefined;
     const nextSessionState = ['permission_decision', 'budget_decision'].includes(command.command_type) && decision === 'deny'
       ? 'blocked'
@@ -149,6 +159,9 @@ async function executeApprovedTool(client: PoolClient, interactionId: string, de
     'INSERT INTO mock_ticket_applications (tool_call_id, ticket_id, status, comment) VALUES ($1, $2, $3, $4)',
     [call.id, call.arguments.ticketId, call.arguments.status, call.arguments.comment ?? ''],
   );
+  // テスト専用フック（Issue #11 障害注入）: 副作用適用後・commit 前にハングさせ、
+  // 強制終了で副作用ごとロールバックされること（二重適用にならないこと）を検証する。
+  await holdTransaction(client, 'AGENTSTACK_WORKER_TEST_HANG_AFTER_APPLY_MS');
   if (call.fault_injection === 'outcome_unknown') {
     await finish('outcome_unknown', { reason: 'mock_response_lost' });
     return { sessionState: 'unknown', toolCallState: 'outcome_unknown', commandState: 'outcome_unknown', summary: 'Tool応答を受信できず結果不明。自動再送せず、照合まで枠を保持' };
