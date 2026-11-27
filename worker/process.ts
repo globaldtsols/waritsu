@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { actionDigest } from '../src/domain/action-digest';
 import { withTransaction } from '../src/server/db';
+import { killSwitchActive } from '../src/server/kill-switch';
 
 // テスト専用フック（Issue #11 障害注入）: 未設定なら一切動作しない。
 // claim 後・トランザクション内でハングさせ、SIGKILL 時のロールバックを実過程で検証する。
@@ -13,6 +14,7 @@ async function holdTransaction(client: PoolClient, key: string): Promise<void> {
 }
 
 export async function processOne(): Promise<boolean> {
+  if (killSwitchActive()) return false;
   return withTransaction(async (client) => {
     // 稼働時間上限を超過したセッションの判断系以外の command は claim しない（自動進行の停止・PH8）。
     // 人間の判断（budget/permission_decision）は上限超過でも常に処理できなければならない。
