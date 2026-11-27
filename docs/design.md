@@ -1,6 +1,7 @@
-# agentstack汎用AIエージェントハーネス 基本設計書
+# AgentStack 汎用AIエージェントハーネス 基本設計書
 
-- 更新日：2026-11-26（旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合。要件・判断の本文は変更なし。リンク表記・見出しレベルのみ新体系へ更新）
+- 更新日：2026-11-27（要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み）
+- 対応要件：[要件定義書](requirements.md) 文書版1.3（2026-11-27）
 - 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[開発指示書（フェーズごと）](development-instructions.md)。
 - 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
 
@@ -37,6 +38,8 @@ Task開始はトランザクション内で空き枠をロックし、Session・
 ### 運用境界
 
 単一組織・ローカル利用を対象とする。DBテーブルにマルチテナント分離はない。公開ネットワークへの配置、実接続、有料API、Entra認証、本番デプロイには使用しない。
+
+現行のローカルWeb UIは要件 v1.3 が定義する Standard UI の実装の端緒にあたる。Human Approval、Risk／Tool Policy、5枠、Task、Run／Session、ArtifactVersion、Budget、Audit の正本と最終判断は常にサーバー側（API・DB・ワーカー）に置き、画面の表示制御はSecurity強制点にしない（HR14）。
 
 ## 2. 実装構成の提案（旧要件書 §4）
 
@@ -100,6 +103,7 @@ docs/                     設計判断・接続条件・進捗・運用
 | POST /api/v1/interactions/{id}/answers | 質問回答。expectedVersion必須 |
 | POST /api/v1/interactions/{id}/permission-decisions | 人間による許可・拒否。操作digestを固定 |
 | POST /api/v1/interactions/{id}/budget-decisions | 人間による予算変更。単位・範囲・有効期限を固定 |
+| POST /api/v1/approvals/{id}/revocations | 承認取り消し。未消費の承認を実行不能にし監査へ記録（HR13 revoked。未実装） |
 | POST /api/v1/sessions/{id}/instructions | 通常の追加指示 |
 | POST /api/v1/sessions/{id}/cancel | 停止要求。対応能力と対象実行を検証 |
 | POST /api/v1/manual-handoffs | 手動用返信案・反映申告。外部送信しない |
@@ -114,16 +118,33 @@ docs/                     設計判断・接続条件・進捗・運用
 - 応答にはcorrelationId、対象version、非同期の場合はcommandIdを含める。
 - 403：権限不足。409：版・回答・枠・冪等キーの競合。410：期限切れ要求。422：入力不正。429：レート制限。
 - 認証切れや未対応能力は型付きエラーにし、ブラウザーへ内部エラーや秘密情報を返さない。
-- 操作者のidentityは認証セッションから決定する。リクエスト本文のactorIdを信用しない。
+- 操作者のidentityは認証セッションから決定する。リクエスト本文のactorIdを信用しない。Channel Adapterから受け取ったactorId・Role・承認状態だけで権限付き操作を許可せず、Channel identityとAgentStack identityの対応付けが不能なら権限付き操作はFail Closedとする（HR14-04／AT31）。
+- Standard UI、Channel Adapter（Optional Integration）、API直接呼び出しのいずれからも同一エンドポイント・同一Policyを通す（HR14-03）。UIのボタン非表示・無効化はUX補助であり、Security／Authorizationの強制点ではない。
+- 承認系エンドポイント（permission-decisions／budget-decisions／artifact-versions/{id}/decisions／revocations）はHR13の実装対象とする。requestId・requestVersion・actionDigest・ArtifactVersionへの紐付け、Lifecycle（open/approved/rejected/expired/revoked/consumed/stale）、副作用Tool実行直前の再検証、Fail Closedをサーバー側で強制する（AT28）。
 
 
 ## 4. 目標構成：汎用ハーネス＋概念データ＋状態境界＋段階導入（未実装）
+
+### 責任境界と基本経路（要件 v1.3：HR13／HR14）
+
+```text
+User → Standard UI → AgentStack API → Governance Plane → Runtime Adapter → Agent Runtime
+External Channel → Channel Adapter → AgentStack API → Governance Plane → Runtime Adapter → Agent Runtime
+```
+
+- Standard UIはMVPの正規フロントエンドであり、Optional Integrationをすべて無効化してもUC01／UC02が完結する（HR14-01／AT29）。
+- Channel AdapterとRuntime Adapterは別の責任境界で、標準構成では同一Adapterに両方の責任を持たせない。Optional IntegrationからRuntime Adapter／Agent Runtime／承認対象Toolへ直接接続する経路を設けない（HR14-02／AT30）。
+- Governance PlaneがHuman Approval、Tool Policy、5枠、Budget、Task／Run／Session、ArtifactVersion、Auditの正本を持つ。UI・Channelは入力と表示のみを担当する。
+- 同一の業務操作にはChannelの違いに関係なく、同じRisk分類・Approval・Tool Policy・5枠・Budget・Version・actionDigest・Auditを適用する。Channel側の「approved／authenticated／safe」だけで組織判断を成立させない（HR14-03／AT31）。
+- Optional Integrationはenabled／disabled単位で管理する。disabled中は新規Channel Requestを受け付けないが、既存Task／Run／Approval／ArtifactVersion／Auditを削除しない。再有効化時は古いRequestを無条件に再処理せず、Version・Expiration・Idempotencyを再検証する（HR14-06／AT32）。
+- コストはStandard UI／Hosting、Control Plane、Optional Integration、Runtime、Model推論、Tool／外部API、Storage／DBで区別し、未取得を0としない。Integration固有の従量課金・Subscription・LicenseをStandard UI／API／Local Runtime利用の必須条件にしない（HR14-05／AT32）。
+- Copilot Managed Runtime（CMR）はStandard UI・必須Hosting Runtimeとして不採用。将来Optional Integration候補としてのみ再評価する（DR-CMR-01）。
 
 ### 目標構成：汎用ハーネス（未実装）
 
 開発支援と承認付き業務フローを共通の実行制御で扱う。StudioのGitHub Copilot harnessを直接取り込むと決めたものではない。既存SDK/runtimeの再利用とホスト型エージェント接続を比較し、最初は1つのruntimeを選定する（正本Q02）。推論ループ・sandbox・コネクタ群の全面自作は前提にしない。
 
-| 境界 | agentstackの責任 | SDK/runtime・接続先の責任と確認事項 |
+| 境界 | AgentStack（Governance Plane中心）の責任 | SDK/runtime・接続先の責任と確認事項 |
 |---|---|---|
 | 定義とコンテキスト | Agent定義版、入力成果物版、知識ACL、許可Tool/Skill、使用モデルを固定 | 対応形式・コンテキスト制限・出典の返却 |
 | 実行ループ | 起動前の枠/承認/予算検査、反復/時間上限の方針、待機と復旧 | モデル呼出し・ツール反復の実行主体は方式選定。中断・再開・終了根拠の契約が必要 |
@@ -132,16 +153,16 @@ docs/                     設計判断・接続条件・進捗・運用
 | 成果物と評価 | 版・依存・人間承認、要件との追跡、検証証跡と採否 | 出力とTool結果の返却。実行終了は成果物合格を意味しない |
 | Memoryと運用 | 保存範囲・ACL・保持/削除方針、監査、モデル/利用量の観測 | 実際の保存場所、削除能力、データ送出先、利用量の単位と遅延を確認 |
 
-承認を迂回する外部Tool実行経路を残したまま「agentstackで制御済み」と扱わない。上限や承認を実runtime側で強制できない場合は、対応機能を無効にするか、制約を明記して採用判断を差し戻す。
+承認を迂回する外部Tool実行経路を残したまま「AgentStackで制御済み」と扱わない。上限や承認を実runtime側で強制できない場合は、対応機能を無効にするか、制約を明記して採用判断を差し戻す。
 
 ### 概念データの関係（要件案）
 
 - AgentSlotは最大5枠。Taskは承認済みArtifactVersionと受入条件を参照し、空き枠の予約後に実行へ進む。
 - AgentDefinitionVersionはInstructions、モデル設定、許可Tool定義、採用するSkill版、Knowledge参照を持つ。実行はその版と入力版を固定する。
 - Sessionは現実装の実行管理単位。別のRunを導入するかはQ03で決定する。複数会話やRunを内部に作って5枠・未解放予約の上限を回避しない。
-- InteractionRequestに対するCommandは要求ID/版を参照する。Approvalは人間identity、対象操作digest、要求版、入力成果物版、期限と紐付ける。
+- InteractionRequestに対するCommandは要求ID/版を参照する。Approvalは人間identity、対象操作digest、要求版、入力成果物版、期限と紐付け、Lifecycle（open/approved/rejected/expired/revoked/consumed/stale）を区別して保持する。期限切れ・取消・消費済みの承認は再利用しない（HR13）。
 - ArtifactVersionは親版と要件IDを追跡し、検証結果は対象版と実行済み試験の証跡を参照する。
-- SessionEvent、AuditEvent、UsageObservationはTask/実行/Command/Toolの相関と観測元・時刻を持つ。秘密値と不要な機密情報は記録しない。
+- SessionEvent、AuditEvent、UsageObservationはTask/実行/Command/Toolの相関と観測元・時刻を持つ。秘密値と不要な機密情報は記録しない。利用量はコスト境界（Standard UI／Hosting、Control Plane、Optional Integration、Runtime、Model推論、Tool／外部API、Storage／DB）で区別し、単位・取得元・観測時刻を持つ（未取得はnull）。要件§0.5の成果指標（Time to Intervention、Cost per accepted outcome等）はこれらの相関情報から算出できることを求める（AT33）。
 
 これはテーブル追加済みの説明ではない。詳細カーディナリティ、外部IDの一意性、Memory保存方式、組織/プロジェクト分離、migrationはQ03/04の解消後に設計する。
 
@@ -152,6 +173,7 @@ docs/                     設計判断・接続条件・進捗・運用
 | 起動前 | Task queued、承認/能力/予算/枠を検査 | 予約とSession/Command/Outboxを原子的に作成してから起動 |
 | 質問/承認要求 | waiting_input / waiting_approval | 枠保持。要求版・期限・本人権限を検証し、配信観測後に状態を照合 |
 | 承認拒否/期限切れ | 許可対象の操作を実行しない | 外部実行が停止したと決めつけない。runtime契約に従って停止/介入 |
+| 承認取消（revoked） | 未消費の承認を実行不能にする | 取消を監査へ記録。消費済み・既成立の副作用を勝手に戻さず、同一操作の再実行は再承認 |
 | POST応答喪失 | Command outcome_unknown、実行状態も必要に応じunknown | 枠保持。履歴・受理証跡で照合。安全な根拠なしに再送しない |
 | 停止要求/接続断 | cancel_requested / unknown、最後の観測は保持 | 要求/切断だけで解放せず、終了根拠を確認 |
 | 上流成果物変更 | 下流Taskをblocked、旧承認を無効化 | 可能なら停止要求。停止不能なら隔離し成果物採用を禁止 |
@@ -163,6 +185,16 @@ docs/                     設計判断・接続条件・進捗・運用
 ### 段階導入
 
 R0で要件と未決事項を整理し、人間承認を得る。M1回帰/E2E合格後、M2で成果物・承認基盤、M2-HでモックToolと共通ハーネス契約を検証する。実認証・隔離を準備したうえでM3の承認済み契約試験を行い、証拠のある能力だけを有効化する。M4で運用採用を判断する。段階の追加を既存の安全ゲート省略に使わない。
+
+要件 v1.3 のRelease Gate（§0.8）とマイルストーンの対応は下表とする。運用上のゲート体系は[開発指示書](development-instructions.md)のPH番号が正本。Gate通過は成果物と証跡に紐付け、文書改訂・モック合格・AIレビューのみで次Gateへ進まない。
+
+| Release Gate | 目的 | AgentStack側の対応 |
+|---|---|---|
+| G0 Problem/PRD | 顧客課題と成果の合意 | R0（PH5）要件ベースライン承認。Responsible AI Impact Assessment（Q07）初版レビューを含む |
+| G1 Architecture/Threat | 境界と失敗モードの合意 | M2/M2-H着手前の設計レビュー：trust boundary、データフロー、Human Approval、5枠、結果不明、Cost boundary |
+| G2 Mock/Integration | Safetyの決定論的検証 | M1回帰＋M2/M2-HのMock・DB統合・E2E（Must要件）。未実行項目と理由を可視化 |
+| G3 Contract/Preview | 実Provider能力の検証 | M3の承認済み契約試験・障害注入・Limited preview・rollback／kill switch |
+| G4 Production | 本番運用可否の判断 | M4運用採用判断：SLO・Security・Privacy・RAI・Runbook・監視・人間のRelease Authority承認 |
 
 ## 5. ローカル運用
 
@@ -209,6 +241,7 @@ Playwright ChromiumとOSごとの依存が必要。過去のDev Containerの共�
 | 予算と使用量 | 単位・取得元・観測遅延・上限の強制点・超過時手順を確定。未取得を0とせず、強制不能な停止を保証しない |
 | データと監査 | Knowledge/Memory/成果物/ログ別にACL、保存先、保持期間、削除、redaction、バックアップ/復元後の扱いを確定 |
 | 障害・設定復元 | 監視の担当者と介入期限、定義版のrollback、復元試験を用意。設定復元で稼働中実行の版を差し替えない |
+| Channel／Optional Integration | Integration単位のenabled／disabled管理。disabled中は新規Requestを受け付けず正本データを消さない。Channel identityとAgentStack identityの対応付けとサーバー側認可。再有効化時はVersion・期限・冪等性を再検証。Integration費用をCoreの必須条件にしない（HR14） |
 
 実行中・入力待ち・承認待ち・停止確認待ち・unknownの枠を、運用判断だけで空きに戻さない。手動申告やコピーは外部反映/終了の証拠ではない。予期せぬ子AIや制御迂回を検知した場合は新規起動を停止し、隔離・通知・採用判断の差戻しを行う。
 
@@ -230,14 +263,16 @@ Playwright ChromiumとOSごとの依存が必要。過去のDev Containerの共�
 
 公式SDKのメソッド名・能力・接続成功を推測していない。実接続、credential、外部課金、ネットワーク副作用は未実施。
 
+Copilot Managed Runtime（CMR）は上表の対象外。DR-CMR-01によりStandard UI・必須Hosting Runtimeとして不採用とし、Identity・費用・DLP／ACP・利用条件・HR13／HR14適合を検証した場合のみOptional Integration候補として再評価する。
+
 ### 実行基盤の比較と採用条件
 
 | 方式 | 比較対象 | 確認する責任とリスク | 現在の判断 |
 |---|---|---|---|
 | SDK/runtime再利用 | GitHub Copilot SDK等。特定SDKの採用は未決 | モデル/Tool反復、永続化、中断、sandbox、承認フックをどこまで再利用できるか。SDK版・認証・子AI抑制が必要 | 要件適合性を比較する候補。実装なし |
-| ホスト型runtime接続 | Copilot Studio、Foundry等。能力別に比較 | agentstack外で走るTool/子AIにも承認・枠・予算を強制できるか。状態・外部ID・終了証拠・照合APIが必要 | 接続契約未検証。実装なし |
+| ホスト型runtime接続 | Copilot Studio、Foundry等。能力別に比較 | AgentStack外で走るTool/子AIにも承認・枠・予算を強制できるか。状態・外部ID・終了証拠・照合APIが必要 | 接続契約未検証。実装なし |
 
-StudioのGitHub Copilot harnessとGitHub Copilotサービス/SDKを同一視しない。Studioの作成UIでTools/Skills/Memoryが使えることは、agentstackから同じ操作をAPI経由で制御できる証拠ではない。停止不能・承認迂回・子AI抑制不能を通常メッセージ送信で代替しない。
+StudioのGitHub Copilot harnessとGitHub Copilotサービス/SDKを同一視しない。Studioの作成UIでTools/Skills/Memoryが使えることは、AgentStackから同じ操作をAPI経由で制御できる証拠ではない。停止不能・承認迂回・子AI抑制不能を通常メッセージ送信で代替しない。
 
 ### 能力証拠と契約試験
 
@@ -323,9 +358,15 @@ Copilot Studio環境とライセンスは利用可能との申告があるが、
 
 選定結果は公式根拠・版・環境条件・検証結果・リスク受容・人間の承認を付けて本書へ追記する。課金PoCや本番公開は別承認とする。
 
+### 2026-11-27: Copilot Managed RuntimeをStandard UIに採用しない（DR-CMR-01）
+
+状態：要件定義書 v1.3 §1.9 のProduct Decision Recordとして承認待ち。判断の正本は要件側。
+
+CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、通常の `Standard UI → AgentStack API` 経路へ介在させない。Local Runtime利用時にもUI／APIアクセスへ外部従量課金が波及し、高頻度利用・Cost independence・Runtime選択の自由を損なう構成を避けるため。将来Microsoft 365固有Channelの必要が生じ、Identity・費用・DLP／ACP・利用条件・HR13／HR14適合を検証した場合にのみOptional Integration候補として再評価する。再評価契機は料金モデル・Hosting境界・顧客価値・契約条件の変化。
+
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 
-設計書の未決事項（Q01〜Q06）を正式決定せず、M2/M2-Hをローカルモックで実行可能にするために置いた仮の判断を記録する。いずれも人間の承認で確定・変更する。実Provider接続、課金、本番公開は行っていない。
+設計書の未決事項（Q01〜Q07）を正式決定せず、M2/M2-Hをローカルモックで実行可能にするために置いた仮の判断を記録する。いずれも人間の承認で確定・変更する。実Provider接続、課金、本番公開は行っていない。
 
 | ID | 対象 | 仮実装の内容 | 判断が必要な点 | 関連 |
 |---|---|---|---|---|
@@ -358,3 +399,7 @@ Copilot Studio環境とライセンスは利用可能との申告があるが、
 - SSE再接続時のクライアント側差分復元（AT10/AT11、サーバー側カーソルはP19で実装済み）→ #10。モーダルクローズ時の草稿保持→ #9。
 - ワーカー強制停止の障害注入（AT07系）→ #11（PH7）。同時利用者のブラウザー競合は手動ハンドオフの2ウィンドウ競合1シナリオのみE2Eカバー済み（`tests/e2e/manual-handoff.spec.ts`、2026-11-26）。回答・承認・Task開始のブラウザーレベル同時競合は未検証（APIレベルの単一書き手は `interaction-check` で検証済み）。
 - CIワークフロー未構築（検証の自動実行が環境依存）→ #7（PH6）。
+- 承認取り消し（revoked）APIとLifecycle管理（HR13／AT28の一部）：拒否・期限切れ・消費済み・actionDigest不一致による実行拒否は実装済み（P12）だが、revokedへの遷移・照会・UIは未実装。
+- Optional Integration／Channel Adapter（HR14、AT29〜AT32）：実装対象のIntegrationなし。Standard UI単独でのUC01/UC02完結・Channel等価性・Cost independenceは正式な受入試験として未実施（現行mock構成が実質Local Runtime単独だが、試験記録はない）。
+- Responsible AI Impact Assessment（Q07/NFR07、AT34）：未作成。G0（R0=PH5）の入口条件で、Product Owner・業務責任者・Security／Privacy担当の管轄。
+- Product outcomes計測（要件§0.5、AT33）：Baseline・測定窓・母数が未定（Q05）。UC01完遂率、Time to Intervention、Cost per accepted outcome、Traceability completenessは現時点では測定不能。
