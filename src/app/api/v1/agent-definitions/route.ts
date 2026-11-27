@@ -19,11 +19,11 @@ export async function POST(request: Request) {
       const next = await client.query('SELECT COALESCE(MAX(version_number), 0) + 1 AS next FROM agent_definition_versions WHERE role = $1', [body.role]);
       const id = `agentdef-${randomUUID()}`;
       await client.query(
-        `INSERT INTO agent_definition_versions (id, role, version_number, instructions, model, allowed_tools, max_tool_calls, status, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6::text[], $7, 'draft', $8)`,
-        [id, body.role, next.rows[0].next, body.instructions, body.model, body.allowedTools, body.maxToolCalls, actor.id],
+        `INSERT INTO agent_definition_versions (id, role, version_number, instructions, model, allowed_tools, allowed_child_agents, max_tool_calls, status, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6::text[], $7::text[], $8, 'draft', $9)`,
+        [id, body.role, next.rows[0].next, body.instructions, body.model, body.allowedTools, body.allowedChildAgents, body.maxToolCalls, actor.id],
       );
-      await audit(client, actor, 'agent_definition_drafted', id, { role: body.role, versionNumber: next.rows[0].next });
+      await audit(client, actor, 'agent_definition_drafted', id, { role: body.role, versionNumber: next.rows[0].next, allowedChildAgents: body.allowedChildAgents });
       return { id, versionNumber: Number(next.rows[0].next) };
     }));
     return accepted(result);

@@ -96,6 +96,9 @@ jobs:
       - name: Usage check
         run: npm run test:usage
 
+      - name: Adapter contract check
+        run: npm run test:contract
+
       # E2E は CI 側で公式 Chromium をインストールして実行する（#7 の主目的）。
       # ローカル用の E2E_BROWSER_CHANNEL は一切設定せず、同梱 Chromium を使う。
       - name: Install Playwright Chromium

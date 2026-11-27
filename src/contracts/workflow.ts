@@ -65,10 +65,17 @@ export const toolCallProposalSchema = z.object({
   faultInjection: z.enum(['none', 'outcome_unknown']).default('none'),
 });
 
+// PH9（Issue #8・AT13）: Adapter 契約フックによる子エージェント発生報告。
+export const childAgentReportSchema = z.object({
+  childRef: z.string().trim().min(1).max(200),
+  childKind: z.string().trim().min(1).max(100),
+}).strict();
+
 export const agentDefinitionSchema = z.object({
   role: z.enum(['executive', 'pdm', 'pm', 'engineer', 'reviewer']),
   instructions: text,
   model: z.string().trim().min(1).max(80),
   allowedTools: z.array(z.string().min(1).max(80)).max(10).default([]),
+  allowedChildAgents: z.array(z.string().min(1).max(100)).max(10).default([]),
   maxToolCalls: z.number().int().min(0).max(20),
 });

@@ -407,6 +407,20 @@ CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、�
 
 **検証。** `scripts/usage-check.ts`（`npm run test:usage`。CI 常設）で台帳計測・判断保留中の自動進行停止・判断系の通過・猶予窓後の再開・deny による停止・AT33 結果指標（token/費用 null）まで実過程で検証。詳細は進捗書 PH8 節。
 
+### 2026-11-27: PH9 子エージェント検知・隔離の契約設計（Issue #8・AT13・P02 契約試験基準）
+
+状態：モックランタイムでの検証記録＋CTO・Product Manager・Project Manager 模擬協議に基づく設計。**検知方式の選択は人間（意思決定者）承認前**（実 runtime 接続前の暫定契約として DR 番号は付与しない）。
+
+**検知方式は「Adapter 申告フック」（CTO 模擬協議）。** 実行監視（プロセスツリー走査等）はモック環境では観測対象が無く、実 runtime でも OS レベル監視は環境依存で契約試験が成立しないため却下。**Adapter が子発生を `POST /sessions/{id}/child-agents` に申告することを検知の正本**とする。契約の強制力はプロバイダ能力表の `child_agents` ゲートに依存する（申告能力 `supported` の provider のみ受付）。実行監視による監査（申告漏れの探知）は実 runtime 領域として Issue #36 に引き継ぐ。隔離単位は Q03 裁定どおり **Session**。
+
+**抑制根拠は 2 種。** (1) **定義ホワイトリスト**: `agent_definition_versions.allowed_child_agents`（TEXT[]）に含まれる `child_kind` は根拠あり＝`detected` 記録のみで継続（basis は `definition:<定義版ID>`、監査 `child_agent_detected`）。(2) **都度人間判断**: 根拠なしの子は即 `isolated` とし、permission 型 interaction（`request-child-*`）を立てる（監査 `child_agent_isolation`）。allow は当該イベントのみの根拠（basis=`decision:<判断ID>`）とし、**ホワイトリスト化はしない**（恒久許可は定義改訂でのみ可能）。
+
+**AT13「予期せぬ子の発生は隔離と新規起動停止」の実装。** 判断未完了（`isolated` 対応の interaction が open/responding）中にさらなる子発生報告があれば、`refused_while_isolated` を記録し 409（`isolationInteractionId` 同梱）で拒否し新規の子発生を止める。deny は既存 deny 経路でセッションを `blocked` とし自動進行を停止（隔離維持）。allow は当該報告のみ human_allowed にし自動進行を再開。判断の適用はワーカーが interaction コマンド解決時に `child_agent_events` を更新し `child_agent_decision` イベント＋監査を残す。同一 `child_ref` の再報告は事実を作り直さず同一レコードを返す（申告の冪等性）。
+
+**能力表の実値更新と契約試験合格基準（P02 入口）。** mock の `child_agents` を `unsupported`→`supported` に更新（根拠: 本契約試験の自動実行）。**合格基準＝①能力表が全 provider×全能力で欠損なく定義されていること、②`supported` は契約試験済みのセルのみ（現行 `supported` は mock の 8 能力中 7 項目のみ。usage は未計測のため HR14-05 により unsupported 維持）、③`scripts/contract-check.ts`（CI 常設）の全シナリオ緑**。これ以外の provider は `supported` を持たないことを試験で強制する。基準確定は模擬協議の提案であり**人間承認前**。
+
+**検証。** `scripts/contract-check.ts`（`npm run test:contract`。CI 常設）で能力表の completeness／ゲート、ホワイトリスト=検知継続、根拠なし=隔離＋人間判断＋判断中の新規子拒否（409）、allow の都度根拠、deny の隔離維持とセッション停止、能力ゲート（非 supported provider の報告 409）、complete／枠解放後の報告拒否まで実過程で検証。詳細は進捗書 PH9 節。
+
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 
 設計書の未決事項（Q01〜Q07）に起因する仮の判断を記録する。Q01〜Q07 は 2026-11-27 に意思決定者（Takashi Inaba（PO・CEO））が決定済み。P01〜P20 も同日、提案資料（docs/p01-p20-decision-support.md）の推奨案を PO・CEO が承認済み（P04・P06・P11・P19 は記載どおり保留）。実Provider接続、課金、本番公開は行っていない。
@@ -414,7 +428,7 @@ CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、�
 | ID | 対象 | 仮実装の内容 | 判断が必要な点 | 関連 |
 |---|---|---|---|---|
 | P01 | UC02の業務操作 | 承認付きToolは`mock_ticket_update`（模擬チケット`DEMO-101/102`の状態・コメント更新）1種のみ。DB内の`mock_tickets`だけを更新し外部送信しない | 実際の対象システム、操作、副作用、実操作か模擬操作か → 2026-11-27 提案承認（Takashi Inaba（PO・CEO））: Q01 方針（A+B+C・模擬中心）で解消記録。実操作 D は G3 で扱う。 | Q01 |
-| P02 | runtime | 共通契約は`src/contracts/agent-adapter.ts`の能力表のみ。MockAdapterはworker内処理のまま。mock以外は全能力`unverified`、Gensparkは`unsupported`で起動不可 | 初期runtimeと方式、契約試験の合格基準 → 2026-11-27 提案承認: Q02 方針（MockAdapter 継続）で解消記録。契約試験合格基準は PH9 入口で最終承認。 | Q02 |
+| P02 | runtime | 共通契約は`src/contracts/agent-adapter.ts`の能力表のみ。MockAdapterはworker内処理のまま。mock以外は全能力`unverified`、Gensparkは`unsupported`で起動不可 | 初期runtimeと方式、契約試験の合格基準 → 2026-11-27 提案承認: Q02 方針（MockAdapter 継続）で解消記録。契約試験合格基準は PH9 入口で最終承認 → PH9 で基準適用（能力表 completeness＋supported は試験済みセルのみ＋`test:contract` 緑。§7 同日項。基準自体は人間承認前）。 | Q02 |
 | P03 | Session/Runと版 | Session起動時に有効なAgent定義版・モデル・入力成果物版（Taskの開発要件版）をSessionへ固定。Runテーブルは作らない | Session/Run分離、定義版・成果物版の正式な関係 → 2026-11-27 提案承認: Q03 方針（Session 集約）で解消記録。changes_requested 整合は #25 で継続。 | Q03 |
 | P04 | 成果物の構造 | 企画・業務要求・開発要件を`summary`/`items`/`assumptions`の共通JSONで保存。要求ID（BR-1、REQ-1等）は本文中の文字列で、構造化IDは未実装 | 3.2の各項目（出典、受入条件、優先順位等）をどこまで構造化するか → 2026-11-27 提案承認: 保留。現行（本文文字列ID）を維持し、PH8（#12 使用量台帳）実装時に構造化要否を判断。 | 3.2 |
 | P05 | 草案生成 | 執行役・PdM・PMの草案は入力を埋め込んだ定型テンプレート（モックAI）。AI呼出しはせず、枠の予約・予算消費もしない | 執行役入力に枠1の排他・予算を適用する方式 → 2026-11-27 提案承認・方針確定: 執行役入力には枠予約・予算を適用しない（現行動作を正式化）。 | 9.4/Q02 |
@@ -436,7 +450,7 @@ CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、�
 
 ### 未実装のまま残したもの（2026-11-27現在、Issue参照）
 
-- 子エージェント検知・隔離（必須シナリオ10、AT13）：検知対象の実runtimeがないため未実装。mockの`child_agents`能力は`unsupported`。→ #8（PH9）
+- 子エージェント検知・隔離（必須シナリオ10、AT13）：**モックレベルで実装済み（PH9）**。Adapter 申告フックで検知し、根拠なしの子は隔離＋人間判断、判断中は新規発生を拒否（§7 2026-11-27 項）。mock の `child_agents` 能力は `supported`（契約試験済み）。実 runtime の実行監視監査（申告漏れ検知）は #36 に継続。→ #8 close（2026-11-27）
 - Knowledge/Memory（HR02/HR06、AT24）、Skill（HR04）、モデルfallback（HR05後半）：Later/条件付きのため無効。
 - 予算上限の実測・停止（AT20/AT26の費用部分）：利用量は引き続き「未取得」表示。→ #12（PH8）
 - SSE再接続時のクライアント側差分復元（AT10/AT11、サーバー側カーソルはP19で実装済み）→ #10。モーダルクローズ時の草稿保持→ #9。

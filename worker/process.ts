@@ -68,6 +68,29 @@ export async function processOne(): Promise<boolean> {
           [command.session_id, JSON.stringify({ interactionId: command.interaction_id, kind: opened.rows[0].kind, waitSeconds })],
         );
       }
+      // PH9（Issue #8・AT13）: 子エージェント隔離に対する人間の判断を隔離台帳へ反映する。
+      // deny は後続の汎用分岐で Session が blocked になり自動進行が止まる（隔離維持）。
+      if (command.interaction_id?.startsWith('request-child-')) {
+        await client.query(
+          `UPDATE child_agent_events
+             SET state = CASE WHEN $1 = 'allow' THEN 'human_allowed' ELSE 'human_denied' END,
+                 suppression_basis = CASE WHEN $1 = 'allow' THEN 'decision:' || $2 ELSE suppression_basis END,
+                 decided_at = NOW()
+           WHERE interaction_id = $2 AND state = 'isolated'`,
+          [decision ?? 'deny', command.interaction_id],
+        );
+        await client.query(
+          `INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'child_agent_decision', $2)`,
+          [command.session_id, decision === 'allow'
+            ? '人間の都度根拠により子エージェントを許可。同種の再度の発生は改めて判断が必要'
+            : '人間が子エージェントを拒否。隔離を維持し、Session の自動進行を停止'],
+        );
+        await client.query(
+          `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
+           VALUES ('mock-worker', 'system', 'child_agent_decision_applied', $1, $2::jsonb)`,
+          [command.interaction_id, JSON.stringify({ sessionId: command.session_id, decision: decision ?? 'deny' })],
+        );
+      }
     }
 
     // 上限警告 interaction への「延長」判断は 15 分の猶予窓を与え、期限切れで再警告する。
