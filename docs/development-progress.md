@@ -362,3 +362,32 @@ docs/ の10文書を四文書体系（requirements.md 要件定義書・design.m
 - 上限値（engineer 15 分・猶予 15 分）は **PM 模擬一任による暫定**。2026-12-11 baseline での正式値は PO・CEO の人間承認で確定（P13 継続）。
 - 費用上限は token/費用が構造的に未取得のため**未実装のまま継続**（実 provider 接続後に計測→強制の順）。未取得の 0 化はしない。
 - PH7 ACL/保持方針提案（`docs/ph7-acl-retention-proposal.md` §3）は引き続き**承認待ち**。P16/P19 は未実装のまま PH8–10 の進行に非ブロッキング。
+
+## 2026-11-27: PH9 実装（子エージェント検知・隔離・AT13・Issue #8）
+
+### 4人模擬協議記録（CTO・Product Manager・Project Manager・開発者）
+
+- **技術論点（CTO へ提起）**: 検知方式（Adapter 申告フック vs 実行監視）と契約試験の合格基準。結論: 実行監視はモック環境で観測対象がなく、実 runtime でも OS レベル監視は環境依存で契約試験が成立しないため却下。**Adapter 申告を検知の正本**とし、`child_agents` 能力ゲートで契約強制。実行監視による申告漏れ監査は実 runtime 領域として #36 に引き継ぎ。隔離単位は Q03 裁定（Session）を踏襲。隔離判断待ちの間にトランザクション内で例外を投げると拒否記録までロールバックされる問題を開発者指摘から修正（拒否事実をコミットしてからマーカー経由で 409 を返す設計。PH5 の tool-calls ルートと同パターン）。
+- **業務論点（Product Manager へ提起）**: allow 判断の恒久化可否。結論: allow は**当該イベントのみの都度根拠**とし、恒久的な子発生許可は Agent 定義のホワイトリスト改訂（承認ゲート経由）でのみ可能。UI は PH9 ではセッション詳細のイベントフィード＋既存 permission モーダルで判断可能とし、専用管理 UI は未実装（要否は PH10 以降の判断）。
+- **開発論点（Project Manager へ提起）**: deny 時の「新規起動停止」の実現範囲。結論: deny は既存 deny 経路でセッションを `blocked` とし自動進行を停止。判断未完了中は同一セッションの子発生報告を `refused_while_isolated` 記録＋409 で拒否（AT13 の「新規起動停止」をモック契約レベルで充足）。scope は Issue #8 の通りモックレベルまで。
+- **P02 契約試験合格基準（PH9 入口）**: ①能力表が全 provider×全能力で欠損なく定義 ②`supported` は契約試験済みセルのみ（mock 7 項目。usage は HR14-05 で unsupported 維持）③`scripts/contract-check.ts` 全シナリオ緑。**基準確定は模擬協議の提案であり人間承認前**。
+
+### 実装内容
+
+- `db/migrations/007_child_agent_isolation.sql`（新規）: `agent_definition_versions.allowed_child_agents`（TEXT[]・デフォルト空）と `child_agent_events`（state は detected/isolated/human_allowed/human_denied/refused_while_isolated の CHECK・UNIQUE(session_id, child_ref)）。`src/server/db.ts` に登録。
+- `src/app/api/v1/sessions/[id]/child-agents/route.ts`（新規）: 子発生報告の受付。セッション稼働状態チェック→provider の `child_agents` 能力ゲート（非 supported は 409）→同一 `child_ref` 再報告の冪等返却→判断未完了中なら拒否記録＋409（`isolationInteractionId` 同梱）→ホワイトリスト内は `detected`（根拠=`definition:<定義版ID>`）、それ以外は `isolated`＋permission interaction `request-child-*` 作成。
+- `worker/process.ts`: 判断解決時に `request-child-*` 由来コマンドを特別処理。allow→`human_allowed`＋根拠=`decision:<判断ID>`＋自動進行再開、deny→`human_denied`＋`blocked` 維持。`child_agent_decision` イベントと監査 `child_agent_decision_applied` を記録。
+- `src/contracts/agent-adapter.ts`: mock の `child_agents` を `unsupported`→`supported` に更新（根拠: 契約試験常設）。単体テストに能力表 completeness と「非 mock provider は `supported` を持たない」不変条件を追加。
+- `src/contracts/workflow.ts`: `childAgentReportSchema` と定義スキーマの `allowedChildAgents` を追加。`src/app/api/v1/agent-definitions/route.ts` で保存・監査に反映。
+- `scripts/contract-check.ts`（新規）・`package.json` `test:contract`・CI step「Adapter contract check」追加。
+
+### 検証（PR 前にローカルで全件再実行）
+
+- `contract-check`（`npm run test:contract`）通過: ①能力表 completeness と非 mock の発火禁止 ②ホワイトリスト内=検知のみで継続・根拠記録・冪等再報告（同一 ref でレコード増分なし）③根拠なし=即隔離＋判断 interaction 開放＋セッション稼働維持 ④判断未完了中の追加子=拒否記録＋409 ⑤能力ゲート（非 supported provider の報告拒否）⑥allow で都度根拠付与＋再開、同種 2 件目は依然隔離 ⑦deny で `blocked`・以後の報告拒否 ⑧complete→`completed`＋枠解放＋解放後報告拒否。
+- 既存回归: typecheck ✓・vitest 26 件 ✓（+2）・`test:integration`/`test:workflow`/`test:interaction`/`test:events`/`test:usage`/`test:fault` ✓・`test:e2e` 10 件 ✓（`E2E_BROWSER_CHANNEL=chrome`。CI では公式 Chromium）。
+
+### 論点・残課題
+
+- 検知方式（Adapter 申告正）と契約試験合格基準は**人間承認前**の暫定契約。実 runtime での実行監視監査（申告漏れ検知）は Issue #36 で設計し PH10/以降で扱う。
+- 子エージェント管理 UI（ホワイトリスト編集画面等）は未実装。定義 API では設定可能。
+- Issue #8 の出口条件（#8 close・選択 runtime の契約試験実施・未検証能力の無効維持）はモック契約レベルで充足。実ランタイム契約試験は Issue #25・PH10 の実 runtime ゲート側の継続。

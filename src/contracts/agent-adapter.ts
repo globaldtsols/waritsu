@@ -22,9 +22,12 @@ const unverified: Record<Capability, CapabilityStatus> = {
 };
 
 export const providerCapabilities: Record<string, Record<Capability, CapabilityStatus>> = {
+  // mock: 契約試験（scripts/contract-check.ts・npm run test:contract）で検証できた能力のみ supported。
+  // PH9 で child_agents を契約フック（Adapter 申告）として mock レベル検証済み→supported（Issue #8・AT13）。
+  // usage は token/cost 計測手段がなく未検証のまま（未取得を 0 で偽らない方針・HR14-05）。
   mock: {
     start: 'supported', answer: 'supported', approval_decision: 'supported', complete: 'supported',
-    tool_call: 'supported', reconcile: 'supported', child_agents: 'unsupported', usage: 'unsupported',
+    tool_call: 'supported', reconcile: 'supported', child_agents: 'supported', usage: 'unsupported',
   },
   genspark_manual: {
     start: 'unsupported', answer: 'unsupported', approval_decision: 'unsupported', complete: 'unsupported',
