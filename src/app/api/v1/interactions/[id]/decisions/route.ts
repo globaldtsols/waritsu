@@ -12,7 +12,7 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    const actor = getLocalActor();
+    const actor = getLocalActor(request);
     if (actor.role !== 'approver') return NextResponse.json({ error: 'Approver role required' }, { status: 403 });
     await ensureDatabase();
     const { id } = await context.params;

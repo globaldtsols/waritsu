@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
   try {
-    const actor = getLocalActor();
+    const actor = getLocalActor(request);
     await ensureDatabase();
     const key = idempotencyKeyOf(request);
     const body = await parseBody(request, executiveMessageSchema);

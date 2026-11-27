@@ -113,7 +113,7 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await one("SELECT COUNT(*)::int AS count FROM sessions WHERE id = 'session-pm' AND limit_extension_until IS NOT NULL")).count, 0, 'deny grants no extension');
 
   // 6) AT33 指標: 測れるものは数値、測れないものは null（0 にしない）。
-  const usage = await (await routes.usageGet()).json();
+  const usage = await (await routes.usageGet(new Request('http://127.0.0.1:3100/api/v1/usage'))).json();
   assert.equal(usage.summary.toolCalls.proposed, 1);
   assert.equal(usage.summary.toolCalls.succeeded, 1);
   assert.equal(usage.summary.interventions.count, 4, 'answer, tool approval, limit allow and limit deny are all interventions');
@@ -129,7 +129,7 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
     'intervention wait time is measurable once decisions resolve');
   assert.equal(usage.limits.warnedSessions, 2);
 
-  const dashboard = await (await routes.dashboardGet()).json();
+  const dashboard = await (await routes.dashboardGet(new Request('http://127.0.0.1:3100/api/v1/dashboard'))).json();
   assert.ok(dashboard.usage, 'dashboard payload carries usage');
   assert.equal(dashboard.usage.toolCallsTotal, 1);
   assert.equal(dashboard.usage.interventions, 4);

@@ -9,7 +9,7 @@ export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
   try {
-    const actor = getLocalActor();
+    const actor = getLocalActor(request);
     await ensureDatabase();
     const body = manualHandoffSchema.safeParse(await request.json());
     const idempotencyKey = request.headers.get('Idempotency-Key')?.trim();

@@ -38,6 +38,16 @@ npm run worker
 
 画面は http://localhost:3000 で開きます。PostgreSQLのDocker volumeに操作結果が保存され、回答・承認はDBのoutboxをワーカーが処理します。デモユーザーはローカル開発専用のApproverです。本番環境ではモック認証を拒否します。
 
+### 管理者のみでログインする（IdP 連携までの過渡措置）
+
+Entra ID / SAML 連携（Issue #48）が完了するまで、ログインは**管理者アカウント 1 名のみ**を許可します。認証情報生成:
+
+```bash
+npm run auth:generate -- <username>
+```
+
+出力される `AGENTSTACK_ADMIN_PASSWORD_HASH` と `AGENTSTACK_SESSION_SECRET` を `.env.local` に設定します（本番は Azure Key Vault / AWS Secrets Manager）。パスワードの平文は保存しません。`MOCK_AUTH_ENABLED=true` は development/test 専用で、production では設定しても常に拒否します。
+
 ## 検証
 
 ```bash

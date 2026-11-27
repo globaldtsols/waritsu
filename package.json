@@ -15,6 +15,7 @@
     "test:usage": "node --env-file=.env.local --import tsx scripts/usage-check.ts",
     "test:contract": "node --env-file=.env.local --import tsx scripts/contract-check.ts",
     "test:contract:strata": "node --env-file=.env.local --import tsx scripts/strata-contract-check.ts",
+    "auth:generate": "node --env-file=.env.local --import tsx scripts/generate-admin-credentials.ts",
     "test:kill": "node --env-file=.env.local --import tsx scripts/kill-switch-check.ts",
     "test:fault": "node --env-file=.env.local --import tsx scripts/fault-injection-check.ts",
     "test:e2e": "node --env-file=.env.local --import tsx scripts/e2e.ts",

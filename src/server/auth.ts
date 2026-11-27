@@ -1,3 +1,5 @@
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+
 export type LocalActor = {
   id: string;
   role: 'operator' | 'approver';
@@ -5,10 +7,200 @@ export type LocalActor = {
 
 export class AuthenticationError extends Error {}
 
-export function getLocalActor(): LocalActor {
-  if (process.env.NODE_ENV === 'production' || process.env.MOCK_AUTH_ENABLED !== 'true') {
-    throw new AuthenticationError('Local mock authentication is disabled');
-  }
+export const SESSION_COOKIE_NAME = 'agentstack_session';
+const SESSION_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+const TOKEN_PREFIX = 'as1';
 
-  return { id: 'local-developer', role: 'approver' };
+// ---- 暫定管理者アカウント（#48 Entra OIDC 連携までの管理者のみログイン） ----
+// パスワードはハッシュのみ保持する。生成: npm run auth:generate-admin-password
+
+const SCRYPT_COST = 16384;
+const SCRYPT_BLOCK_SIZE = 8;
+const SCRYPT_PARALLELISM = 1;
+const SCRYPT_KEY_LENGTH = 32;
+
+export function adminUsername(): string {
+  return process.env.AGENTSTACK_ADMIN_USERNAME?.trim() || 'admin';
+}
+
+export function adminAccountConfigured(): boolean {
+  return Boolean(process.env.AGENTSTACK_ADMIN_PASSWORD_HASH?.trim());
+}
+
+export function hashAdminPassword(password: string, salt = randomBytes(16).toString('hex')): string {
+  const derived = scryptSync(password, salt, SCRYPT_KEY_LENGTH, {
+    N: SCRYPT_COST,
+    r: SCRYPT_BLOCK_SIZE,
+    p: SCRYPT_PARALLELISM,
+  });
+  return [
+    'scrypt',
+    String(SCRYPT_COST),
+    String(SCRYPT_BLOCK_SIZE),
+    String(SCRYPT_PARALLELISM),
+    salt,
+    derived.toString('hex'),
+  ].join('$');
+}
+
+export function verifyAdminPassword(password: string): boolean {
+  const stored = process.env.AGENTSTACK_ADMIN_PASSWORD_HASH?.trim();
+  if (!stored) return false;
+  const parts = stored.split('$');
+  if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
+  const [, costText, blockSizeText, parallelismText, salt, hashHex] = parts;
+  const expected = Buffer.from(hashHex, 'hex');
+  let derived: Buffer;
+  try {
+    derived = scryptSync(password, salt, expected.length, {
+      N: Number(costText),
+      r: Number(blockSizeText),
+      p: Number(parallelismText),
+    });
+  } catch {
+    return false;
+  }
+  return derived.length === expected.length && timingSafeEqual(derived, expected);
+}
+
+export function verifyAdminCredentials(username: string, password: string): boolean {
+  const expectedUser = Buffer.from(adminUsername());
+  const givenUser = Buffer.from(username);
+  const userMatches =
+    expectedUser.length === givenUser.length && timingSafeEqual(expectedUser, givenUser);
+  // 時間差でユーザー名の正誤を漏らさないため、ユーザー名不一致でもハッシュ検証を行う。
+  const passwordMatches = verifyAdminPassword(password);
+  return userMatches && passwordMatches;
+}
+
+export function adminActor(username = adminUsername()): LocalActor {
+  return { id: `admin:${username}`, role: 'approver' };
+}
+
+// ---- セッショントークン（署名付き Cookie・StateManager 不使用） ----
+
+function sessionSecret(): string | undefined {
+  const secret = process.env.AGENTSTACK_SESSION_SECRET?.trim();
+  return secret && secret.length >= 32 ? secret : undefined;
+}
+
+export function sessionConfigured(): boolean {
+  return sessionSecret() !== undefined;
+}
+
+function sign(payload: string, secret: string): string {
+  return createHmac('sha256', secret).update(payload).digest('base64url');
+}
+
+export function signSession(actor: LocalActor, maxAgeMs = SESSION_MAX_AGE_MS): string {
+  const secret = sessionSecret();
+  if (!secret) throw new AuthenticationError('AGENTSTACK_SESSION_SECRET is not configured');
+  const payload = Buffer.from(
+    JSON.stringify({ uid: actor.id, role: actor.role, exp: Date.now() + maxAgeMs }),
+  ).toString('base64url');
+  return `${TOKEN_PREFIX}.${payload}.${sign(payload, secret)}`;
+}
+
+export function verifySessionToken(token: string | undefined | null): LocalActor | null {
+  if (!token) return null;
+  const secret = sessionSecret();
+  if (!secret) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== TOKEN_PREFIX) return null;
+  const [, payload, signature] = parts;
+  const expected = Buffer.from(sign(payload, secret));
+  const given = Buffer.from(signature);
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const record = parsed as { uid?: unknown; role?: unknown; exp?: unknown };
+  if (typeof record.uid !== 'string' || typeof record.exp !== 'number' || record.exp <= Date.now()) return null;
+  if (record.role !== 'operator' && record.role !== 'approver') return null;
+  return { id: record.uid, role: record.role };
+}
+
+export function cookieValueOf(request: Request, name: string): string | undefined {
+  return request.headers
+    .get('cookie')
+    ?.split(';')
+    .map((entry) => entry.trim())
+    .find((entry) => entry.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
+}
+
+export function sessionCookie(token: string, maxAgeMs = SESSION_MAX_AGE_MS): string {
+  const maxAgeSeconds = Math.max(0, Math.floor(maxAgeMs / 1000));
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  return [
+    `${SESSION_COOKIE_NAME}=${token}`,
+    `Path=/`,
+    `HttpOnly`,
+    `SameSite=Lax`,
+    `Max-Age=${maxAgeSeconds}`,
+  ].join('; ') + secure;
+}
+
+export function clearedSessionCookie(): string {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0` + secure;
+}
+
+// ---- ログイン試行の制限（あけ込み対策の最低限のレート制限） ----
+
+type ThrottleRecord = { failures: number; windowStart: number; blockedUntil: number };
+const loginThrottle = new Map<string, ThrottleRecord>();
+const MAX_LOGIN_FAILURES = 5;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_BLOCK_MS = 15 * 60 * 1000;
+
+export function loginAttemptAllowed(key: string, now = Date.now()): { allowed: boolean; retryAfterMs: number } {
+  const record = loginThrottle.get(key);
+  if (!record) return { allowed: true, retryAfterMs: 0 };
+  if (record.blockedUntil > now) return { allowed: false, retryAfterMs: record.blockedUntil - now };
+  // 解錠済み、あるいは計測ウィンドウを過ぎたら数え直し。
+  if ((record.blockedUntil > 0 && record.blockedUntil <= now) || now - record.windowStart > LOGIN_WINDOW_MS) {
+    loginThrottle.delete(key);
+  }
+  return { allowed: true, retryAfterMs: 0 };
+}
+
+export function recordLoginFailure(key: string, now = Date.now()): void {
+  const previous = loginThrottle.get(key);
+  const inWindow = previous !== undefined && now - previous.windowStart <= LOGIN_WINDOW_MS;
+  const windowStart = inWindow ? previous.windowStart : now;
+  const failures = (inWindow ? previous.failures : 0) + 1;
+  const blockedUntil = failures >= MAX_LOGIN_FAILURES ? now + LOGIN_BLOCK_MS : 0;
+  loginThrottle.set(key, { failures, windowStart, blockedUntil });
+}
+
+export function clearLoginThrottle(key?: string): void {
+  if (key) loginThrottle.delete(key);
+  else loginThrottle.clear();
+}
+
+export function mockAuthEnabled(): boolean {
+  return process.env.NODE_ENV !== 'production' && process.env.MOCK_AUTH_ENABLED === 'true';
+}
+
+/**
+ * リクエストごとの本人特定。優先順:
+ *  1. 有効なセッション Cookie（暫定管理者ログインで発行）
+ *  2. 開発・テスト専用のモック認証（production では不可）
+ * いずれでもない場合は AuthenticationError（全 API で fail-closed）。
+ */
+export function getLocalActor(request: Request): LocalActor {
+  const actor = verifySessionToken(cookieValueOf(request, SESSION_COOKIE_NAME));
+  if (actor) return actor;
+  if (mockAuthEnabled()) return { id: 'local-developer', role: 'approver' };
+  throw new AuthenticationError('A valid session is required');
+}
+
+/** Server Component 用に Cookie 値から本人特定（モック認証は適用しない）。 */
+export function actorFromSessionCookieValue(value: string | undefined): LocalActor | null {
+  return verifySessionToken(value);
 }

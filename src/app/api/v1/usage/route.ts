@@ -7,9 +7,9 @@ export const runtime = 'nodejs';
 
 // PH8（Issue #12）: 利用量サマリと AT33 結果指標。
 // token・費用はプロバイダ未検証のため null（0 にしない・HR14-05）。
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    getLocalActor();
+    getLocalActor(request);
     await ensureDatabase();
     const [toolStates, interventions, active, sessions, approvals, warnings, overLimit] = await Promise.all([
       query(`SELECT state, COUNT(*)::int AS count FROM tool_calls GROUP BY state`),

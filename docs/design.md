@@ -9,7 +9,7 @@
 
 ### 現在の構成
 
-- Next.js App Router: ダッシュボード、ローカル開発認証、内部API。
+- Next.js App Router: ダッシュボード、ローカル開発認証（production は管理者ログインのみ）、内部API。
 - PostgreSQL 16: スロット、セッション、予約、InteractionRequest、Command、Outbox、公開イベント、監査イベントを永続化。
 - Node.jsワーカー: モックセッション用outbox命令を処理。slot 5の手動ハンドオフは外部送信せず別APIで記録する。
 - SSE: DBに保存されたSessionEventを通知。切断時は15秒ごとのAPI再取得で補完。
@@ -33,7 +33,8 @@ Task開始はトランザクション内で空き枠をロックし、Session・
 
 `db/schema.sql`を`001_initial_schema`、手動ハンドオフを`002_manual_handoffs`として追跡し、PostgreSQL advisory lock下で適用する。将来の変更はversionを増やしたmigrationとして追加する。初期データは固定デモIDへのINSERTで、既存データを上書きしない。
 
-`MOCK_AUTH_ENABLED=true`は非production環境でのみ受け付ける。ローカル開発ユーザーはApprover権限を持ち、Entra ID/実RBACの代替ではない。productionでは全ローカル認証APIを拒否する。監査イベントはアプリから追記し、ダッシュボードと`GET /api/v1/audit-events`で閲覧できる。
+`MOCK_AUTH_ENABLED=true`は非production環境でのみ受け付ける。ローカル開発ユーザーはApprover権限を持ち、Entra ID/実RBACの代替ではない。productionでは全ローカル認証APIを拒否する。
+IdP 連携（Issue #48）が整うまでの過渡措置として、production では**管理者アカウント 1 名のみ**のパスワードログインを許可する。認証情報は環境変数で注入し（`AGENTSTACK_ADMIN_USERNAME`、`AGENTSTACK_ADMIN_PASSWORD_HASH`、`AGENTSTACK_SESSION_SECRET`）、リポジトリ・DB には置かない。パスワードは scrypt（N=16384, r=8, p=1）ハッシュのみを保存し、平文は残さない。セッションは HMAC-SHA256 署名付きの HttpOnly / SameSite=Lax Cookie（既定12時間、改変は復号前に拒否）で、同じ IP・ユーザー名では 15 分以内の失敗 5 回まで試行を許可する。監査イベントはアプリから追記し、ダッシュボードと`GET /api/v1/audit-events`で閲覧できる。
 
 ### 運用境界
 
@@ -56,7 +57,7 @@ Task開始はトランザクション内で空き枠をロックし、Session・
 | DB | PostgreSQL + pg + 明示SQL。競合制御はDB制約とトランザクションで実装 |
 | バックグラウンド処理 | 同一リポジトリのNode.js常駐ワーカー。外部SDK・ポーリング・outboxを担当 |
 | 画面通知 | SSE。再接続時はイベントIDとDBスナップショットで復元 |
-| 認証 | 初期モック認証はローカル開発限定。実認証は接続先/配置からQ04で選定し、Microsoft環境ではEntra IDを候補にする |
+| 認証 | 初期モック認証はローカル開発限定。production は IdP 連携までの間、環境変数で注入した管理者アカウントのみ許可。実認証は接続先/配置からQ04で選定し、Microsoft環境ではEntra IDを候補にする |
 | テスト | Vitest、PostgreSQLを使用する統合テスト、Playwright |
 | 実行環境 | 初期はローカル。後続でWebとワーカーを別プロセスとしてコンテナ配置 |
 
@@ -225,7 +226,7 @@ Playwright ChromiumとOSごとの依存が必要。過去のDev Containerの共�
 
 ### セキュリティ
 
-ローカルApproverは開発用固定identityであり、本番認証ではない。`NODE_ENV=production`ではmock authを拒否する。秘密情報を`.env.local`以外へ置かず、実サービス接続や外部操作を行わない。
+ローカルApproverは開発用固定identityであり、本番認証ではない。`NODE_ENV=production`ではmock authを拒否し、`npm run auth:generate`で生成した管理者アカウントのみ受け付ける。生成したパスワードとシークレットは`.env.local`（本番はKey Vault/Secrets Manager）にのみ置き、リポジトリへコミットしない。実サービス接続や外部操作を行わない。
 
 ### デプロイ方針（2026-11-27・意思決定者決定 DR-DEPLOY-01）
 

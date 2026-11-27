@@ -14,7 +14,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if (killSwitchActive()) {
       return NextResponse.json({ error: 'Kill switch is active: starting new sessions is stopped' }, { status: 503 });
     }
-    const actor = getLocalActor();
+    const actor = getLocalActor(request);
     await ensureDatabase();
     const { id: taskId } = await context.params;
     const idempotencyKey = request.headers.get('Idempotency-Key')?.trim();

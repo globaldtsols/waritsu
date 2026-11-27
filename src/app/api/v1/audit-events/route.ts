@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 
 export async function GET(request: Request) {
   try {
-    getLocalActor();
+    getLocalActor(request);
     await ensureDatabase();
     const requestedLimit = Number(new URL(request.url).searchParams.get('limit') ?? 30);
     const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 100) : 30;
