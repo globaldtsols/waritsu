@@ -9,8 +9,8 @@
 > [開発進捗書](development-progress.md) の 2026-11-27 記録を参照。模擬であり正式な協議記録ではない）。
 > 対象版: 要件定義書 v1.3 / 基本設計書 現行 main（`7b3db9c`）。
 >
-> **ステータス（2026-11-27）: Q01〜Q07 と Issue #4（方針 B）の人間判断をユーザー（意思決定者）よりチャットで受領（§13-1 に記録）。
-> PH5 の残りは G1 設計レビュー（§12）、Issue #5 人間検収、正式な署名記録。**
+> **ステータス（2026-11-27）: Q01〜Q07 と Issue #4（方針 B）の人間判断をユーザー（意思決定者）よりチャットで受領（§13-1 に記録）。G1 設計レビューは全 6 項目ユーザー承認（2026-11-27・§12）。
+> PH5 の残りは Issue #5 人間検収、正式な署名記録。**
 
 ## 1. 位置付け（PH5 ↔ Release Gate）
 
@@ -145,14 +145,16 @@
 
 対象版: design.md 現行（作業ブランチ）＋ db/schema.sql。レビュアーが各項目に✓/✗/コメントを記入。
 
-> 事前点検レポート（設計記載・DB・コードの対応箇所と論点を起草したもの）: [g1-design-review-precheck.md](g1-design-review-precheck.md)（2026-11-27 起草・判定欄は空欄）
+> 事前点検レポート（設計記載・DB・コードの対応箇所と論点を起草したもの）: [g1-design-review-precheck.md](g1-design-review-precheck.md)（2026-11-27 起草。**判定欄・結果欄記入済み——下記と同一**）
 
-- [ ] trust boundary（Standard UI→API→Worker→Provider の信頼境界と、Provider 側判断が効かない箇所）
-- [ ] データフロー（要求→Task→Session→ArtifactVersion→Audit の連結と Outbox 配信）
-- [ ] Human Approval（承認束縛: actionDigest・expectedVersion・interaction 期限）
-- [ ] 5 枠（slot_number 1..5 CHECK・予約トランザクション・解放条件）
-- [ ] 結果不明（commands `outcome_unknown`、冪等キー再送判定、reconcile 経路）
-- [ ] Cost boundary（費用申告の任意性、null 規定、Integration の従量課金を Core に強制しないこと）
+- [x] trust boundary（Standard UI→API→Worker→Provider の信頼境界と、Provider 側判断が効かない箇所）
+- [x] データフロー（要求→Task→Session→ArtifactVersion→Audit の連結と Outbox 配信）
+- [x] Human Approval（承認束縛: actionDigest・expectedVersion・interaction 期限）
+- [x] 5 枠（slot_number 1..5 CHECK・予約トランザクション・解放条件）
+- [x] 結果不明（commands `outcome_unknown`、冪等キー再送判定、reconcile 経路）
+- [x] Cost boundary（費用申告の任意性、null 規定、Integration の従量課金を Core に強制しないこと）
+
+**レビュー結果: 全 6 項目承認（ユーザー〔意思決定者〕2026-11-27・チャット受領＋事前レポート判定欄に ✅ 記入）。無条件承認。残論点（#25・#11・#12・revoked 状態）は Issue 管理で継続（G1 の条件ではない）。根拠箇所・論点の全対応は [g1-design-review-precheck.md](g1-design-review-precheck.md) 参照。**
 
 ### 13. R0 承認記録テンプレート（人間が記入）
 
@@ -190,5 +192,5 @@ Q06 確認: 合格（M1）（障害注入は PH7 で再確認）（承認者: �
 Q07 レビュー: RAI v1.0 承認（承認者: ユーザー 2026-11-27）
 Issue #4（P09 方針）決定: **B（現行 P09＝柔軟割当を正式方針）**（承認者: ユーザー 2026-11-27）
 Must 全件（HR13/HR14/NFR07・AT28〜34 含む）の受入条件・検証方法レビュー: 未実施
-G1 設計レビュー結果: 未実施（§12 チェックリストで実施）
+G1 設計レビュー結果: **承認（全 6 項目・無条件）**（レビュアー: ユーザー 2026-11-27。対象版 main f1a4ae4。証跡は g1-design-review-precheck.md と §12）
 ```
