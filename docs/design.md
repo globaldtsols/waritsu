@@ -1,6 +1,6 @@
 # AgentStack 汎用AIエージェントハーネス 基本設計書
 
-- 更新日：2026-11-27（要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み）
+- 更新日：2026-11-27（デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み）
 - 対応要件：[要件定義書](requirements.md) 文書版1.3（2026-11-27）
 - 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[開発指示書（フェーズごと）](development-instructions.md)。
 - 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
@@ -227,6 +227,15 @@ Playwright ChromiumとOSごとの依存が必要。過去のDev Containerの共�
 
 ローカルApproverは開発用固定identityであり、本番認証ではない。`NODE_ENV=production`ではmock authを拒否する。秘密情報を`.env.local`以外へ置かず、実サービス接続や外部操作を行わない。
 
+### デプロイ方針（2026-11-27・意思決定者決定 DR-DEPLOY-01）
+
+ユーザー（Takashi Inaba／PO・CEO）より以下の方針が決定された（チャット受領）。
+
+- **開発・動作確認**: コンテナ環境（Docker Compose）を基本とし、ローカル環境で動作確認する。**本番環境構築のフェーズまではこの方針を維持**する。
+- **ステージング・本番運用**: 実行基盤をコンテナ化して特定クラウドに依存しないアーキテクチャとし、**Azure・AWS の PaaS も活用する**。
+- **境界**: 本決定はデプロイ方針のみを扱う。認証、公開配置、複数組織対応、本番公開は従来どおり別途承認（下表の運用手順と G4 判断）を要する。Q04 方針（社内単一組織に限定・ゼロトラスト意識）は不変。
+- **未決定事項（本番環境構築フェーズ前に個別決定）**: 利用する PaaS の具体的選択（例: Azure Container Apps／AWS ECS 等）、IaC、シークレット管理、監視、ドメイン・TLS、ステージング構成の詳細。
+
 ### 将来の実接続前に確定する運用要件（未実装）
 
 正本Q01〜05の解除と人間承認後に運用手順を具体化する。現状のモックに次の機能があるとは扱わない。
@@ -363,6 +372,12 @@ Copilot Studio環境とライセンスは利用可能との申告があるが、
 状態：要件定義書 v1.3 §1.9 のProduct Decision Recordとして承認待ち。判断の正本は要件側。
 
 CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、通常の `Standard UI → AgentStack API` 経路へ介在させない。Local Runtime利用時にもUI／APIアクセスへ外部従量課金が波及し、高頻度利用・Cost independence・Runtime選択の自由を損なう構成を避けるため。将来Microsoft 365固有Channelの必要が生じ、Identity・費用・DLP／ACP・利用条件・HR13／HR14適合を検証した場合にのみOptional Integration候補として再評価する。再評価契機は料金モデル・Hosting境界・顧客価値・契約条件の変化。
+
+### 2026-11-27: コンテナ運用を基本とし、ステージング／本番はAzure・AWS PaaSを活用（DR-DEPLOY-01）
+
+状態：ユーザー（Takashi Inaba／PO・CEO）決定として受領 2026-11-27。
+
+実行基盤はコンテナ化し、特定クラウドに依存しないアーキテクチャとする。開発・動作確認は Docker Compose（ローカル）で本番環境構築のフェーズまで実施し、ステージング・本番運用では Azure・AWS の PaaS も活用する。具体的な PaaS 選択・IaC・シークレット管理・監視は本番環境構築フェーズ（G4 関連。フェーズ追加は CTO 承認）前に個別決定する。接続・課金・本番公開は別途承認という既存方針、および Q04（社内単一組織限定・ゼロトラスト意識）は不変。詳細は §5「デプロイ方針」に記録。
 
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 
