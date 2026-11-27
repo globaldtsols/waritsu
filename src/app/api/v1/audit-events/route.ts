@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { AuthenticationError, getLocalActor } from '@/server/auth';
+import { getLocalActor } from '@/server/auth';
 import { ensureDatabase, query } from '@/server/db';
+import { errorResponse } from '@/server/api';
 
 export const runtime = 'nodejs';
 
@@ -24,7 +25,6 @@ export async function GET(request: Request) {
       createdAt: row.created_at,
     })) });
   } catch (error) {
-    const status = error instanceof AuthenticationError ? 401 : 503;
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Audit history unavailable' }, { status });
+    return errorResponse(error, 'Audit history unavailable');
   }
 }

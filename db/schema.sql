@@ -99,6 +99,7 @@ CREATE TABLE IF NOT EXISTS audit_events (
 );
 
 CREATE INDEX IF NOT EXISTS session_events_timeline ON session_events(session_id, created_at, id);
-CREATE UNIQUE INDEX IF NOT EXISTS unique_seeded_session_event ON session_events(session_id, event_type, summary);
+-- #16: unique_seeded_session_event は 003_workflow.sql で撤去済み。同一 summary の再発生を
+-- 23505 で弾くだけで障害になるため、新規DBでも作らない（ここで再作成すると既存DBと乖離する）。
 CREATE INDEX IF NOT EXISTS open_interactions ON interaction_requests(state, expires_at);
 CREATE INDEX IF NOT EXISTS outbox_pending ON outbox(status, created_at);

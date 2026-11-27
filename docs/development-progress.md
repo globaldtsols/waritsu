@@ -1,6 +1,6 @@
 # agentstack 開発進捗書（フェーズごと）
 
-更新日：2026-11-26。このファイルは**現在地・残課題・フェーズ別の進捗記録**を集約した正本。2026-11-26 の四文書体系再編で旧 progress/2026-10.md・progress/2026-11.md の全記録をフェーズ別アーカイブとして**逐語で**移設した（リンク先のみ更新、本文は不改変）。過去条目は追記のみで改変しない。
+更新日：2026-11-27。このファイルは**現在地・残課題・フェーズ別の進捗記録**を集約した正本。2026-11-26 の四文書体系再編で旧 progress/2026-10.md・progress/2026-11.md の全記録をフェーズ別アーカイブとして**逐語で**移設した（リンク先のみ更新、本文は不改変）。過去条目は追記のみで改変しない。
 
 ## 記録の書き分けルール（正本・2026-11-26 四文書体系で改訂）
 
@@ -14,12 +14,12 @@
 | 残課題・バグ | GitHub Issue のみ（ドキュメントへ二重管理しない。ここへは番号参照のみ書く） |
 | PRの検証結果明細 | PR本文/コメント。このファイルへはコミット・PR番号・結果の要約のみ |
 
-## 現在地（2026-11-26）
+## 現在地（2026-11-27）
 
-- フェーズ: **PH4完了（#5の人間検収のみ PH5 ゲートで残置）**（PR #6 マージ済み）。次は **PH5（R0要件ベースライン承認）** が最上位ゲート、**PH6（CI・技術負債）** は並行着手可。→ [フェーズ計画](development-instructions.md)
-- `main` HEAD: マージコミット `0493c71`（PR #18：開発進捗ドキュメント再編とフェーズ分割、QA APPROVE・CTO承認済み。その直前が `ea54edf`＝PR #6）。
-- 直近の検証（2026-11-26・macOS環境・専用DB）: typecheck／`npm test` 17件／integration／workflow／interaction／events／e2e 6件（chrome channel）／build すべて合格。詳細は 本節下部「PH4」アーカイブ。
-- 未クローズの主要論点: R0承認（Q01〜Q05、トラッキング Issue #17。Issue #4 は reviewer枠・P09方針で Q02/Q04 の人間判断待ちのため OPEN）、Issue #5（実装マージ済み・人間検収待ち）、Issue #7〜#17。
+- フェーズ: **PH6（CI・技術負債 #7/#9/#10/#13〜#16）実装完了・PR作成中（出口ゲートの「CI初回GREEN」は未達）**。**PH5（R0承認）は意思決定支援資料（agent草案）作成済み・人間レビュー待ち＝G0未通過**、**PH4の#5人間検収**も PH5 ゲートで残置。PH5のG0が最上位ゲート。→ [フェーズ計画](development-instructions.md)
+- ブランチ: `tinaba-dev-phase5`（本PH6＋PH5草案のPR）。`main` HEAD: マージコミット `0493c71`（PR #18。その直前が `ea54edf`＝PR #6）。
+- 直近の検証（2026-11-27・macOS環境・専用DB・chrome channel）: typecheck／`npm test` 8ファイル24件／integration・workflow・interaction・events／e2e 10件／build すべて合格（詳細は本節下部「PH6（2026-11-27）」）。
+- 未クローズの主要論点: R0承認（Q01〜Q07。トラッキング Issue #17。支援資料: [R0承認支援資料](r0-approval-support.md)・[RAI影響評価v0.1](responsible-ai-impact-assessment.md)。Issue #4 は reviewer枠・P09方針で Q02/Q04 の人間判断待ちのため OPEN）、Issue #5（実装マージ済み・人間検収待ち）、Issue #7〜#17（うち #9/#10/#13〜#16 は本PRで対応予定・マージまでOPEN）。
 
 ## 残課題の所在
 
@@ -219,3 +219,39 @@ CIワークフロー（#7）、AT13子エージェント検知・隔離（#8）�
 docs/ の10文書を四文書体系（requirements.md 要件定義書・design.md 基本設計書・development-instructions.md 開発指示書（フェーズごと）・development-progress.md 開発進捗書（フェーズごと））へ統合し、旧10ファイルを削除、README 参照先を更新した（ユーザー指示 2026-11-26）。
 - 検証: 進捗の逐語アーカイブは旧 progress/2026-10・2026-11 と機械 diff で一致（リンク先置換のみ）。要件本文・旧§13チェックリスト・PH1〜PH10ゲートも base（`0493c71`）と照合し内容無変更。docs/README のローカルリンクはスクリプトで全件解決を確認。
 - レビュー経過: プリンシパルQAエンジニア PR #19 レビュー REQUEST CHANGES（P1無し、P2×1・P3×1: 旧progressへの地文参照、M2-H⇔PH対応の矛盾）→ 対応（コミット `fdc3bfd`）→ QA APPROVE。CTO齟齬レビュー REQUEST CHANGES（P1×1: アーカイブ内地の文のファイル名置換＝履歴改変、P2×1: ゲート節本文欠落、P3×1: 「内容無変更」表記の食い違い）→ 対応（コミット `5084168`）→ CTO再レビュー APPROVE（マージ前条件無し）。
+
+## PH6（CI＋技術負債 #7/#9/#10/#13〜#16）（新規追記 2026-11-27、PH5と並行）
+
+ブランチ `tinaba-dev-phase5`・1PR で対応。スコープ外: #11/#12（PH7）。
+
+- **#7 CI パイプライン**: `.github/workflows/ci.yml` 新規。push/PR(main) 起動、postgres:16.6-alpine サービス（pg_isready ヘルス）、Node24＋npm ci → **build → typecheck** → vitest → 統合スクリプト×4 → Playwright **CI側Chromium** E2E → 失敗時 trace.zip アップロード、ref 別 cancel-in-progress。CI では `E2E_BROWSER_CHANNEL` を設定しない（ローカル chrome channel 回しの排除が #7 の中核目的）。**build を typecheck より前に置いた根拠**: Next 16.3.8 の next-env.d.ts が `.next` 生成型を参照するため、fresh clone で build 前 `tsc --noEmit` は失敗する（ローカルでは `.next` 残骸で成功し、CI 相当のクリーン環境で再現確認。協議記録5参照）。
+- **#16 エラーマッピング一元化**: v1 全ルートのエラー処理を `src/server/api.ts::errorResponse` に集約（ApiError 透過／AuthenticationError→401／23505 かつ制約名が idempotency_key 関連のみ→409「Conflicting concurrent request」／その他 DB エラー→503＋フォールバック文）。マッピング前に `{sqlstate, constraint, message}` をログ。db/schema.sql の vestigial な未使用インデックス削除、未使用 `src/domain/slot-policy.ts` とテストを全参照ごと削除。
+- **#10 SSE 差分適用**: サーバ `events` ルートに `src/domain/event-stream.ts`（整列・createdAt・1秒ポーリング）、クライアントは全体置換でなく差分適用。
+- **#9 下書き復元**: interaction 下書き失敗時の入力保持と同一内容リトライの二重登録防止（WorkflowPanel 側）。
+- **#15 handoff 原因別案内**: contracts に `MANUAL_HANDOFF_MESSAGES`、UI で原因別日本語案内（CAS 競合／下書き消失等）。manual-handoff E2E の案内文言アサートを更新。
+- **#13 slot-policy 削除**: 枠の 1..5・超過防止は slot_number CHECK＋予約トランザクションで構造的に担保済み（ slot-policy は無動作の残骸。挙動不変）。
+- **新規テスト**: `src/server/api.test.ts`（errorResponse 6 パターン：23505+冪等→409／無関係 23505→503／フォールバック等）、`src/domain/event-stream.test.ts`、E2E `tests/e2e/resilience.spec.ts`（予算判断のリプレイ冪等／終了的 interaction への判断→案内＋入力保持／SSE 実時間更新／ダッシュボード 503 劣化時保持＋回復 の4本）。
+- 検証（2026-11-27・macOS・共有 Postgres・専用 e2e DB）: typecheck ✅（build 後）／vitest 8ファイル24件 ✅／統合スクリプト4本 ✅（interaction-check で 23505→409 を実ログで確認）／`next build` ✅／e2e 10件 ✅（chrome channel）。e2e 途中失敗は全て**テストコード側バグ**（①page.goto 漏れ、②`expect(async fn)`（`expect.poll` へ）、③`page.request.post` にルート glob を URL 誤用→404、④既存データで無識別だった SSE アサートを行数差分方式へ）で、製品コード側の退行はゼロ。
+- **PH6 出口ゲート状況**: 単体/統合/E2E のローカル合格 ✅。開発指示書の「CI 初回 GREEN」は**未達**（PR 後初ランで確認。合格まで #7 は OPEN 維持）。
+
+## PH5（R0 意思決定支援資料・agent 草案）（新規追記 2026-11-27）
+
+- 成果物:
+  - [R0 承認支援資料](r0-approval-support.md) — Q01〜Q07 の意思決定支援表（判断欄は意図的に空欄）、UC02 操作候補、Q02 ランタイム比較、Q03 状態マシン対照（**DDL の task 状態に設計文書 P11 の `changes_requested` が無い不一致を顕在化**）、Q04 認証/ACL 実態（mock 認証・production は fail-closed）、Q05 測定定義案、Issue #4/P09 選択肢 A/B/C、AT28〜34 カバレッジ実態、G0/G1 チェックリスト、R0 承認記録テンプレート。
+  - [Responsible AI 影響評価 v0.1](responsible-ai-impact-assessment.md) — AT34 対応初版（意図した利用／Stakeholder／Failure mode／人間監督／評価方法／既知の制約／Release Criteria／継続評価頻度案／Mitigation・No-Go 記録欄）。
+- **PH5 自体は未完了（G0 未通過）**。両文書は「agent 草案」を明記、承認は得ていない。実装・DB・runtime・実接続の変更は無し。G0 出口条件（PO・業務責任者・Security/Privacy レビュー）は人間作業のまま。
+
+### 協議記録（2026-11-27）**※エージェント内シミュレーション協議であり人間の承認ではない**
+
+ユーザー指示（「判断に迷いが出たら CTO とプロダクトマネージャーと協議」）に応じ、判断に迷った論点で CTO 役（技術・リスク視点）とプロダクトマネージャー役（業務・価値視点）をエージェント内でシミュレーション協議した。結論はいずれも**暫定案**で、確定は G0 の人間判断に委ねる（開発進捗書に協議内容を記載する指示は本書記で対応）。
+
+| # | 論点 | CTO 役の主張 | PM 役の主張 | 暫定結論（人間判断待ち） |
+|---|---|---|---|---|
+| 1 | Q05 目標数値 | 実測 baseline が無い。根拠なき数値は baseline を汚染する。Guardrail は 0 固定で確定済み | 完全に空欄では G1 のチェックリストが機能しない | 資料には**測定定義**（単位・窓・データ源）だけ提示し、Target 数値は空欄。R0 で PO が設定 |
+| 2 | Q03 `changes_requested` | 設計 P11 の状態が DDL に無い。PH6 で DDL を広げると回帰リスク。R0 後マイグレーション1本で足りる | 設計本文に存在する以上、放置は誤解を招く。Q03 の裁定項目として明示登録すべき | 不一致を Q03 表に登録。**本 PR では DDL 変更しない**。R0 裁定後の追加マイグレーションを推奨 |
+| 3 | Issue #4 reviewer 枠（P09） | A（agent 自己枠）は HR13「agent 自己回復禁止」の線が崩れる。C は追加機構が過重。B（manual 枠）は最小機構 | UC02 の検証者は人間であり B と整合。ただし reviewer の操作手順が明示できないと G1 で検証不能 | **B を推奨案**として提示、最終提案欄は空欄（PO 決定） |
+| 4 | UC02 具体的操作 | handoff 経路は「下書き→人間レビュー→**反映**→検証」で機構は既にある。「反映」まで機構化する要求は UC02 定義に無い | 「反映」自体は人間の操作（copy-paste＋人間による申告）。機構は下書きまでで足りる | 操作候補 A を提示。**「反映」は人間操作＋人間申告**と定義 |
+| 5 | CI の build/typecheck 順 | フレッシュ clone 再現で build 前 `tsc` 失敗を確認（next-env.d.ts→`.next` 生成型依存）。信頼性優先で build 先行 | ゲート速度は数分内で問題なし。早期検出の価値は失われるが軽微 | ci.yml は **build→typecheck** 順（実装済み・YAML 検証済み） |
+| 6 | Q02 初期ランタイム | MockAdapter は契約境界をテスト済み。G0 で実ランタイム選定は不要 | G0 は「何を検証するか」の承認まで。実ランタイム決定は G2 前で良い | **Mock ベースライン維持**、実ランタイム選定は G2 前へ繰越し（PO 判断待ち） |
+
+> 注: 上記は承認記録ではない。R0 承認記録は r0-approval-support.md §13 のテンプレートに人間が記入する。

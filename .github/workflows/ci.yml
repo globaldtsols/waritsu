@@ -1,0 +1,105 @@
+# Issue #7: ローカルでしか検証できなかった E2E を CI 側 Chromium で必須化し、
+# 全チェックを PR ごとに機械的に通すゲートにする。
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一リファレンスの古い実行は次の push/PR 更新で優先上書き（チェックの取り違え防止）。
+concurrency:
+  group: ci-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: typecheck / unit / integration / build / e2e (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        # ローカル運用と同じ postgres:16.6-alpine（docs/design.md の PostgreSQL 16 準拠）。
+        image: postgres:16.6-alpine
+        env:
+          POSTGRES_DB: workstack
+          POSTGRES_USER: workstack
+          POSTGRES_PASSWORD: workstack_local_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U workstack -d workstack"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+
+    env:
+      DATABASE_URL: postgresql://workstack:workstack_local_only@localhost:5432/workstack
+      MOCK_AUTH_ENABLED: 'true'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # README の必要環境（Node.js 24 / npm 11）に合わせる。
+          node-version: 24
+
+      # npm run 系のスクリプトは --env-file=.env.local を必須とするため、
+      # リポジトリに同梱しない .env.local を CI でも同等内容で生成する。
+      - name: Generate .env.local
+        run: |
+          {
+            echo "DATABASE_URL=$DATABASE_URL"
+            echo "MOCK_AUTH_ENABLED=true"
+          } > .env.local
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      # 先に build を走らせて .next 型の生成（next-env.d.ts が参照する .next/types 等）を
+      # 作ってから型チェックする。fresh クローンで .next が無いと tsc は解決できない。
+      - name: Production build
+        run: npm run build
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests (Vitest)
+        run: npm test
+
+      - name: PostgreSQL constraint check
+        run: npm run test:integration
+
+      - name: Workflow check
+        run: npm run test:workflow
+
+      - name: Interaction check
+        run: npm run test:interaction
+
+      - name: Event stream check
+        run: npm run test:events
+
+      # E2E は CI 側で公式 Chromium をインストールして実行する（#7 の主目的）。
+      # ローカル用の E2E_BROWSER_CHANNEL は一切設定せず、同梱 Chromium を使う。
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright E2E (Chromium)
+        run: npm run test:e2e
+
+      - name: Upload Playwright traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/**/trace.zip
+          retention-days: 7
+          if-no-files-found: ignore

@@ -34,6 +34,8 @@ import {
   syncManualHandoff,
   type ManualHandoffSnapshot,
 } from '@/domain/manual-handoff-sync';
+import { MANUAL_HANDOFF_MESSAGES } from '@/contracts/manual-handoff';
+import { applyStreamEvent } from '@/domain/event-stream';
 
 type ViewId = 'overview' | 'sessions' | 'workflow' | 'tasks' | 'activity';
 type Interaction = {
@@ -242,15 +244,19 @@ export function Dashboard() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState('');
 
-  async function refreshDashboard() {
+  // 取得結果を返す。失敗時の原因判別など、直後の状態を参照したい呼び出し側が使う（#15）。
+  async function refreshDashboard(): Promise<DashboardData | null> {
     try {
       const response = await fetch('/api/v1/dashboard', { cache: 'no-store' });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? 'ダッシュボードを読み込めません');
-      setData(body as DashboardData);
+      const next = body as DashboardData;
+      setData(next);
       setError('');
+      return next;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '接続できません');
+      return null;
     } finally {
       setLoading(false);
     }
@@ -258,6 +264,8 @@ export function Dashboard() {
 
   useEffect(() => {
     let active = true;
+    let debounce: number | null = null;
+    let source: EventSource;
     const load = async () => {
       try {
         const response = await fetch('/api/v1/dashboard', { cache: 'no-store' });
@@ -273,14 +281,49 @@ export function Dashboard() {
         if (active) setLoading(false);
       }
     };
+    // #10: 'update' はイベント1件分の全フィールドを持つ diff。全取得せずタイムラインへ
+    // 差分適用する。切断中は EventSource が Last-Event-ID を持って自動再接続し、サーバーが
+    // 取りこぼし行を送り返すのでタイムラインは全体再読み込みなしに復元できる。
+    // slots/キュー等の差分に含まれない集約は 2s デバウンスの全体取得で更新する。
+    const connect = (): EventSource => {
+      const es = new EventSource('/api/v1/events');
+      es.onopen = () => setStreamConnected(true);
+      es.onerror = () => setStreamConnected(false);
+      es.addEventListener('update', (event: Event) => {
+        const message = event as MessageEvent;
+        let item: TimelineEvent | null = null;
+        try {
+          const parsed = JSON.parse(message.data) as TimelineEvent;
+          if (typeof parsed.id === 'number' && typeof parsed.createdAt === 'string') item = parsed;
+        } catch {
+          item = null;
+        }
+        if (item) {
+          const applied = item;
+          setData((prev) => (prev ? { ...prev, events: applyStreamEvent(prev.events, applied) } : prev));
+        } else {
+          void load(); // ペイロードが不正なら全体の再取得で収斂させる
+        }
+        if (debounce) window.clearTimeout(debounce);
+        debounce = window.setTimeout(() => {
+          debounce = null;
+          void load();
+        }, 2000);
+      });
+      es.addEventListener('status', () => { void load(); }); // degraded 通知は全体取得
+      return es;
+    };
     void load();
-    const source = new EventSource('/api/v1/events');
-    source.onopen = () => setStreamConnected(true);
-    source.onerror = () => setStreamConnected(false);
-    source.addEventListener('update', () => { void load(); });
-    const interval = window.setInterval(() => { void load(); }, 15000);
+    source = connect();
+    const interval = window.setInterval(() => {
+      // サーバー停止などで EventSource が恒久クローズしたら再接続し、全体取得で
+      // クローズ〜再接続間の穴を埋める（閉じた瞬間は通知されないため定期点検する）。
+      if (source.readyState === EventSource.CLOSED) source = connect();
+      void load();
+    }, 15000);
     return () => {
       active = false;
+      if (debounce) window.clearTimeout(debounce);
       source.close();
       window.clearInterval(interval);
     };
@@ -333,10 +376,25 @@ export function Dashboard() {
     }
   }
 
+  // #9: 送信失敗後に画面を閉じ→再開いたとき、保留中の pendingIntent（最後に失敗した
+  // 同じリクエスト）から入力内容を復元する。閉じた直後に消えるだけだと #5 の
+  // 「入力内容は保持」がモーダル閉じで無意味になるため。他の interaction の開き直しは
+  // 常に初期化（他人向けの回答下書きを流用しない）。
   function openInteraction(interaction: Interaction) {
+    const answersPath = `/api/v1/interactions/${interaction.id}/answers`;
+    const decisionsPath = `/api/v1/interactions/${interaction.id}/decisions`;
+    const intent = pendingIntent.current;
+    let saved: { answer?: unknown; reason?: unknown } | null = null;
+    if (intent && (intent.path === answersPath || intent.path === decisionsPath)) {
+      try {
+        saved = JSON.parse(intent.body) as { answer?: unknown; reason?: unknown };
+      } catch {
+        saved = null;
+      }
+    }
     setSelectedOption('');
-    setWrittenAnswer('');
-    setDecisionReason('');
+    setWrittenAnswer(intent?.path === answersPath ? String(saved?.answer ?? '') : '');
+    setDecisionReason(intent?.path === decisionsPath ? String(saved?.reason ?? '') : '');
     setActiveInteractionId(interaction.id);
   }
 
@@ -520,6 +578,7 @@ export function Dashboard() {
           faultInjection,
         }, 'Tool実行の承認要求を作成しました。要対応キューで判断してください。')}
         onReconcile={(call) => void submitAction(`/api/v1/tool-calls/${call.id}/reconcile`, {}, '結果不明のTool実行を照合しました。再送はしていません。')}
+        onRefresh={refreshDashboard}
         busy={busy}
       />}
       {toast && <div className="toast" role="status"><Check size={15} />{toast}</div>}
@@ -686,7 +745,7 @@ function InteractionDialog({
   );
 }
 
-function SessionDialog({ slot, events, onClose, onComplete, toolCalls, onProposeTool, onReconcile, busy }: {
+function SessionDialog({ slot, events, onClose, onComplete, toolCalls, onProposeTool, onReconcile, onRefresh, busy }: {
   slot: Slot;
   events: TimelineEvent[];
   onClose: () => void;
@@ -694,6 +753,7 @@ function SessionDialog({ slot, events, onClose, onComplete, toolCalls, onPropose
   toolCalls: ToolCall[];
   onProposeTool: (faultInjection: 'none' | 'outcome_unknown') => void;
   onReconcile: (call: ToolCall) => void;
+  onRefresh: () => Promise<DashboardData | null>;
   busy: boolean;
 }) {
   const session = slot.session;
@@ -726,7 +786,7 @@ function SessionDialog({ slot, events, onClose, onComplete, toolCalls, onPropose
               </div>}
             </section>
           )}
-          {slot.mode === 'manual' && session && <ManualHandoffPanel sessionId={session.id} handoff={slot.manualHandoff} />}
+          {slot.mode === 'manual' && session && <ManualHandoffPanel sessionId={session.id} handoff={slot.manualHandoff} onRefresh={onRefresh} />}
           <div className="section-heading" style={{ marginTop: 19 }}><h3 className="section-title"><Activity size={14} /> イベント時系列</h3><span className="kind-label">公開イベント</span></div>
           {events.length ? <div className="panel-body">{events.map((event) => <div className="activity-row" key={event.id}><span className="activity-icon"><CheckCheck size={13} /></span><span className="activity-copy"><span className="activity-message">{event.summary}</span><span className="activity-meta">{formatTime(event.createdAt)} · {event.source === 'manual' ? '手動確認' : 'デモデータ'}</span></span></div>)}</div> : <div className="empty-state">このセッションのイベントはまだありません。</div>}
           <p className="dialog-note">終了操作はモックセッション専用です。DBに終了根拠が記録されるまでは、この枠を再利用しません。</p>
@@ -737,7 +797,21 @@ function SessionDialog({ slot, events, onClose, onComplete, toolCalls, onPropose
   );
 }
 
-function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff: Slot['manualHandoff'] }) {
+// #15: 同じ 409 でも原因が違えば対応が違い、CAS 競合のような「取り込み」誘導は他の原因に
+// は誤り。サーバーの wire メッセージ（contracts/manual-handoff.ts で管理）を受け取り、
+// ここで原因別の日本語 notice に翻訳する。
+const MANUAL_HANDOFF_CAS_NOTICE =
+  '表示中の稿がサーバー版より古いため保存が拒否されました。ページのリロードは不要です。上に表示された「サーバー上の最新の稿」を取り込んでから保存し直してください。';
+const MANUAL_HANDOFF_UI_NOTICES: Record<string, string> = {
+  [MANUAL_HANDOFF_MESSAGES.sessionNotFound]: '対象セッションが見つかりません。開始前か、整理済みかもしれません。',
+  [MANUAL_HANDOFF_MESSAGES.released]: 'このセッションは解放済みのため、返信案を保存できません。',
+  [MANUAL_HANDOFF_MESSAGES.unsupported]: 'この枠は手動ハンドオフの対象外です。',
+  [MANUAL_HANDOFF_MESSAGES.draftChanged]: '稿の内容が変更されています。現在の稿を保存してからコピー・反映申告を行ってください。',
+  [MANUAL_HANDOFF_MESSAGES.notCopied]: 'コピー済みの稿のみ反映申告できます。先にコピーしてください。',
+  [MANUAL_HANDOFF_MESSAGES.conflictKeyReuse]: 'この操作は別の内容で送信済みです。入力内容を確認し、新しい操作として実行してください。',
+};
+
+function ManualHandoffPanel({ sessionId, handoff, onRefresh }: { sessionId: string; handoff: Slot['manualHandoff']; onRefresh: () => Promise<DashboardData | null> }) {
   const [draft, setDraft] = useState(handoff?.draftText ?? '');
   const [version, setVersion] = useState(handoff?.version ?? 0);
   const [savedText, setSavedText] = useState(handoff?.draftText ?? '');
@@ -864,19 +938,32 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
       pendingIntent.current = { body: bodyJson, key: idempotencyKey };
       const message = error instanceof Error ? error.message : '手動ハンドオフに失敗しました';
       const status = typeof (error as Error & { status?: unknown }).status === 'number' ? (error as Error & { status: number }).status : 0;
-      // 保持済みの快照が競合を説明できるか（＝表示中の稿の版よりサーバー版が新か）。
-      const conflict = serverSnapshot && serverSnapshot.version > version ? serverSnapshot : null;
-      if (status === 409) {
-        // CAS 競合＝表示中の稿では書き込めない。「自分の稿を保持」で消していた preview を
-        // 直ちに再表面化させ、notice が存在しないボタンを指示し続けない。快照がまだ
-        // 競合を説明できない場合は、更新着信後の sync で自動的に再表面化する。
-        dismissedVersion.current = null;
-        if (conflict) {
-          setIncoming(conflict);
-          setNotice(message);
+      // #15: 原因判別はクロージャの閉じ込み値では行わない。fetch 中に他ウィンドウが
+      // 前進している可能性があり、その場合 render 時点の serverSnapshot は古い。
+      // 失敗時にだけ再取得して最新の版で判定する（リロードではなく API 再取得）。
+      const refreshed = status >= 400 ? await onRefresh() : null;
+      const latest = refreshed?.slots.find((item) => item.session?.id === sessionId)?.manualHandoff ?? null;
+      const latestSnapshot: ManualHandoffSnapshot | null = latest ? {
+        draftText: latest.draftText,
+        savedAt: latest.savedAt ?? null,
+        copiedAt: latest.copiedAt ?? null,
+        reportedAppliedAt: latest.reportedAppliedAt ?? null,
+        version: latest.version,
+      } : null;
+      dismissedVersion.current = null;
+      if (status === 409 && message === MANUAL_HANDOFF_MESSAGES.stale) {
+        // CAS 競合：サーバー稿の preview をこの画面に再表面化し（「自分の稿を保持」で
+        // 消していても必ず）、取り込みだけで復帰できるよう案内する。
+        if (latestSnapshot && latestSnapshot.version > version) {
+          setIncoming(latestSnapshot);
+          setNotice(MANUAL_HANDOFF_CAS_NOTICE);
         } else {
-          setNotice(`${message} ${MANUAL_HANDOFF_STALE_NOTICE}`);
+          setNotice(`${MANUAL_HANDOFF_CAS_NOTICE} ${MANUAL_HANDOFF_STALE_NOTICE}`);
         }
+      } else if (status >= 400 && MANUAL_HANDOFF_UI_NOTICES[message]) {
+        // 版ずれない原因（解放済み・対象外・手順順等）で「競合・取り込み」 wording を
+        // 混ぜず、その場でできる操作だけを案内する。
+        setNotice(MANUAL_HANDOFF_UI_NOTICES[message]);
       } else {
         setNotice(message);
       }
@@ -914,11 +1001,26 @@ function ManualHandoffPanel({ sessionId, handoff }: { sessionId: string; handoff
   );
 }
 
+// #9: ダッシュボード↔企画・要件などの view 切替で WorkflowPanel が unmount しても
+// 未送信の入力を失わない。サーバー未保存の草稿なので localStorage には書かず、
+// ページリロード（ブラウザ再起動相当）では意図的に失う。
+const workflowInputDraft = {
+  goal: '',
+  constraints: '',
+  revising: null as string | null,
+  revision: '',
+};
+
 function WorkflowPanel({ artifacts, busy, onSubmit }: { artifacts: ArtifactVersion[]; busy: boolean; onSubmit: (path: string, payload: object, message: string) => Promise<boolean> }) {
-  const [goal, setGoal] = useState('');
-  const [constraints, setConstraints] = useState('');
-  const [revising, setRevising] = useState<string | null>(null);
-  const [revision, setRevision] = useState('');
+  const [goal, goalState] = useState(workflowInputDraft.goal);
+  const [constraints, constraintsState] = useState(workflowInputDraft.constraints);
+  const [revising, revisingState] = useState(workflowInputDraft.revising);
+  const [revision, revisionState] = useState(workflowInputDraft.revision);
+  // 各 setter はモジュール草稿へ write-through し、unmount 後も値を残す。
+  const setGoal = (value: string) => { workflowInputDraft.goal = value; goalState(value); };
+  const setConstraints = (value: string) => { workflowInputDraft.constraints = value; constraintsState(value); };
+  const setRevising = (value: string | null) => { workflowInputDraft.revising = value; revisingState(value); };
+  const setRevision = (value: string) => { workflowInputDraft.revision = value; revisionState(value); };
   const latest = artifacts.filter((version, index) => artifacts.findIndex((item) => item.artifactId === version.artifactId) === index);
 
   // 成功時のみ入力欄をクリアする。失敗時はサーバーが保持している内容をそのまま残し、

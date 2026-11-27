@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { AuthenticationError, getLocalActor } from '@/server/auth';
+import { getLocalActor } from '@/server/auth';
 import { ensureDatabase, query } from '@/server/db';
+import { errorResponse } from '@/server/api';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -44,15 +45,34 @@ export async function GET(request: Request) {
           if (closed || polling) return;
           polling = true;
           try {
-            const rows = await query<{ id: string; event_type: string }>(
-              'SELECT id, event_type FROM session_events WHERE id > $1 ORDER BY id LIMIT 100',
+            // #10: ペイロードはタイムライン1件分の全フィールドを持つ diff。
+            // クライアントは受信行をそのまま events に差分適用でき、 disconnect 後の
+            // Last-Event-ID 追い上げでも再取得が不要。kind は契約互換のため残す。
+            const rows = await query<{
+              id: string; session_id: string; event_type: string; summary: string;
+              source: string; created_at: Date; role_label: string;
+            }>(
+              `SELECT ev.id, ev.session_id, ev.event_type, ev.summary, ev.source,
+                 ev.created_at, sl.label AS role_label
+               FROM session_events ev
+               JOIN sessions se ON se.id = ev.session_id
+               JOIN agent_slots sl ON sl.slot_number = se.slot_number
+               WHERE ev.id > $1 ORDER BY ev.id LIMIT 100`,
               [cursor],
             );
             // query 中に cancel されたなら、その tick は何も出さない。
             if (closed) return;
             for (const row of rows.rows) {
               cursor = Number(row.id);
-              safeEnqueue(`id: ${row.id}\nevent: update\ndata: ${JSON.stringify({ kind: row.event_type })}\n\n`);
+              safeEnqueue(`id: ${row.id}\nevent: update\ndata: ${JSON.stringify({
+                id: Number(row.id),
+                kind: row.event_type,
+                sessionId: row.session_id,
+                summary: row.summary,
+                source: row.source,
+                createdAt: row.created_at,
+                roleLabel: row.role_label,
+              })}\n\n`);
               if (closed) return;
             }
             if (Date.now() - lastHeartbeat > 15000) {
@@ -79,7 +99,6 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
-    const status = error instanceof AuthenticationError ? 401 : 503;
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Event stream unavailable' }, { status });
+    return errorResponse(error, 'Event stream unavailable');
   }
 }
