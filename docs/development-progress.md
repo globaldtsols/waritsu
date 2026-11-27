@@ -16,7 +16,7 @@
 
 ## 現在地（2026-11-27）
 
-- フェーズ: **PH6（CI・技術負債 #7/#9/#10/#13〜#16）実装完了・PR作成中（出口ゲートの「CI初回GREEN」は未達）**。**PH5（R0承認）は意思決定支援資料（agent草案）作成済み・人間レビュー待ち＝G0未通過**、**PH4の#5人間検収**も PH5 ゲートで残置。PH5のG0が最上位ゲート。→ [フェーズ計画](development-instructions.md)
+- フェーズ: **PH6（CI・技術負債 #7/#9/#10/#13〜#16）実装完了・PR #23・CI初回GREEN達成（2026-11-27・run 45934638404・CI側Chromium E2E 10件）→ QA/CTO レビュー待ち**。**PH5（R0承認）は意思決定支援資料（agent草案）作成済み・人間レビュー待ち＝G0未通過**、**PH4の#5人間検収**も PH5 ゲートで残置。PH5のG0が最上位ゲート。→ [フェーズ計画](development-instructions.md)
 - ブランチ: `tinaba-dev-phase5`（本PH6＋PH5草案のPR）。`main` HEAD: マージコミット `0493c71`（PR #18。その直前が `ea54edf`＝PR #6）。
 - 直近の検証（2026-11-27・macOS環境・専用DB・chrome channel）: typecheck／`npm test` 8ファイル24件／integration・workflow・interaction・events／e2e 10件／build すべて合格（詳細は本節下部「PH6（2026-11-27）」）。
 - 未クローズの主要論点: R0承認（Q01〜Q07。トラッキング Issue #17。支援資料: [R0承認支援資料](r0-approval-support.md)・[RAI影響評価v0.1](responsible-ai-impact-assessment.md)。Issue #4 は reviewer枠・P09方針で Q02/Q04 の人間判断待ちのため OPEN）、Issue #5（実装マージ済み・人間検収待ち）、Issue #7〜#17（うち #9/#10/#13〜#16 は本PRで対応予定・マージまでOPEN）。
@@ -234,6 +234,7 @@ docs/ の10文書を四文書体系（requirements.md 要件定義書・design.m
 - 検証（2026-11-27・macOS・共有 Postgres・専用 e2e DB）: typecheck ✅（build 後）／vitest 8ファイル24件 ✅／統合スクリプト4本 ✅（interaction-check で 23505→409 を実ログで確認）／`next build` ✅／e2e 10件 ✅（chrome channel）。e2e 途中失敗は全て**テストコード側バグ**（①page.goto 漏れ、②`expect(async fn)`（`expect.poll` へ）、③`page.request.post` にルート glob を URL 誤用→404、④既存データで無識別だった SSE アサートを行数差分方式へ）で、製品コード側の退行はゼロ。
 - **PH6 出口ゲート状況**: 単体/統合/E2E のローカル合格 ✅。開発指示書の「CI 初回 GREEN」は**未達**（PR 後初ランで確認。合格まで #7 は OPEN 維持）。
 - CI 初回調査（2026-11-27・PR #23・run 45934427017）: build/typecheck/単体/統合4本まで**全て CI 上で合格**。`Install Playwright Chromium` のみ失敗で、原因は `ubuntu-latest`（Ubuntu 26.04）に対する Playwright 1.56.1 の未対応（`ERROR: Playwright does not support chromium on ubuntu26.04-x64`）。→ **`runs-on: ubuntu-24.04`（LTS）へ固定**（yml 内に根拠コメント。Playwright が 26.04 をサポートしたら戻す＝Issue #7 更新条件）。
+- **CI GREEN 記録（2026-11-27・PR #23・run 45934638404・commit 8a06a55）**: 全ステップ ✅。build→typecheck→単体→統合4本→**CI側Chromium E2E 10 passed（51.9s）**。runner は ubuntu-24.04 固定。これで **PH6 出口ゲートの「CI 初回 GREEN」は達成**。残は QA/CTO レビュー（人間工程）。
 
 ## PH5（R0 意思決定支援資料・agent 草案）（新規追記 2026-11-27）
 
