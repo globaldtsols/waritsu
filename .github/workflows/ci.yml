@@ -99,6 +99,10 @@ jobs:
       - name: Adapter contract check
         run: npm run test:contract
 
+      # Strata 未設定環境（現行の全 CI 環境）ではスクリプト自身が SKIPPED で exit 0（#40）。
+      - name: Strata contract probe (skips when unconfigured)
+        run: npm run test:contract:strata
+
       - name: Kill switch check
         run: npm run test:kill
 

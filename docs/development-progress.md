@@ -510,3 +510,21 @@ CTO 技術ノート:
 
 - CTO 実装方針案（人間承認前）: 実認証は Entra ID OIDC。ログイン時の `groups` クレーム（または Microsoft Graph 照会）を actorId の Project/role マッピングに利用し、PH7（#11）の role ACL に接続。preview 参加可否は「指定グループの所属」で判定する。
 - 運用開始前の確定事項: 具体的な対象グループ（グループ名または OID）、preview 期間・対象範囲。これらは #40 の実施直前まで継続確認事項とする。
+
+## 決定記録（2026-11-28 第7弾・#40 ブロッカー4 方式確定と Strata 実装着手）
+
+**IdP 連携方式（PO・CEO Takashi Inaba, 2026-11-28）**: 上流 IdP は SAML 連携を想定した上で、**方式 (a) Entra ID を IdP ゲートウェイとする構成**を承認。
+
+- 上流 IdP → Entra ID へ SAML フェデレーション、Entra ID → AgentStack は OIDC（グループクレーム付きトークン）
+- ユーザー→グループ割当 = IdP 側、グループ→ロールマッピング = AgentStack 側、ロール→LLM プロバイダ許可リスト = AgentStack（fail-closed）
+- グループ→ロール→LLM 許可リストの詳細設計・実装は **#48** で管理（PH7 ACL 拡張、監査ログ、契約テストマトリクスを完了条件とする）
+
+**Strata プロバイダ実装着手（PO 承認済みの範囲で実施）**:
+
+- 能力表に `strata_onprem` を追加（承認済み初期値: start/answer/approval_decision/complete/tool_call/reconcile/usage = conditional、child_agents = unverified。実契約試験 PASS もって supported へ更新する）
+- `src/contracts/strata-client.ts`: OpenAI 互換の最小クライアント（API キー非ログ・タイムアウト/中断対応・失敗時は例外で outcome_unknown 経路に委ねる）
+- `scripts/strata-contract-check.ts` + `npm run test:contract:strata`: 合否基準①能力表 completeness、②必須 PASS（function calling / usage token 非ゼロ / abort 意味論）を確認するプローブを実装。環境変数 `AGENTSTACK_STRATA_BASE_URL`/`AGENTSTACK_STRATA_API_KEY`/`AGENTSTACK_STRATA_MODEL` 未設定時は SKIPPED（exit 0）
+- CI に Strata probe ステップを追加（未設定環境では自動スキップ）
+- 実契約テスト（HR13 自動承認なし・実フォールト注入・残余リスク PO 承認を含む④）は Strata エンドポイント URL とテスト用 API キーの提供後に実施
+
+**CI 補足**: PR #47（第6弾ドキュメント）で e2e resilience テスト 1 件が flakes（docs のみの変更）。再実行で緑を確認しマージ（main 5712b8f）。同じ resilience テストが PR #49 でも再発したため、送信成功後の状態反映待ちタイムアウトを 20s に拡大する e2e 強化を同 PR に含めた（ローカル e2e 10 件緑）。

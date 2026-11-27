@@ -46,7 +46,8 @@ test('failed decision input survives closing and reopening the dialog', async ({
   await page.getByRole('dialog').getByRole('button', { name: '5 ACUを承認する' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   // 成功後は同一 interaction は「処理中」の無効ボタンになり、開き直しできない。
-  await expect(item.getByRole('button', { name: '処理中' })).toBeDisabled();
+  // ワーカー処理→SSE 反映の遅延で CI では 5s 超があるため猶予を広げる（#47/#49 の e2e flake）。
+  await expect(item.getByRole('button', { name: '処理中' })).toBeDisabled({ timeout: 20000 });
 });
 
 // #9: ダッシュボード↔企画・要件の view 切替（コンポーネントの unmount）でも

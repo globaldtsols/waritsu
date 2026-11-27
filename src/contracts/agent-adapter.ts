@@ -33,6 +33,13 @@ export const providerCapabilities: Record<string, Record<Capability, CapabilityS
     start: 'unsupported', answer: 'unsupported', approval_decision: 'unsupported', complete: 'unsupported',
     tool_call: 'unsupported', reconcile: 'unsupported', child_agents: 'unsupported', usage: 'unsupported',
   },
+  // strata_onprem: オンプレ Strata（OpenAI 互換・ホスト型接続、#40・PO 承認 2026-11-28）。
+  // 初期値は承認済み能力表（未計測を supported/0 で偽らない・HR14-05）。
+  // 各セルは scripts/strata-contract-check.ts の実環境契約試験 PASS をもって supported に更新する。
+  strata_onprem: {
+    start: 'conditional', answer: 'conditional', approval_decision: 'conditional', complete: 'conditional',
+    tool_call: 'conditional', reconcile: 'conditional', child_agents: 'unverified', usage: 'conditional',
+  },
   github_copilot_sdk: unverified,
   devin: unverified,
   microsoft_foundry: unverified,
