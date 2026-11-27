@@ -424,6 +424,11 @@ docs/ の10文書を四文書体系（requirements.md 要件定義書・design.m
 - **Issue #25 クローズ**（2026-11-27）: `changes_requested` は migration 003 L45・dashboard・reviews/start/dependencies ルート・workflow-check L165 で統一済みと確認（クローズコメントに証拠列挙）。
 - **Issue #40 起案**: PH10/M3 実ランタイムゲート。ブロッカー（実ランタイム最終承認・接続範囲・認証情報・M2-H 確認・Limited preview 計画承認）と実施タスク一覧を明記。#36 と連動。
 
+### CI フラつき対応（#41）
+
+- PR #41 の CI 1 回目attemptで「Fault injection check」が失敗（子プロセスが outbox を 20s 以内に claim できず）。再実行では成功するため、既存のフラつきと判別（本 PR の変更とは無関係）。原因は CI コールドスタートで `fault-injection-child` の単発 claim が 1 回空振りすると即終了してしまうこと。
+- 対策: 子を「1 件処理できるまで 100ms 間隔で再試行」に変更、親の claim 待ちを 20s→40s に拡大。親はハング中に必ず SIGKILL するためシナリオ意味は不変。ローカル再実行で通過確認済み。
+
 ### 残課題（実環境ゲート＝#40 に集約）
 
 - 実環境での契約試験／障害注入／kill switch 訓練／Limited preview 実施記録、残存リスクの PO・CEO 承認。

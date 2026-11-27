@@ -78,7 +78,9 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   }
 
   // outbox 行がトランザクション内でロック（＝ワーカーが claim 済み）になるまで待つ。
-  async function waitForClaim(commandId: string, timeoutMs = 20000) {
+  // CI のコールドスタート（子プロセスの tsx 起動＋pg 接続）で遅くなることがあるため
+  // 20s → 40s（#41 のフラつき対応。正常時は数秒で claim される）。
+  async function waitForClaim(commandId: string, timeoutMs = 40000) {
     const checker = new Client({ connectionString: testUrl });
     await checker.connect();
     try {
