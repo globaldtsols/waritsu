@@ -443,3 +443,33 @@ docs/ の10文書を四文書体系（requirements.md 要件定義書・design.m
   - エンドポイントが**LLM 推論のみ**（chat/completions 互換）を提供する場合、エージェント実行ループは AgentStack 側にある。人間承認・取消の境界は AgentStack に残るため HR13/HR14 リスクは低く、契約試験は能力表 4 項目（tool 実行／状態通知／取消／費用申告）と HR13 境界（Provider 側 Approve が効かないこと）をそのまま合否条件に適用できる。
   - エンドポイントが**エージェント級の自律実行**（プロバイダー側で自動進行）を含む場合、「Provider 側に自動承認がない」ことが契約試験の必須 PASS 条件になる（HR13）。
 - **ブロッカー1 の残りの必要事項**: 対象ランタイム名＋バージョン（Strata 等の対象版）、接続範囲・認証情報の扱い、能力申告、費用上限（P13 暫定値の実値）、契約試験合否基準の承認。
+
+## 追加決定記録（2026-11-28 第2弾・#40 ブロッカー1）
+
+### 確定（PO・CEO Takashi Inaba, 2026-11-28）
+
+| 項目 | 決定 |
+|---|---|
+| 1. 対象ランタイム | **オンプレの Strata（最新バージョン）** ※契約試験実施時点のバージョン番号を固定して記録する |
+| 2. 認証 | **API キー認証**。実装方針案: 環境変数のみ（リポジトリ非保持）、ログ・監査イベントにキー値を記録しない、スコープ最小のキー、失効時はキルスイッチ発動→キー再発行（この運用詳細は CTO 提案＝人間承認前） |
+| 4. 費用上限 | **オンプレ LLM のため金銭費用の上限は設けない**。ただし PH8 の時間制約（max_active_minutes）と token 量記録は運用監視目的で維持（課金目的ではない）。cost 未取得を 0 で偽らない方針（HR14-05）は不変 |
+
+### 提案中（人間承認待ち）
+
+**3. Strata の能力宣言（`strata_onprem` provider 新設想定・8 能力）**
+
+| 能力 | 初期宣言 | 根拠・検証方法（契約試験で確定） |
+|---|---|---|
+| start / answer / approval_decision / complete | conditional | 実行ループは AgentStack 側。承認系は Provider に bypass 経路なし＝HR13 成立を契約試験で検証 |
+| tool_call | conditional | Strata が OpenAI 互換の function calling を返せるか。可→supported、不可→tool_call 要タスクは起動拒否 |
+| reconcile | conditional | リクエストのステートレス性・再送冪等性を実環境で検証 |
+| child_agents | unverified→試験後 | Adapter 申告フック（PH9 設計）を Strata アダプターでも実装。申告漏れ監査は #36 |
+| usage | conditional | OpenAI 互換レスポンスの `usage` フィールド（token 数）が返るか。cost は on-prem で該当なし→cost は「未取得」で記録 |
+
+※現行政策どおり、契約試験で緑になったセルのみ `supported` に更新する（PH9 基準②）。
+**5. 契約試験の合否基準（#40 実施前に承認）**
+
+1. 能力表の completeness（strata × 8 能力の欠損なし）
+2. 必須 PASS: ①function calling（tool_call）／②`usage`（token）／③取消＝client 側 abort 後の台帳整合性／④タイムアウト・結果不明・順序逆転の実環境障害注入／⑤HR13＝Provider 側 Approve 経路なし＋無権限 actor の判断 API 拒否／⑥HR14-05＝usage 未取得を 0 にしない
+3. `scripts/contract-check.ts` に strata シナリオ追加・CI 緑
+4. 以上全項目 PASS ＋残存リスクの PO 承認で合格とする
