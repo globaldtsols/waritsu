@@ -49,7 +49,7 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 ## アーキテクチャ
 
-技術構成の**正本は[基本設計書](docs/design.md)**です。ここにある UML（UML 部署図）はその要約であり、設計書の改訂と同期して更新します。図のソースは PlantUML（`docs/images/*.puml`）で、Java と PlantUML（例: `curl -LO https://github.com/plantuml/plantuml/releases/download/v1.2025.8/plantuml-1.2025.8.jar`）を用意すれば `cd docs/images && java -jar plantuml-1.2025.8.jar -tpng architecture-*.puml` でコミット済みの PNG を再生成できます。
+技術構成の**正本は[基本設計書](docs/design.md)**です。ここにある UML（UML 部署図）はその要約であり、設計書の改訂と同期して更新します。図のソースは PlantUML（`docs/images/*.puml`）で、リポジトリルートで `curl -LO https://github.com/plantuml/plantuml/releases/download/v1.2025.8/plantuml-1.2025.8.jar` を実行後、`java -jar plantuml-1.2025.8.jar -tpng docs/images/architecture-*.puml` でコミット済みの PNG を再生成できます（PNG は puml と同じ `docs/images/` に出力され、コミット対象は PNG と puml のみです）。
 
 ### 現行構成（ローカル検証・モック実装）
 

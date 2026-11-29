@@ -1,6 +1,6 @@
 ' AgentStack ステージング／本番 UML デプロイ図（目標構成・DR-DEPLOY-01 提案・未実装）
 ' 正本: docs/design.md §5「デプロイ方針」。
-' 再生成（PNG と SVG は別実行が必要）: java -jar plantuml.jar -tpng architecture-*.puml && java -jar plantuml.jar -tsvg architecture-*.puml
+' 再生成: README「アーキテクチャ」節の手順（java -jar <jar> -tpng docs/images/architecture-*.puml）
 @startuml architecture-production
 skinparam defaultFontName "Hiragino Sans"
 skinparam defaultFontSize 12
@@ -14,39 +14,42 @@ title ステージング／本番 目標構成（コンテナ機能提供＋PaaS
 
 top to bottom direction
 
-node "運用者・承認者\n<<device>>\nEntra ID ユーザー\n（ID 連携は Issue #48 で計画中）" as OPS
-node "GitHub Actions\n<<execution environment>>\nCI/CD：CI green → ビルド → デプロイ" as CI
-node "Strata（OpenAI 互換）\n<<device>>\n外部 Provider" as STR
-
-node "Azure\n<<device>>\nstaging / production で環境 1 組ずつ" as AZ {
-  node "Azure Front Door + WAF\n<<execution environment>>\nPaaS：TLS 終端・入口一元化" as FD
-  node "Azure Container Apps Environment\n<<execution environment>>\nPaaS" as CAA {
-    node "agentstack-web\n<<execution environment>>\nNext.js 本番コンテナイメージ\nダッシュボード UI・REST API・SSE" as WEB
-    node "agentstack-worker\n<<execution environment>>\n常駐・単一インスタンス\nCommand/Outbox 処理・kill switch" as WRK
-  }
-  node "VNet\n<<execution environment>>\nPrivate Endpoint で内部疎通" as NET {
-    database "Azure Database for PostgreSQL\nFlexible Server\n<<database>> PaaS\nschema・migration はローカルと同様" as PG
-    node "Azure Key Vault\n<<execution environment>>\nPaaS：セッションシークレット・DB 接続文字列\n・Provider API キー" as KV
-  }
-  node "Azure Monitor + Application Insights\n<<execution environment>>\nPaaS：ログ・メトリック・アラート" as MON
+actor "運用者・承認者\nEntra ID ユーザー\n（ID 連携は Issue #48 で計画中）" as OPS
+node "GitHub Actions\nCI/CD：CI green → ビルド → デプロイ" as CI
+node "Strata（OpenAI 互換）\n外部 Provider" as STR
+node "Azure Container Registry\nPaaS" as ACR {
+  artifact "agentstack-web イメージ\n<<container image>>" as IMGW
+  artifact "agentstack-worker イメージ\n<<container image>>" as IMGR
 }
 
-node "Azure Container Registry\n<<execution environment>>\nPaaS：web・worker コンテナイメージ" as ACR
+node "Azure\nstaging / production で環境 1 組ずつ" as AZ {
+  node "Azure Front Door + WAF\nPaaS：TLS 終端・入口一元化" as FD
+  node "VNet\nプライベートアドレス空間（PaaS は Private Endpoint）" as VNET {
+    node "Azure Container Apps Environment\n<<execution environment>>\nPaaS" as CAA {
+      node "agentstack-web\n<<execution environment>>\nNext.js 本番イメージ\nダッシュボード UI・REST API・SSE\nリクエスト駆動でスケールアウト" as WEB
+      node "agentstack-worker\n<<execution environment>>\n常駐・単一インスタンス\nCommand/Outbox 処理・kill switch\nhealth probe" as WRK
+    }
+    database "Azure Database for PostgreSQL\nFlexible Server\n<<database>> PaaS\nschema・migration はローカルと同様" as PG
+    node "Azure Key Vault\nPaaS：セッションシークレット・DB 接続文字列\n・管理者パスワードハッシュ・Provider API キー" as KV
+  }
+  node "Azure Monitor + Application Insights\nPaaS：ログ・メトリック・アラート" as MON
+}
 
 OPS --> FD : HTTPS
 CI --> ACR : イメージ build・push
 CI --> CAA : デプロイ\n（staging → 人間ゲート → production）
+IMGW ..> WEB : 配置（デプロイ）
+IMGR ..> WRK : 配置（デプロイ）
 FD --> WEB : 内部トラフィック
-WEB --> PG : pg
-WRK --> PG : pg
-ACR ..> CAA : イメージ取得
+WEB --> PG : pg（Private Endpoint 経由）
+WRK --> PG : pg（Private Endpoint 経由）
 KV ..> CAA : 環境変数として注入
 WEB ..> MON : 遥測
 WRK ..> MON : 遥測
 WRK ..> STR : HTTPS\n（egress 制限下）
 
 note bottom of AZ
-PaaS はマネージド実行環境として <<execution environment>> で表す。
+マネージド PaaS は一般ノード＋ラベル注記、\nアプリの実行基盤（Container Apps）のみ <<execution environment>> で表す。
 IaC・リージョン・サイジング・監視詳細は未決（別途承認）。
 end note
 @enduml
