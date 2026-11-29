@@ -1,6 +1,6 @@
 # agentstack 開発指示書（フェーズごと）
 
-- 更新日：2026-11-30（追随基準日時 2026-11-29T15:33Z（JST 2026-11-30 00:33）：PH5〜PH7 完了、PH8・PH9 は実装・検証完了だが完了扱いは保留（PH8＝P13 承認待ち・PH9＝Strata 契約試験 #40）、PH10 進行中。Release Gate G0 合格（但し書きあり）・G1 合格・G2 通過判定 PO・CEO 承認待ち・G3 進行中。v1.3 残課題として #61（HR13 `revoked`）と #62（AT29 正式受け入れ試験記録）を新規起票（割当は本書提案・CTO・PO 承認待ち、Must全件レビュー残課題は #63 起票）。日時表記は UTC 基準（JST 併記）、時刻を伴わない決定・probe 等の日付は JST 基準。履歴：2026-11-26 に旧「要件・開発指示書」§0/§13/§15 と development-phases.md を再編統合、2026-11-27 に要件定義書 v1.3 と基本設計書改訂（PR #21）を反映）
+- 更新日：2026-11-30（追随基準日時 2026-11-29T15:33Z（JST 2026-11-30 00:33）：PH5〜PH7 完了、PH8・PH9 は実装・検証完了だが完了扱いは保留（PH8＝P13 承認待ち・PH9＝Strata 契約試験 #40）、PH10 進行中。Release Gate G0 合格（但し書きあり）・G1 合格・G2 通過判定 PO・CEO 承認待ち・G3 進行中。v1.3 残課題として #61（HR13 `revoked`）と #62（AT29 正式受け入れ試験記録）を新規起票（割当は本書提案・CTO・PO 承認待ち、Must全件レビュー残課題は #63 起票）。日時表記は UTC 基準（日付を跨ぎ得るものは JST 併記）、時刻を伴わない決定・probe 等の日付は JST 基準。履歴：2026-11-26 に旧「要件・開発指示書」§0/§13/§15 と development-phases.md を再編統合、2026-11-27 に要件定義書 v1.3 と基本設計書改訂（PR #21）を反映）
 - 対応版：[要件定義書](requirements.md) 文書版1.3（2026-11-27）、[基本設計書](design.md) 更新日2026-11-28
 - 位置付け：開発着手の指示書。共通の使い方・安全条件・作業ルールと、CTO承認済みのフェーズ分割（PH1〜PH10）と各フェーズの入口・出口ゲート、および要件 v1.3 の Release Gate G0〜G4 との対応を定義する。運用上のゲート体系は本書の **PH番号が正本**（基本設計書§4との約束）。
 - 要件の正本は[要件定義書](requirements.md)（受入条件・テスト条件は同文書が唯一の正本）。技術設計・仮判断は[基本設計書](design.md)。実績記録は[開発進捗書（フェーズごと）](development-progress.md)。
@@ -112,7 +112,7 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 |---|---|---|---|
 | G0 Problem/PRD | 顧客課題と成果の合意 | **PH5**（R0承認）。Q01〜Q07、Product Brief、Responsible AI Impact Assessment初版レビュー | **合格**（2026-11-27。#4 クローズ 2026-11-27T05:24:59Z／#17 クローズ 10:20:05Z。正式署名「Takashi Inaba（PO・CEO） 2026-11-27」を r0-approval-support.md §13 に記録。RAI v1.0 承認・Q07 解消。**但し書き**: Must 全件（HR13/HR14/NFR07・AT28〜34）の受入条件・検証方法レビューは**未実施**＝`docs/r0-approval-support.md` §13 に未決事項として継続（Issue **#63** で追跡）、PO 以外のロール（業務責任者・Security/Privacy 等）は PO・CEO 一任（RAI §9 参照）） |
 | G1 Architecture/Threat | 境界と失敗モードの合意 | PH5承認時に対象版の設計レビューとして記録（trust boundary、データフロー、Human Approval、5枠、結果不明、Cost boundary。入力は基本設計§3・§4） | **合格**（2026-11-27。設計レビュー全項目 PO・CEO 承認。事前点検報告 `docs/g1-design-review-precheck.md`・PR #28 `dcc30c2`。残論点は Issue 管理＝#36、#61） |
-| G2 Mock/Integration | Safetyの決定論的検証 | PH2/PH3のモック・DB統合・E2E証跡＋未実行項目と理由の可視化（PH6のCIで再現） | **通過判定 PO・CEO 承認待ち**（旧Must相当の証跡は PH6 CI 側 Chromium E2E で充足済み＝run `45934638404`・E2E 10件合格・#7 クローズ。保留項＝#61（HR13 revoked 未実装・2026-11-29T15:29Z 起票）、#62（AT29 正式受け入れ試験記録なし・同起票）、AT30〜AT32（実Integration 対象未出現・出現時に契約試験とセットで判定）。G2 総合判定の正式記録は PO・CEO の承認後に本書へ追記） |
+| G2 Mock/Integration | Safetyの決定論的検証 | PH2/PH3のモック・DB統合・E2E証跡＋未実行項目と理由の可視化（PH6のCIで再現） | **通過判定 PO・CEO 承認待ち**（旧Must相当の証跡は PH6 CI 側 Chromium E2E で充足済み＝run `45934638404`・E2E 10件合格・#7 クローズ。保留項＝#61（HR13 revoked 未実装・2026-11-29T15:29Z 起票）、#62（AT29 正式受け入れ試験記録なし・同起票）（#61/#62 の保留項への配置は本書の提案・CTO・PO 承認待ち）、AT30〜AT32（実Integration 対象未出現・出現時に契約試験とセットで判定）。G2 総合判定の正式記録は PO・CEO の承認後に本書へ追記） |
 | G3 Contract/Preview | 実Provider能力の検証 | PH7（障害注入）・PH9（契約試験）・PH10（Limited preview、rollback／kill switch） | **進行中**（準備マージ済み：kill switch（環境変数方式・即時失効機構は現状なし）・`docs/runbook-rollback.md`・`docs/g3-evidence.md`＝PR #41 `2a69bf6`。Strata 実_probe 初回 2026-11-28：6 PASS／0 FAIL／1 SKIPPED（PR #49 `f5bfc7b`、#50 `437a773`）。残：#40、#36） |
 | G4 Production | 本番運用可否の判断 | PH10出口以降（M4運用採用判断。現行PH体系では未分割、着手前にフェーズ追加をCTO承認） | 未着手 |
 
@@ -121,9 +121,9 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 ### 完了済みフェーズ（実績）
 
 - **PH1 M0**（2026-10）: schema/5枠制約/CAS/冪等キー/Outbox/ワーカー/MockAdapter。記録: [開発進捗書 PH1〜PH3 記録](development-progress.md)。
-- **PH2 M1**（2026-10）: ダッシュボード操作・SSE・監査・handoff・E2E。10-19はUbuntu/Chromiumで合格、2026-11-26にmacOS環境で全suite再合格（**但しchrome channel経由**。CI側Chromiumでの再現未検証は #7 残り）。記録: 同＋[開発進捗書 PH4 記録](development-progress.md)。
+- **PH2 M1**（2026-10）: ダッシュボード操作・SSE・監査・handoff・E2E。10-19はUbuntu/Chromiumで合格、2026-11-26にmacOS環境で全suite再合格（**但しchrome channel経由**。CI側Chromiumでの再現未検証は #7 に残置→ 2026-11-27 に PH6 の CI 側 Chromium 検証で解消・クローズ）。記録: 同＋[開発進捗書 PH4 記録](development-progress.md)。
 - **PH3 M2/M2-H**（2026-10-19、R0未承認のため**仮実装**）: 草案→版管理→Task依存→承認付き模擬Tool→Provider能力表。仮定は [design.md](design.md) P01〜P20。R0承認の代替ではない。
-- **PH4 #5/#4後続＋QA**（2026-11-26、PR #6 → `ea54edf`）: 入力保持・冪等再送・SSEカーソル・409体系・P09可視化、QA-1〜4対応、ManualHandoff同期規則の純関数化。QA APPROVE・CTOマージ承認。検出負債は #15/#16 として登録済み。Issue #5 は実装マージ済みで**人間検収は未完了**（検収は PH5 の人間ゲートで実施）。Q06現在地: 現環境での回帰は 2026-11-26 実施済み（chrome channel、検証明細は[開発進捗書 PH4 記録](development-progress.md)）、CI側Chromium未検証のみ #7 へ残置。
+- **PH4 #5/#4後続＋QA**（2026-11-26、PR #6 → `ea54edf`）: 入力保持・冪等再送・SSEカーソル・409体系・P09可視化、QA-1〜4対応、ManualHandoff同期規則の純関数化。QA APPROVE・CTOマージ承認。検出負債は #15/#16 として登録済み。Issue #5 は実装マージ済みで当时人間検収は未完了だったが、**2026-11-27 に検収合格（全項目）・クローズ済み**（`docs/r0-approval-support.md` §13）。Q06現在地: 現環境での回帰は 2026-11-26 実施済み（chrome channel、検証明細は[開発進捗書 PH4 記録](development-progress.md)）、CI側Chromium未検証は #7 へ残置→ 2026-11-27 に解消・クローズ済み。
 - **PH5 R0承認・G0/G1**（2026-11-27）: #4 クローズ（2026-11-27T05:24:59Z）、#17 クローズ（10:20:05Z）、正式署名を r0-approval-support.md §13 に記録。設計レビュー全項目 PO・CEO 承認（事前点検 PR #28 `dcc30c2`）。P01〜P20 は 2026-11-27 に PO・CEO が推奨案どおり正式承認。**Must全件レビューのみ未実施＝#63 で継続**（G0 表の但し書き参照）。記録: [開発進捗書](development-progress.md)。
 - **PH6 CI・技術負債**（2026-11-27）: PR #23 マージコミット `6edcef1`（CI run `45934638404`: build／typecheck／unit／integration 4件／CI側Chromium E2E 10件合格）。#7/#9/#10/#13/#14/#15/#16 クローズ。記録: 同。
 - **PH7 障害注入**（2026-11-27）: #11 クローズ（PR #35 `105a427` ＋ 記録PR #37 `3ef033c`）。SIGKILL注入3シナリオで予約維持・自動再送なし・exactly-once 確認。残: #36（実runtimeでの実行レベル lease/fencing）、P16/P19 提案承認待ち（`docs/ph7-acl-retention-proposal.md` §3）。
@@ -189,7 +189,7 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
   - 暫定策マージ済み: 管理アカウントのみログイン可能（PR #51 `eb3b269`）。グループ→role→LLMモデル許可の設計は #48 で進行中。
   - 残出口条件: lifecycle 能力（`answer`/`approval_decision`/`complete`/`reconcile`/`child_agents`）の Strata 接続（#40）→ HR13 provider側テスト（provider 側 Approve 経路の不存在、非特権 actor の権限昇格拒否）→ 実障害注入（timeout／結果不明／順序逆転＋台帳整合性）→ kill switch 操作訓練 → **Limited preview** 実施 → 残存リスクの人間承認。並行で #36（実行レベル lease/fencing）。恒久的な公開HTTPSエンドポイント＋正当なTLSが必要（2026-11-28 の probe は一時的トンネル経由で、トンネル障害はテストFAILではない）。
 
-### 要件 v1.3 新設反映項目（2026-11-27、Issue起票・フェーズ割当はCTO承認待ち）
+### 要件 v1.3 新設反映項目（2026-11-27 提案／#61・#62・#63 は 2026-11-29 起票済み／フェーズ割当は CTO・PO 承認待ち）
 
 要件 v1.3 の統合で生じた新要件・未実装項目（細目は [基本設計書](design.md) §8「未実装のまま残したもの」）。下表のPHへの組み込みは本書の提案であり、実装着手は Issue 起票と CTO のフェーズ承認の後。R0承認を待たずに安全に進められるかを基準に配置する。
 
