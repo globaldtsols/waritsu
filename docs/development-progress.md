@@ -18,7 +18,7 @@
 
 - フェーズ: **PH6完了（2026-11-27）**、**PH7〜PH9 関連 Issue #11/#12/#8 クローズ済み（2026-11-27）**。**PH10（M3 実ランタイムゲート）進行中**で、#40 は G3 出口項目の実環境実施が**人間承認待ち**。IdP 連携（#48）までの過渡措置として管理者アカウント限定ログインを実装済み（第9弾）。→ [フェーズ計画](development-instructions.md)
 - ブランチ: `main` HEAD: squash コミット `28579a3`（PR #58＝pr-workflow スキル、2026-11-29 マージ）。PR #52/#53/#56/#57/#58 マージ済み（remote ブランチ削除済み）。
-- 直近の検証（2026-11-29・GitHub Actions・Chromium）: `origin/main` HEAD `28579a3` の CI GREEN（docs のみ）。機能変更を伴う直近の完全検証（typecheck／unit／integration／e2e／build・本番モード実機）は第9弾に記録。
+- 直近の検証（2026-11-29・GitHub Actions・Chromium）: `origin/main` HEAD `28579a3` の CI GREEN（docs のみ）。機能変更を伴う直近の完全検証（typecheck／unit 43 件／e2e 10 件／build／本番モード実機 10 項目）は第9弾に記録。
 - 未クローズの主要論点: **#36**（実行レベル lease／fencing トークン設計）、**#40**（PH10 実ランタイムゲート・人間承認待ち）、**#48**（IdP グループ→ロール→LLM 利用許可マッピング）、**#54**（E2E flake）。旧「現在地」列挙の #5/#17/#25/#8/#11/#12 は 2026-11-27 にクローズ済み（下表）。
 - スキル（`.github/skills/`。新スキル作成時はここへ登録行を追加する）: **`cto-agent-review/SKILL.md`**（CTO/PMO レビューゲート手順、PR #57）、**`pr-workflow/SKILL.md`**（PR 作成〜マージ・ブランチ削除手順、PR #58）。
 
@@ -28,17 +28,22 @@
 
 | Issue | 内容（要約） | 担当フェーズ |
 |---|---|---|
-| #4 | ~~検証Task（reviewer）をmanual枠で実行する経路と枠割当方針（P09）の確定~~ **解消: 方針 B（現行 P09 継続）ユーザー決定 2026-11-27・クローズ済み** | PH5 |
-| #5 | ~~企画・要件画面で送信に失敗したとき、未保存の入力を残す（PR #6 で実装マージ済み・人間検収待ち）~~ **クローズ済み（2026-11-27・人間検収完了）** | PH4 |
-| #8 | ~~AT13 子エージェント検知・隔離~~ **クローズ済み（2026-11-27・PH9 完了）** | PH9 |
-| #11 | ~~ワーカー強制停止の障害注入~~ **クローズ済み（2026-11-27・PH7 完了）** | PH7 |
-| #12 | ~~使用量台帳と時間・費用上限~~ **クローズ済み（2026-11-27・PH8 完了）** | PH8 |
-| #17 | ~~R0 要件ベースライン承認のトラッキング（Q01〜Q05。Q01〜Q07 判断受領済み・G1/#4/#5/署名が残）~~ **クローズ済み（2026-11-27・G0 正式署名記録完了により PH5/G0 通過）** | PH5 |
-| #25 | ~~Q03 フォロー: task 状態 `changes_requested` の扱い（DDL 追加か設計 P11 修正か）~~ **クローズ済み（2026-11-27）** | PH5 |
 | #36 | 実 runtime 接続向け実行レベル lease／fencing トークン設計（PH9/PH10・G3） | PH9/PH10 |
 | #40 | PH10/M3 実ランタイムゲート: G3 出口項目の実環境実施（**人間承認待ち**） | PH10（M3） |
 | #48 | IdP グループ→ロール→LLM（provider）利用許可マッピングの設計 | PH10 |
 | #54 | E2E flake: resilience.spec.ts の決策ダイアログ試験が CI で不定期に失敗（PR #49・commit `2194dac` でタイムアウト緩和、未完全解消） | CI 品質 |
+
+### 残課題の所在（履歴・2026-11-27 までのクローズ分）
+
+| Issue | 内容（要約） | 担当フェーズ |
+|---|---|---|
+| #4 | ~~検証Task（reviewer）をmanual枠で実行する経路と枠割当方針（P09）の確定~~ **解消: 方針 B（現行 P09 継続）ユーザー決定 2026-11-27・クローズ済み** | PH5 |
+| #5 | ~~企画・要件画面で送信に失敗したとき、未保存の入力を残す（PR #6 で実装マージ済み・人間検収待ち）~~ **クローズ済み（2026-11-27・人間検収完了）** | PH4 |
+| #8 | ~~AT13 子エージェント検知・隔離~~ **クローズ済み（2026-11-27・PR #39 で PH9 としてモックレベル実装）** | PH9 |
+| #11 | ~~ワーカー強制停止の障害注入~~ **クローズ済み（2026-11-27・PR #35 で PH7 障害注入検証完了、継続事項は #36）** | PH7 |
+| #12 | ~~使用量台帳と時間・費用上限~~ **クローズ済み（2026-11-27・PR #38 で PH8 実装完了）** | PH8 |
+| #17 | ~~R0 要件ベースライン承認のトラッキング（Q01〜Q05。Q01〜Q07 判断受領済み・G1/#4/#5/署名が残）~~ **クローズ済み（2026-11-27・G0 正式署名記録完了により PH5/G0 通過）** | PH5 |
+| #25 | ~~Q03 フォロー: task 状態 `changes_requested` の扱い（DDL 追加か設計 P11 修正か）~~ **クローズ済み（2026-11-27・整合確認）** | PH5 |
 
 ## 実装着手前のゲート
 
@@ -637,18 +642,24 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 ### 技術判断（CTO ゲートとの往復で確定）
 
-- **Mermaid では UML 配置図が描けない**（mermaid 10.6.0／11.17.2／12.4.0 の公式ディストリビューションを調査し UML 系図に deployment 表現がないことを確認）。よって図は **PlantUML で UML 配置図として起案し、レンダリング済み PNG をコミット**して README に表示する方式とした（SVG/puml も正本としてコミット、再生成手順を README 記載: Temurin JRE＋plantuml.jar＋graphviz）。
+- **Mermaid では UML 配置図が描けない**（mermaid 10.6.0／11.17.2／12.4.0 の公式ディストリビューションを調査し UML 系図に deployment 表現がないことを確認）。よって図は **PlantUML で UML 配置図として起案し、レンダリング済み PNG と puml 正本をコミット**して README に表示する方式とした（SVG は検証時の中間生成物でコミットしない。再生成手順は README 記載: Temurin JRE＋plantuml.jar＋graphviz）。先行 PR **#53**（2026-11-29 マージ、squash `9a560d1`）で design.md §1/§5 に Mermaid 構成図が追加されており、UML 配置図は README 側へ併存する形とした（design.md の Mermaid はそのまま保持）。
 - UML 配置図の表記規約（CTO レビューで確定）: コンテナ実行環境（web/worker/dev server）は `node <<execution environment>>`、PaaS DB は `database <<database>>`、コンテナイメージは `artifact <<container image>>`（ACR に格納し `配置（デプロイ）` エッジ）、**未定義ステレオタイプ（`<<PaaS>>` 等）は使わず PaaS はラベルテキストで表記**。通信エッジはノード間のみ。
 - 本番構成は design.md §5 の**参考案**に合わせて Azure（Container Apps Environment を **VNet 内**に置き PostgreSQL Flexible Server／Key Vault と VNet・Private Endpoint で接続）を描写。AWS 等価案（Amazon ECS/Fargate＋RDS for PostgreSQL＋Secrets Manager）も README に併記。**PaaS の具体的採用は未決定**で、確定には別途人間判断が必要（設計 Q05 はストレージ選択の論点ではないため、本図は決定済みを装わない書き方にした）。ローカル開発環境図は Docker Compose（web/worker/postgres）＋将来のコンテナ移行を表現。
-- 用語: 「UML 部署図」は標準日本語でないとして却下、**「UML 配置図」**に統一（README・design.md・puml コメント）。
+- 用語: 「UML 部署図」は標準日本語でないとして却下、**「UML 配置図」**に統一（README・design.md。puml ヘッダコメントは旧表記「UML デプロイ図」が残存しており、是正は次の docs PR の対象とする）。
 
 ### 実施とレビューゲート
 
 | PR | 内容 | 成果物 | ゲート |
 |---|---|---|---|
-| #56 | README「アーキテクチャ」節・目次追加、design.md §1/§5 相互参照、用語統一 | squash `daac564`、`docs/images/architecture-{local,production}.puml/.png` | **CTO エージェント 5 ラウンド**（R4 で APPROVE、R5 は用語是正後の再確認 APPROVE） |
-| #57 | CTO/PMO レビューゲート手順のスキル化 | `4533988`、`.github/skills/cto-agent-review/SKILL.md` | CTO エージェント 2 ラウンド（R1 是正→R2 APPROVE） |
+| #56 | README「アーキテクチャ」節・目次追加、design.md §1/§5 相互参照、用語統一 | squash `daac564`、`docs/images/architecture-{local,production}.puml/.png` | **CTO エージェント 5 ラウンド**（R4 で APPROVE→用語是正コミット `18b8ca2` 後の R5 再確認 APPROVE。PR #56 本文のレビュー履歴は R4 時点の「4 ラウンド」記載のまま） |
+| #57 | CTO/PMO レビューゲート手順のスキル化 | squash `4533988`、`.github/skills/cto-agent-review/SKILL.md` | CTO エージェント 2 ラウンド（R1 是正→R2 APPROVE） |
 | #58 | PR 作成〜マージ・ブランチ削除手順のスキル化 | squash `28579a3`、`.github/skills/pr-workflow/SKILL.md` | **PMO エージェント 5 ラウンド**（R1 major 2・minor 5→R5 指摘事項なし） |
+
+### マージ記録
+
+- PR #56 マージ記録（新規追記 2026-11-29）: README アーキテクチャ図。squash `daac564`・2026-11-29 マージ・CI GREEN・CTO ゲート通過。
+- PR #57 マージ記録（新規追記 2026-11-29）: cto-agent-review スキル。squash `4533988`・2026-11-29 マージ・CI GREEN。
+- PR #58 マージ記録（新規追記 2026-11-29）: pr-workflow スキル。squash `28579a3`・2026-11-29 14:47Z マージ・CI GREEN・PMO ゲート通過。
 
 - 全 PR でリモートブランチをマージ後に削除。各 PR は CI GREEN 確認後に squash マージ。
 - pr-workflow スキル記載の git 挙動（`git push --delete` の非実在 ref 混在時の全体中断）は scratch リポジトリで実測確認（git 2.56.1）。
@@ -661,5 +672,5 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 ### ゲート判定
 
-- CTO ゲート（#56）・PMO ゲート（#57/#58・本 PR）はいずれも**指摘事項ゼロの APPROVE を確認後に PR 作成**する運用で閉じた。レビューゲート手順と PR 運用手順（作成〜マージ〜ブランチ削除）はスキルとして正本化済み（次回以降 `.github/skills/` を参照）。
+- CTO ゲート（#56/#57）・PMO ゲート（#58・本 PR）はいずれも**指摘事項ゼロの APPROVE を確認後に PR 作成**する運用で閉じた。レビューゲート手順と PR 運用手順（作成〜マージ〜ブランチ削除）はスキルとして正本化済み（次回以降 `.github/skills/` を参照）。
 - 残る論点: PaaS 採用は参考案のまま（別途人間判断）、図の目視確認、#54 の E2E flake（CI 品質）、#40 の実ランタイム人間承認。
