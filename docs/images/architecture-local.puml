@@ -14,23 +14,28 @@ title ローカル開発環境（現行構成・実装済み）— UML デプロ
 
 top to bottom direction
 
-artifact "ブラウザ\n（運用者・承認者）" as br
+node "ブラウザ\n<<device>>\n（運用者・承認者）" as BR
 
-node "開発者マシン" as DEV {
-  artifact "Next.js dev サーバー\n<<process>>\nNode.js 24\nダッシュボード UI・REST /api/v1/*・SSE" as WEB
-  artifact "モックワーカー\n<<process>>\nCommand/Outbox 処理\nhealth: 127.0.0.1:3101/health" as WRK
+node "開発者マシン\n<<device>>" as DEV {
+  node "Next.js dev サーバー\n<<execution environment>>\nNode.js 24\nダッシュボード UI・REST /api/v1/*・SSE" as ENW
+  node "モックワーカー\n<<execution environment>>\nNode.js 24\nCommand/Outbox 処理\nhealth: 127.0.0.1:3101/health" as ENR
   artifact ".env.local\n<<file>>\n設定・シークレット\n（gitignore 済み）" as ENV
-  node "Docker Compose" as DC {
+  node "Docker Compose\n<<execution environment>>" as DC {
     database "PostgreSQL 16.6\n<<container>>\nDB workstack\nポート 5432" as PG
   }
 }
 
-artifact "Strata（OpenAI 互換）\n<<service>>\n契約プローブのみ・未設定時 SKIPPED" as STR
+node "Strata（OpenAI 互換）\n<<device>>\n外部テストサービス" as STR
 
-ENV ..> WEB : 読み込み
-ENV ..> WRK : 読み込み
-br --> WEB : HTTP /api/v1\nSSE /api/v1/events
-WEB --> PG : pg（DATABASE_URL）\n初回接続時にマイグレーション自動適用
-WRK --> PG : pg\noutbox claim（SKIP LOCKED）
-WRK ..> STR : HTTPS\n契約プローブのみ
+ENV ..> ENW : 読み込み
+ENV ..> ENR : 読み込み
+BR --> ENW : HTTP /api/v1\nSSE /api/v1/events
+ENW --> PG : pg（DATABASE_URL）\n初回接続時にマイグレーション自動適用
+ENR --> PG : pg\noutbox claim（SKIP LOCKED）
+ENR ..> STR : HTTPS\n契約プローブのみ
+
+note bottom of DEV
+<<execution environment>> はプロセス／コンテナランタイムを指す。
+クラウド PaaS マネージド実行環境の展開は production 図を参照。
+end note
 @enduml

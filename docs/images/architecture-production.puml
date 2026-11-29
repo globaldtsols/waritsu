@@ -14,23 +14,26 @@ title ステージング／本番 目標構成（コンテナ機能提供＋PaaS
 
 top to bottom direction
 
-artifact "運用者・承認者\n<<client>>\nEntra ID ユーザー\n（ID 連携は Issue #48 で計画中）" as ops
-artifact "GitHub Actions\n<<CI/CD>>\nCI green → ビルド → デプロイ" as CI
-artifact "Azure Container Registry\n<<PaaS>>\nweb・worker イメージ" as ACR
-artifact "Strata（OpenAI 互換）\n<<service>>\negress 制限下の outbound" as STR
+node "運用者・承認者\n<<device>>\nEntra ID ユーザー\n（ID 連携は Issue #48 で計画中）" as OPS
+node "GitHub Actions\n<<execution environment>>\nCI/CD：CI green → ビルド → デプロイ" as CI
+node "Strata（OpenAI 互換）\n<<device>>\n外部 Provider" as STR
 
-node "Azure（staging / production で環境 1 組ずつ）" as AZ {
-  artifact "Azure Front Door + WAF\n<<PaaS>>\nTLS 終端・入口一元化" as FD
-  node "Azure Container Apps Environment" as CAA {
-    artifact "agentstack-web\n<<container image>>\nNext.js 本番イメージ\nダッシュボード UI・REST API・SSE" as WEB
-    artifact "agentstack-worker\n<<container image>>\n常駐・単一インスタンス\nCommand/Outbox 処理・kill switch" as WRK
+node "Azure\n<<device>>\nstaging / production で環境 1 組ずつ" as AZ {
+  node "Azure Front Door + WAF\n<<execution environment>>\nPaaS：TLS 終端・入口一元化" as FD
+  node "Azure Container Apps Environment\n<<execution environment>>\nPaaS" as CAA {
+    node "agentstack-web\n<<execution environment>>\nNext.js 本番コンテナイメージ\nダッシュボード UI・REST API・SSE" as WEB
+    node "agentstack-worker\n<<execution environment>>\n常駐・単一インスタンス\nCommand/Outbox 処理・kill switch" as WRK
   }
-  database "Azure Database for PostgreSQL\nFlexible Server\n<<PaaS>>\nPrivate Endpoint 経由・\nschema・migration はローカルと同様" as PG
-  artifact "Azure Key Vault\n<<PaaS>>\nセッションシークレット・DB 接続文字列\n・Provider API キー" as KV
-  artifact "Azure Monitor + Application Insights\n<<PaaS>>\nログ・メトリック・アラート" as MON
+  node "VNet\n<<execution environment>>\nPrivate Endpoint で内部疎通" as NET {
+    database "Azure Database for PostgreSQL\nFlexible Server\n<<database>> PaaS\nschema・migration はローカルと同様" as PG
+    node "Azure Key Vault\n<<execution environment>>\nPaaS：セッションシークレット・DB 接続文字列\n・Provider API キー" as KV
+  }
+  node "Azure Monitor + Application Insights\n<<execution environment>>\nPaaS：ログ・メトリック・アラート" as MON
 }
 
-ops --> FD : HTTPS
+node "Azure Container Registry\n<<execution environment>>\nPaaS：web・worker コンテナイメージ" as ACR
+
+OPS --> FD : HTTPS
 CI --> ACR : イメージ build・push
 CI --> CAA : デプロイ\n（staging → 人間ゲート → production）
 FD --> WEB : 内部トラフィック
@@ -40,5 +43,10 @@ ACR ..> CAA : イメージ取得
 KV ..> CAA : 環境変数として注入
 WEB ..> MON : 遥測
 WRK ..> MON : 遥測
-WRK ..> STR : HTTPS
+WRK ..> STR : HTTPS\n（egress 制限下）
+
+note bottom of AZ
+PaaS はマネージド実行環境として <<execution environment>> で表す。
+IaC・リージョン・サイジング・監視詳細は未決（別途承認）。
+end note
 @enduml
