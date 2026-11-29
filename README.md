@@ -14,6 +14,7 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 - [このプロジェクトでできること](#このプロジェクトでできること)
 - [開発の現状](#開発の現状)
+- [アーキテクチャ](#アーキテクチャ)
 - [前提条件](#前提条件)
 - [クイックスタート](#クイックスタート)
 - [構成（環境変数）](#構成環境変数)
@@ -45,6 +46,27 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 - PH1〜PH9 完了（PH9: 子エージェント検知・隔離 AT13／Issue #8・PR #39）。
 - PH10 はモックレベルの準備まで完了（kill switch・ロールバック手順書・G3 証拠台帳）。実環境ゲートは [#40](https://github.com/globaldtsols/agentstack/issues/40) で人間承認待ちです。
 - M2/M2-H のモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01〜P20）」](docs/design.md)に記録し、Q02/Q04 などの人間判断を待ちます。
+
+## アーキテクチャ
+
+技術構成の**正本は[基本設計書](docs/design.md)**です。ここにある UML（UML 配置図）はその要約であり、設計書の改訂と同期して更新します。図のソースは PlantUML（`docs/images/*.puml`）で、Java 11 以上（例: `brew install --cask temurin`）と PlantUML を用意すれば再生成できます。リポジトリルートで `curl -LO https://github.com/plantuml/plantuml/releases/download/v1.2025.8/plantuml-1.2025.8.jar` を実行後、`java -jar plantuml-1.2025.8.jar -tpng docs/images/architecture-*.puml` とするとコミット済みの PNG が puml と同じ `docs/images/` に出力されます（コミット対象は PNG と puml のみです）。
+
+### 現行構成（ローカル検証・モック実装）
+
+![ローカル開発環境のアーキテクチャ](docs/images/architecture-local.png)
+
+- Web（Next.js の UI と内部 API）とバックグラウンドワーカーは同一マシン上の**独立プロセス**として分離しています。
+- データ・状態の永続化は Docker Compose の PostgreSQL 16.6 **コンテナ**（ボリューム）に集約し、オブジェクトストレージ・キュー・キャッシュは使いません。
+- LLM は Strata（OpenAI 互換）テストエンドポイントまたはモックのみを向き、実サービス API には接続しません（未決事項 Q04）。
+
+### 対象構成（DR-DEPLOY-01 提案・**未実装**）
+
+![本番・ステージングのターゲットアーキテクチャ](docs/images/architecture-production.png)
+
+- Web/API とワーカーは**コンテナ**として機能提供します（Azure Container Apps 上のコンテナイメージ）。ワーカーはサーバーレスではなく常駐コンテナです。
+- 永続化 DB は **PaaS**（Azure Database for PostgreSQL Flexible Server）を想定します。オブジェクトストレージは図示対象外で、必要性・候補とも未決です。
+- シークレットは Key Vault から環境変数へ注入し、DB・Key Vault とアプリケーションの疎通は VNet 内の Private Endpoint を経由します（設計 Q04）。
+- この図は**参考案**です。具体的な PaaS の選択・リージョン・サイジングは未決で、実装は別途承認を要します。AWS 等価構成（Amazon ECS/Fargate + RDS for PostgreSQL + Secrets Manager）は[設計書 §5](docs/design.md) を参照してください。
 
 ## 前提条件
 
