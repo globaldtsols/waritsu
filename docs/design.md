@@ -1,6 +1,6 @@
 # AgentStack 汎用AIエージェントハーネス 基本設計書
 
-- 更新日：2026-11-27（§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み）
+- 更新日：2026-11-28（§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み）
 - 対応要件：[要件定義書](requirements.md) 文書版1.3（2026-11-27）
 - 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[開発指示書（フェーズごと）](development-instructions.md)。
 - 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
@@ -14,6 +14,37 @@
 - Node.jsワーカー: モックセッション用outbox命令を処理。slot 5の手動ハンドオフは外部送信せず別APIで記録する。
 - SSE: DBに保存されたSessionEventを通知。切断時は15秒ごとのAPI再取得で補完。
 - Vitest: ドメイン条件。PostgreSQL統合チェックとPlaywright E2Eも用意。
+
+#### ローカル開発環境アーキテクチャ図（現行構成・実装済み）
+
+```mermaid
+flowchart LR
+    BR["ブラウザ<br/>http://localhost:3000"]
+    subgraph DEV["開発者マシン（ローカル開発環境）"]
+        ENV[".env.local<br/>DATABASE_URL・認証設定・Strata設定<br/>（gitignore済み・コミットしない）"]
+        WEB["Next.js dev サーバー（Node.js 24）<br/>npm run dev・ポート3000<br/>ダッシュボードUI・REST /api/v1/*・SSE"]
+        WRK["モックワーカー（別プロセス）<br/>npm run worker<br/>Command/Outbox処理・kill switch<br/>health: http://127.0.0.1:3101/health"]
+        subgraph DC["Docker Compose"]
+            PG[("PostgreSQL 16.6-alpine<br/>ポート5432・DB workstack<br/>volume workstack-postgres")]
+        end
+    end
+    STR["Strata（OpenAI互換・ホスト型）<br/>契約プローブのみ・未設定時SKIPPED"]
+    EXT["実Provider API<br/>Copilot SDK / Devin / Foundry<br/>Microsoft 365 Copilot / Copilot Studio"]
+
+    ENV -.->|"読み込み"| WEB
+    ENV -.->|"読み込み"| WRK
+    BR -->|"HTTP（UI・/api/v1）"| WEB
+    BR -->|"SSE /api/v1/events<br/>再接続時は再取得で補完"| WEB
+    WEB -->|"pg（DATABASE_URL）<br/>初回接続時にschema.sql・<br/>migration 002-007を自動適用"| PG
+    WRK -->|"pg<br/>outbox claim（SKIP LOCKED）<br/>セッション別advisory lock"| PG
+    WRK -.->|"契約プローブ<br/>npm run test:contract:strata"| STR
+    WRK -.->|"無効（未実装・外部送信なし。<br/>GensparkはDB内の手動枠）"| EXT
+```
+
+- ブラウザ・Web/API・ワーカー・PostgreSQL（Dockerコンテナ）はすべて開発者マシン上で完結し、外部ネットワークへはポートを開放しない。ブラウザはDBやProvider APIへ直接アクセスしない（判断の強制点はサーバー側）。
+- `MOCK_AUTH_ENABLED` は非production環境でのみ有効。production想定では管理者1名のみログイン可（`npm run auth:generate`）。
+- E2E（`npm run test:e2e`）は同一PostgreSQL上に専用DB `workstack_e2e_<pid>` を追加作成し、実行後にそのDBのみ削除する。
+- CI（GitHub Actions）では同一の `postgres:16.6-alpine` サービスコンテナに対し typecheck → 単体 → 統合 → E2E を実行する。
 
 ### 5枠と予約
 
@@ -236,6 +267,47 @@ Playwright ChromiumとOSごとの依存が必要。過去のDev Containerの共�
 - **ステージング・本番運用**: 実行基盤をコンテナ化して特定クラウドに依存しないアーキテクチャとし、**Azure・AWS の PaaS も活用する**。
 - **境界**: 本決定はデプロイ方針のみを扱う。認証、公開配置、複数組織対応、本番公開は従来どおり別途承認（下表の運用手順と G4 判断）を要する。Q04 方針（社内単一組織に限定・ゼロトラスト意識）は不変。
 - **未決定事項（本番環境構築フェーズ前に個別決定）**: 利用する PaaS の具体的選択（例: Azure Container Apps／AWS ECS 等）、IaC、シークレット管理、監視、ドメイン・TLS、ステージング構成の詳細。
+
+#### Azure 展開構成図（DR-DEPLOY-01 目標提案・未実装）
+
+```mermaid
+flowchart LR
+    OPS["運用者・承認者<br/>（Entra IDユーザー。ID連携は Issue 48 で計画中）"]
+    CI["GitHub Actions CI/CD<br/>CI green ゲート→イメージビルド→デプロイ"]
+    ACR[("Azure Container Registry<br/>web・worker イメージ")]
+    subgraph AZ["Azure（ステージング／本番で環境1組ずつ）"]
+        FD["Azure Front Door（+ WAF）<br/>TLS終端・入口一元化"]
+        subgraph VNET["VNet（プライベートアドレス空間・PaaSはPrivate Endpoint）"]
+            subgraph CAA["Azure Container Apps Environment"]
+                WEB2["agentstack-web コンテナ<br/>Next.js 本番イメージ<br/>リクエスト駆動でスケールアウト"]
+                WRK2["agentstack-worker コンテナ<br/>常駐・単一インスタンス<br/>health probe・kill switch"]
+            end
+            PGX[("Azure Database for PostgreSQL<br/>Flexible Server<br/>schema・migration はローカルと同様")]
+            KV[("Azure Key Vault<br/>セッションシークレット・DB接続文字列<br/>管理者パスワードハッシュ・Providerキー")]
+        end
+        MON["Azure Monitor + Application Insights<br/>ログ・メトリック・アラート"]
+    end
+    STR2["Strata（OpenAI互換・ホスト型）<br/>egress 制限下の outbound"]
+
+    OPS -->|"HTTPS"| FD
+    CI -->|"イメージ build・push"| ACR
+    CI -->|"デプロイ（staging→人間ゲート→production）"| CAA
+    ACR -.->|"イメージ取得"| CAA
+    FD -->|"内部トラフィック"| WEB2
+    WEB2 -->|"pg"| PGX
+    WRK2 -->|"pg"| PGX
+    KV -.->|"環境変数として注入"| CAA
+    WRK2 -.->|"Provider接続"| STR2
+    WEB2 -.-> MON
+    WRK2 -.-> MON
+```
+
+- **本書は目標構成の参考案であり未実装**。PaaS の具体的選択・IaC・シークレット管理・監視・ドメイン/TLS・ステージング詳細は DR-DEPLOY-01 のとおり未決定で、上図はその方針に沿った参考パターン。AWS PaaS（例: ECS/Fargate＋RDS＋Secrets Manager）も等価な選択肢であり、本書の責任境界は変わらない。
+- Web とワーカーは**別コンテナ**として常駐させる（ワーカーは長時間処理のため、短いHTTPリクエスト単位のサーバレス実行には置かない）。5枠排他・予約・Human Approval・監査・kill switch の正本は現状どおり API・ワーカー・PostgreSQL 側に置き、画面の表示制御は強制点にしない（HR14）。
+- ステージングと本番は環境を分ける（Container Apps Environment・DB・Key Vault を環境別に）。デプロイ順は CIビルド→ACR push→staging→人間検証（G4 本番運用可否判断・[runbook-rollback.md](runbook-rollback.md)）→production。
+- 公開境界（Q04・ゼロトラスト意識）: ブラウザの到達先は Front Door のみ。PostgreSQL は Private Endpoint のみで公開しない。外部 Provider（Strata 等）への outbound は egress 制御下とし、ブラウザから DB・Provider API への直接接続は発生しない。
+- 認証: Issue 48（Entra ID・グループ→ロールマッピング）実装までの過渡措置として管理者1名ログイン。ハッシュ・シークレットは Key Vault から環境変数へ注入し、リポジトリ・イメージ内に置かない。
+- 監視: ワーカー health（`/health`）、kill switch 状態、枠占有・結果不明セッション、使用量台帳の異常をアラート対象とする（具体値は G4 前の人間承認で確定）。
 
 ### 将来の実接続前に確定する運用要件（未実装）
 
