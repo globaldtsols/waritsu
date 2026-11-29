@@ -646,7 +646,7 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 - **Mermaid では UML 配置図が描けない**（mermaid 10.6.0／11.17.2／12.4.0 の公式ディストリビューションを調査し UML 系図に deployment 表現がないことを確認）。よって図は **PlantUML で UML 配置図として起案し、レンダリング済み PNG と puml 正本をコミット**して README に表示する方式とした（SVG は検証時の中間生成物でコミットしない。再生成手順は README 記載の Java 11 以上（Temurin）＋plantuml.jar のみ。本作成環境は graphviz を導入済みのマシンでレンダリングしたため、UML 配置図に graphviz が必要かは切り分けておらず、実測は Issue **#59** で追跡中）。先行 PR **#53**（2026-11-29 マージ、squash `9a560d1`）で design.md §1/§5 に Mermaid 構成図が追加されており、UML 配置図は README 側へ併存する形とした（design.md の Mermaid はそのまま保持）。
 - UML 配置図の表記規約（CTO レビューで確定）: コンテナ実行環境（web/worker/dev server）は `node <<execution environment>>`、PaaS DB は `database <<database>>`、コンテナイメージは `artifact <<container image>>`（ACR に格納し `配置（デプロイ）` エッジ）、**未定義ステレオタイプ（`<<PaaS>>` 等）は使わず PaaS はラベルテキストで表記**。通信エッジはノード間のみ。
 - 本番構成は design.md §5 の**参考案**に合わせて Azure（Container Apps Environment を **VNet 内**に置き PostgreSQL Flexible Server／Key Vault と VNet・Private Endpoint で接続）を描写。AWS 等価案（Amazon ECS/Fargate＋RDS for PostgreSQL＋Secrets Manager）も README に併記。**PaaS の具体的採用は未決定**で、確定には別途人間判断が必要（設計 Q05 はストレージ選択の論点ではないため、本図は決定済みを装わない書き方にした）。ローカル開発環境図は Docker Compose（web/worker/postgres）＋将来のコンテナ移行を表現。
-- 用語: 「UML 部署図」は標準日本語でないとして却下、**「UML 配置図」**に統一（README・design.md）。ただし puml のヘッダコメントと `title` ディレクティブは旧表記「UML デプロイ図」が残存しており、`title` はコミット済み PNG に描画され**README 表示上も旧称が見える**。puml 修正＋PNG 再生成まで含む是正を Issue **#59**（次の docs PR で実施）として起票。
+- 用語: 「UML 部署図」は標準日本語でないとして却下、**「UML 配置図」**に統一（README・design.md）。ただし puml のヘッダコメントと `title` ディレクティブは旧表記「UML デプロイ図」が残存しており、`title` はコミット済み PNG に描画され**README 表示上も旧称が見える**。puml 修正＋PNG 再生成まで含む是正「アーキテクチャ図の用語残存是正・README 再生成前提の graphviz 要否実測・図の目視確認」を Issue **#59**（次の docs PR で実施）として起票。
 
 ### 実施とレビューゲート
 
@@ -658,8 +658,8 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 ### マージ記録
 
-- PR #56 マージ記録（新規追記 2026-11-29）: README アーキテクチャ図。squash `daac564`・2026-11-29 マージ・CI GREEN・CTO ゲート通過。
-- PR #57 マージ記録（新規追記 2026-11-29）: cto-agent-review スキル。squash `4533988`・2026-11-29 マージ・PR チェック全項目 pass（当該 commit の main push 実行は cancel-in-progress でキャンセルされたため main GREEN は未確認。main の最終 GREEN は検証結果節の注記参照）。
+- PR #56 マージ記録（新規追記 2026-11-29）: README アーキテクチャ図。squash `daac564`・2026-11-29 14:17Z マージ・CI GREEN（main run `46271980414`）・CTO ゲート通過。
+- PR #57 マージ記録（新規追記 2026-11-29）: cto-agent-review スキル。squash `4533988`・2026-11-29 14:16Z マージ・PR チェック全項目 pass（当該 commit の main push 実行は cancel-in-progress でキャンセルされたため main GREEN は未確認。main の最終 GREEN は検証結果節の注記参照）。
 - PR #58 マージ記録（新規追記 2026-11-29）: pr-workflow スキル。squash `28579a3`・2026-11-29 14:47Z マージ・CI GREEN・PMO ゲート通過。
 
 - 全 PR でリモートブランチをマージ後に削除。各 PR は CI GREEN 確認後に squash マージ。
@@ -667,7 +667,7 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 ### 検証結果
 
-- PNG は SVG 再レンダリング＋`<text>` 要素抽出により全ラベルの存在を機械検証。**目視確認は未実施**（ラベル重複・配置の崩れは未検証）。Issue **#59** の項目 3 として目視確認を依頼済み（2026-11-29 に #59 へ依頼コメント投稿・PO をアサイン。CTO 助言・既知の制約）。
+- PNG は SVG 再レンダリング＋`<text>` 要素抽出により全ラベルの存在を機械検証。**目視確認は未実施**（ラベル重複・配置の崩れは未検証）。Issue **#59** の項目 3 として目視確認を依頼済み（2026-11-29 に #59 へ依頼コメント投稿・PO（GitHub: tinaba）をアサイン。CTO 助言・既知の制約）。
 - 本更新時点（2026-11-29・`origin/main` `28579a3`）で main CI GREEN。#56/#57/#58 の各 PR で CI 全チェック pass を確認。なお #57 push 直後の main 実行（run `46271952613`／commit `4533988`）は、直後の #56 squash push（`daac564`、run `46271980414`、GREEN）により `cancel-in-progress` でキャンセルされ、当該 commit の main GREEN は未確認。その後 #58 push（`28579a3`、run `46274796541`）が GREEN で、main の最終状態は GREEN。
 - 「現在地」節と「残課題の所在」表を 2026-11-29 実態に更新（#5/#8/#11/#12/#17/#25 は 2026-11-27 クローズ済みとして履歴化、OPEN は #36/#40/#48/#54/#59）。
 
