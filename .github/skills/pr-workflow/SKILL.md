@@ -11,8 +11,8 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 
 - 作業開始・レビュー・PR 作成前に必ず `git fetch origin` とし、**差分は常に `origin/main...HEAD` で読む**（陳腐化したローカル `main` を基準にすると既マージの内容がスコープ外混入として誤検出される）。PR 作成前に `git merge-base --is-ancestor origin/main HEAD` が成功することを確認する。
 - ブランチ名は `origin/main` から切る（`git switch -c <topic> origin/main`）。app 管理ブランチ名の変更は `rename_branch`、raw な `git branch -m` は使わない。
-- レビューゲートが依頼に含まれる場合、**APPROVE（指摘ゼロ）を確認するまで PR を作成しない**。レビュー手順・PR 本文のレビュー履歴の書き方の**正本は `cto-agent-review` スキル**（PMO 等其他ゲートも手順は同じ。本文書はマージ〜反映検証のみ扱う）。
-- built-in `agent-merge` との役割分担: **レビューコメント対応・CI 修復・コンフリクト解決は `agent-merge`、レビューゲート通過後の PR 作成〜マージ〜ブランチ削除は本書**。同一依頼で両方が該当する場合は発動順を依頼者と確認し、二重 push・二重マージを行わない。
+- レビューゲートが依頼に含まれる場合、**APPROVE（指摘ゼロ）を確認するまで PR を作成しない**。レビュー手順・PR 本文のレビュー履歴の書き方の**正本は `cto-agent-review` スキル**（PMO 等其他ゲートも手順は同じ。本書はレビュー手順を除き、コミット〜main 反映検証を扱う）。
+- 『agent merge』機能が有効な場合の `agent-merge` スキルとの役割分担: **レビューコメント対応・CI 修復・コンフリクト解決は `agent-merge`、レビューゲート通過後の PR 作成〜マージ〜ブランチ削除は本書**。機能無効時はレビューコメント対応は手動で実施。同一依頼で両方が該当する場合は発動順を依頼者と確認し、二重 push・二重マージを行わない。
 - コミットは依頼スコープのみ。最後のコミット後にレビューを受け直した場合は、そのコミットを push してから PR を作る。
 
 ## 手順
@@ -27,7 +27,7 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 3. **PR 作成**: PR タイトルには squash 後に main 履歴へ残るため同じ conventional prefix を付ける（レビューラウンド数等はタイトルではなく本文へ）。本文は `cto-agent-review` 手順 5 に従う。
    - このセッションのブランチ → `create_pull_request` ツール
    - セッション外のブランチ（例: 別ブランチから切ったスキル専用 PR）→ `gh pr create -R globaldtsols/agentstack --base main --head <branch> --title ... --body ...`
-4. **CI 確認**: `gh pr checks <n> -R globaldtsols/agentstack`。全 check pass を確認。失敗時は原因（コード／ flake）を切り分け、flake は再実行 (`gh run rerun <run-id> --failed`) で確認する。コード起因の修復・レビューコメント対応が必要なら `agent-merge` の手順へ移る。
+4. **CI 確認**: `gh pr checks <n> -R globaldtsols/agentstack`。全 check pass を確認。失敗時は原因（コード／ flake）を切り分け、flake は再実行 (`gh run rerun <run-id> --failed`) で確認する。コード起因の修復・レビューコメント対応が必要なら（『agent merge』機能有効時は）`agent-merge` の手順へ移る。
 5. **マージ**: CI green、かつ**依頼者（意思決定者）の明示的なマージ指示**を取得した後実行する。GitHub の review approve や作業者自身の判断は承認ではない。指示がないまま `gh pr merge` を行わない。
 
    ```bash
@@ -35,14 +35,14 @@ description: PR 作成からマージ・リモートブランチ削除までの�
    ```
 
    （ブランチ削除は次の工程でまとめて行うため `false`。）
-6. **リモートブランチ削除**: マージ確認後、`git ls-remote --heads origin <branch>` でブランチの存在を確認してから **1 本ずつ** `git push origin --delete <branch>` を実行する（複数本を 1 コマンドでまとめると exit code が混在し後続検証が止まる）。削除対象が `main` ではないことを実行前に目視確認する。
+6. **リモートブランチ削除**: マージ確認後、`git ls-remote --heads origin <branch>` でブランチの存在を確認してから **1 本ずつ** `git push origin --delete <branch>` を実行する（複数本を 1 コマンドでまとめると、ref ごとの成否は出力に混在し、終了コードは 1 本でも失敗すれば非 0 となり、どこまで成功したか機械的に判定できない）。削除対象が `main` ではないことを実行前に目視確認する。
 7. **main 反映検証**: `git fetch --prune origin` の上で
-   - `gh pr view <n> --json state,mergedAt,mergeCommit` が `MERGED`
+   - `gh pr view <n> --json state,mergedAt,mergeCommit.oid` が `MERGED`
    - `git ls-remote --heads origin` に専有ブランチが残っていない
    - `git show origin/main:<変更ファイル>` で反映内容を確認
-   残作業がある場合はこのセッションのローカルブランチに残ってよいが、**未 push・未マージのコミットを残さない**。
+   **本依頼の成果物は全て push・マージ済みとする**。依頼外の残作業はローカルブランチに残してよいが、専有ブランチへ push しない。
 8. **記録**: 進捗書 `docs/development-progress.md` へ、以下の項目を分けて追記する（検証明細は PR 本文に書き、進捗書には要約のみ）。
-   - 「現在地」節: 更新日・`origin/main` HEAD（手順 7 の `mergeCommit` SHA をそのまま）・直近の CI 状態を更新する
+   - 冒頭「更新日」と「現在地」見出しの日付・`origin/main` HEAD（手順 7 の `mergeCommit.oid` をそのまま）・直近の CI 状態を更新する
    - 該当 PH 節または最新の追記記録: `### PR #NN マージ記録（新規追記 YYYY-MM-DD）` の見出しで PR 番号・squash コミット SHA・結果を 1〜数行で追記する（過去条目は改変しない）
    - 「残課題の所在」表: 状態が変化した Issue/PR の行を更新し、解消済みのものは表ごと「履歴」に降格して新表を打つ
 
