@@ -1,6 +1,6 @@
 # agentstack 開発指示書（フェーズごと）
 
-- 更新日：2026-11-30（2026-11-29（UTC）時点の実態に追随：PH5〜PH9 完了・PH10 進行中、Release Gate G0/G1 合格・G2 条件付き合格・G3 進行中。v1.3 残课题として #61（HR13 `revoked`）と #62（AT29 正式受け入れ試験記録）を新規起票。履歴：2026-11-26 に旧「要件・開発指示書」§0/§13/§15 と development-phases.md を再編統合、2026-11-27 に要件定義書 v1.3 と基本設計書改訂（PR #21）を反映）
+- 更新日：2026-11-30（追随基準日時 2026-11-29T15:33Z（JST 2026-11-30 00:33）：PH5〜PH7 完了、PH8・PH9 は実装・検証完了だが完了扱いは保留（PH8＝P13 承認待ち・PH9＝Strata 契約試験 #40）、PH10 進行中。Release Gate G0 合格（但し書きあり）・G1 合格・G2 通過判定 PO・CEO 承認待ち・G3 進行中。v1.3 残课题として #61（HR13 `revoked`）と #62（AT29 正式受け入れ試験記録）を新規起票（割当は本書提案・CTO 承認待ち）。履歴：2026-11-26 に旧「要件・開発指示書」§0/§13/§15 と development-phases.md を再編統合、2026-11-27 に要件定義書 v1.3 と基本設計書改訂（PR #21）を反映）
 - 対応版：[要件定義書](requirements.md) 文書版1.3（2026-11-27）、[基本設計書](design.md) 更新日2026-11-28
 - 位置付け：開発着手の指示書。共通の使い方・安全条件・作業ルールと、CTO承認済みのフェーズ分割（PH1〜PH10）と各フェーズの入口・出口ゲート、および要件 v1.3 の Release Gate G0〜G4 との対応を定義する。運用上のゲート体系は本書の **PH番号が正本**（基本設計書§4との約束）。
 - 要件の正本は[要件定義書](requirements.md)（受入条件・テスト条件は同文書が唯一の正本）。技術設計・仮判断は[基本設計書](design.md)。実績記録は[開発進捗書（フェーズごと）](development-progress.md)。
@@ -81,7 +81,7 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 
 状態: **承認済み（2026-11-26 CTO承認。承認記録: PR #18 スレッド）**。
 作成日: 2026-11-26。根拠: [要件定義書](requirements.md) のマイルストーン（M1/M2/M2-H/M3）・ゲート（Q01〜Q06・R0）と、作成時点の `main`（`ea54edf`）の実績。要件 v1.3 で Q07・Release Gate G0〜G4 が追加され、対応は下記「Release Gate 対応」および「要件 v1.3 新設反映項目」に反映（2026-11-27）。
-現フェーズ状態（2026-11-30 更新・根拠 `main` `19217d2`）: PH1〜PH9 完了（PH9 はモック契約レベル）、PH10 進行中。
+現フェーズ状態（2026-11-30 更新・根拠 `main` `19217d2`）: PH1〜PH7 完了。PH8・PH9 は実装・検証完了だが完了扱いは保留（PH8＝出口条件「人間承認値への置換」未充足・P13 承認 2026-12-11 まで、PH9＝選定runtime契約試験実行中 #40）。PH10 進行中（#40）。
 
 ### 使い方
 
@@ -100,8 +100,8 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 | PH5 | R0 要件ベースライン承認 | 完了（2026-11-27・G0/G1 合格） | 人間承認 |
 | PH6 | CI・技術負債・UX微修正 | 完了（2026-11-27・CI側Chromium検証済み） | 自動化 |
 | PH7 | 障害注入・障害時挙動（AT07/AT22系） | 完了（2026-11-27・#11 クローズ。実runtime相当は #36 継続） | 検証 |
-| PH8 | 使用量台帳・時間/費用上限（AT20/AT26） | 完了（2026-11-27・#12 クローズ。P13暫定値は2026-12-11までに人間承認で確定） | 人間承認値 |
-| PH9 | 実ランタイム準備・子エージェント検知/隔離（AT13） | 完了（2026-11-27・モック契約レベル。実runtime契約は #40） | 人間承認 |
+| PH8 | 使用量台帳・時間/費用上限（AT20/AT26） | 実装・検証完了（2026-11-27・#12 クローズ）。**完了扱い保留**＝出口条件「人間承認値への置換」未充足（P13 承認 2026-12-11 まで） | 人間承認値 |
+| PH9 | 実ランタイム準備・子エージェント検知/隔離（AT13） | 実装・検証完了（2026-11-27・モック契約レベル・#8 クローズ）。**完了扱い保留**＝選定runtime契約試験実行中（#40） | 人間承認 |
 | PH10 | M3 実ランタイム連携検証 | **進行中**（阻塞Issue #40） | 最終ゲート |
 
 ### Release Gate 対応（要件 v1.3 §0.8・2026-11-27反映）
@@ -110,10 +110,10 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 
 | Release Gate | 目的 | 本書での対応 | 現状態 |
 |---|---|---|---|
-| G0 Problem/PRD | 顧客課題と成果の合意 | **PH5**（R0承認）。Q01〜Q07、Product Brief、Responsible AI Impact Assessment初版レビュー | **合格**（2026-11-27。#4 クローズ 05:24Z／#17 クローズ 10:20Z。正式署名「Takashi Inaba（PO・CEO） 2026-11-27」を r0-approval-support.md §13 に記録。RAI v1.0 承認・Q07 解消） |
+| G0 Problem/PRD | 顧客課題と成果の合意 | **PH5**（R0承認）。Q01〜Q07、Product Brief、Responsible AI Impact Assessment初版レビュー | **合格**（2026-11-27。#4 クローズ 2026-11-27T05:24:59Z／#17 クローズ 10:20:05Z。正式署名「Takashi Inaba（PO・CEO） 2026-11-27」を r0-approval-support.md §13 に記録。RAI v1.0 承認・Q07 解消。**但し書き**: PO 以外のロール（業務責任者・Security/Privacy 等）は PO・CEO 一任、**Must 全件レビューは未実施**＝進捗書 2026-11-27 R0 正式署名記録の正直表記に留保あり、RAI §9 参照） |
 | G1 Architecture/Threat | 境界と失敗モードの合意 | PH5承認時に対象版の設計レビューとして記録（trust boundary、データフロー、Human Approval、5枠、結果不明、Cost boundary。入力は基本設計§3・§4） | **合格**（2026-11-27。設計レビュー全項目 PO・CEO 承認。事前点検報告 `docs/g1-design-review-precheck.md`・PR #28 `dcc30c2`。残論点は Issue 管理＝#36、#61） |
-| G2 Mock/Integration | Safetyの決定論的検証 | PH2/PH3のモック・DB統合・E2E証跡＋未実行項目と理由の可視化（PH6のCIで再現） | **条件付き合格**（2026-11-27。旧Must相当は PH6 のCI側Chromium E2E で充足（run `45934638404`、E2E 10件合格、#7 クローズ）。保留項＝#61（HR13 revoked 未実装）、#62（AT29 正式受け入れ試験記録なし）） |
-| G3 Contract/Preview | 実Provider能力の検証 | PH7（障害注入）・PH9（契約試験）・PH10（Limited preview、rollback／kill switch） | **進行中**（準備完了：kill switch・`docs/runbook-rollback.md`・`docs/g3-evidence.md`＝PR #41 `2a69bf6`。Strata 実_probe 初回 2026-11-28：6 PASS／0 FAIL／1 SKIPPED（PR #49 `f5bfc7b`、#50 `437a773`）。残：#40、#36） |
+| G2 Mock/Integration | Safetyの決定論的検証 | PH2/PH3のモック・DB統合・E2E証跡＋未実行項目と理由の可視化（PH6のCIで再現） | **通過判定 PO・CEO 承認待ち**（旧Must相当の証跡は PH6 CI 側 Chromium E2E で充足済み＝run `45934638404`・E2E 10件合格・#7 クローズ。保留項＝#61（HR13 revoked 未実装・2026-11-29T15:29Z 起票）、#62（AT29 正式受け入れ試験記録なし・同起票）、AT30〜AT32（実Integration 対象未出現・出現時に契約試験とセットで判定）。G2 総合判定の正式記録は PO・CEO の承認後に本書へ追記） |
+| G3 Contract/Preview | 実Provider能力の検証 | PH7（障害注入）・PH9（契約試験）・PH10（Limited preview、rollback／kill switch） | **進行中**（準備マージ済み：kill switch（環境変数方式・即時失効機構は現状なし）・`docs/runbook-rollback.md`・`docs/g3-evidence.md`＝PR #41 `2a69bf6`。Strata 実_probe 初回 2026-11-28：6 PASS／0 FAIL／1 SKIPPED（PR #49 `f5bfc7b`、#50 `437a773`）。残：#40、#36） |
 | G4 Production | 本番運用可否の判断 | PH10出口以降（M4運用採用判断。現行PH体系では未分割、着手前にフェーズ追加をCTO承認） | 未着手 |
 
 > 注記: PH3のM2/M2-Hは R0承認前・G1未通過の**仮実装**として実施したもので、G1/G2の通過実績とは扱わない。G1/G2の正式通過判断はPH5の承認とPH6のCI証跡で行う。
@@ -124,18 +124,18 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 - **PH2 M1**（2026-10）: ダッシュボード操作・SSE・監査・handoff・E2E。10-19はUbuntu/Chromiumで合格、2026-11-26にmacOS環境で全suite再合格（**但しchrome channel経由**。CI側Chromiumでの再現未検証は #7 残り）。記録: 同＋[開発進捗書 PH4 記録](development-progress.md)。
 - **PH3 M2/M2-H**（2026-10-19、R0未承認のため**仮実装**）: 草案→版管理→Task依存→承認付き模擬Tool→Provider能力表。仮定は [design.md](design.md) P01〜P20。R0承認の代替ではない。
 - **PH4 #5/#4後続＋QA**（2026-11-26、PR #6 → `ea54edf`）: 入力保持・冪等再送・SSEカーソル・409体系・P09可視化、QA-1〜4対応、ManualHandoff同期規則の純関数化。QA APPROVE・CTOマージ承認。検出負債は #15/#16 として登録済み。Issue #5 は実装マージ済みで**人間検収は未完了**（検収は PH5 の人間ゲートで実施）。Q06現在地: 現環境での回帰は 2026-11-26 実施済み（chrome channel、検証明細は[開発進捗書 PH4 記録](development-progress.md)）、CI側Chromium未検証のみ #7 へ残置。
-- **PH5 R0承認・G0/G1**（2026-11-27）: #4 クローズ（2026-11-27T05:24:36Z）、#17 クローズ（10:20:27Z）、正式署名を r0-approval-support.md §13 に記録。設計レビュー全項目 PO・CEO 承認（事前点検 PR #28 `dcc30c2`）。P01〜P20 は 2026-11-27 に PO・CEO が推奨案どおり正式承認。記録: [開発進捗書](development-progress.md)。
+- **PH5 R0承認・G0/G1**（2026-11-27）: #4 クローズ（2026-11-27T05:24:59Z）、#17 クローズ（10:20:05Z）、正式署名を r0-approval-support.md §13 に記録。設計レビュー全項目 PO・CEO 承認（事前点検 PR #28 `dcc30c2`）。P01〜P20 は 2026-11-27 に PO・CEO が推奨案どおり正式承認。記録: [開発進捗書](development-progress.md)。
 - **PH6 CI・技術負債**（2026-11-27）: PR #23 マージコミット `6edcef1`（CI run `45934638404`: build／typecheck／unit／integration 4件／CI側Chromium E2E 10件合格）。#7/#9/#10/#13/#14/#15/#16 クローズ。記録: 同。
 - **PH7 障害注入**（2026-11-27）: #11 クローズ（PR #35 `105a427` ＋ 記録PR #37 `3ef033c`）。SIGKILL注入3シナリオで予約維持・自動再送なし・exactly-once 確認。残: #36（実runtimeでの実行レベル lease/fencing）、P16/P19 提案承認待ち（`docs/ph7-acl-retention-proposal.md` §3）。
-- **PH8 使用量台帳**（2026-11-27）: #12 クローズ（PR #38 `77fec2f`）。追記専用台帳 `usage_records`、稼働上限警告（engineer 15分・PM一任の暫定値、P13＝2026-12-11 baseline で正式確定）、AT33 指標 API。記録: 同。
-- **PH9 子エージェント検知/隔離**（2026-11-27）: #8 クローズ（PR #39 `906c5cb`）。契約試験 `npm run test:contract` をCI常設、能力表の未検証能力発火禁止を検証。実runtime契約試験は #40（Strata 初回probe 2026-11-28: 6 PASS／0 FAIL／1 SKIPPED）。
-- **v1.3反映注記（2026-11-27）**: PH2〜PH4の合格記録は要件 v1.2 体系で取得した証跡であり、G2判定の材料となるのは旧Must相当分まで。v1.3新設のAT28〜34系は実施・記録ともに未了（未実行項目は次節「要件 v1.3 新設反映項目」）。
+- **PH8 使用量台帳**（2026-11-27）: #12 クローズ（PR #38 `77fec2f`）。追記専用台帳 `usage_records`、稼働上限警告（engineer 15分・PM一任の暫定値、P13＝2026-12-11 baseline で正式確定）、AT33 指標 API。**完了扱い保留**＝出口条件「暫定値の人間承認値への置換」未充足（P13 承認まで）。記録: 同。
+- **PH9 子エージェント検知/隔離**（2026-11-27）: #8 クローズ（PR #39 `906c5cb`）。契約試験 `npm run test:contract` をCI常設、能力表の未検証能力発火禁止を検証。**完了扱い保留**＝選定runtime（Strata）契約試験の実行が未完（初回probe 2026-11-28: 6 PASS／0 FAIL／1 SKIPPED、残 lifecycle 能力＝ #40）。
+- **v1.3反映注記（2026-11-27 時点の記載。以降の進展は次節「要件 v1.3 新設反映項目」表が最新）**: PH2〜PH4の合格記録は要件 v1.2 体系で取得した証跡であり、G2判定の材料となるのは旧Must相当分まで。v1.3新設のAT28〜34系は 2026-11-27 時点で実施・記録ともに未了。以降、AT34＝RAI v1.0 承認（2026-11-27）、AT33 計測＝実装完了（PH8）、残は #61/#62（AT28一部・AT29）と AT30〜32（実Integration 対象未出現）。
 
 ### PH5: R0 要件ベースライン承認（最上位ゲート、先行実装なし）
 
 - 目的: 人間が要件ベースライン（v1.3 新設分を含む）を承認し、仮実装の追認/修正を確定する。このフェーズの出口条件充足が **G0 通過**となる。
 - 入口条件: なし（直ちに開始可能）。
-- **状態（2026-11-27 完了）**: 出口条件すべて充足。Q01〜Q07 解消。R0 承認の記録・追跡は Issue #17（2026-11-27T10:20:27Z クローズ、正式署名「Takashi Inaba（PO・CEO） 2026-11-27」を r0-approval-support.md §13 に記録）。Issue #4 は検証Task reviewer 枠を方針B（CTOエージェント＋人間確認の手動 reviewer 枠）として 2026-11-27T05:24:36Z クローズ。G1 設計レビューは全項目 PO・CEO 承認（事前点検報告 `docs/g1-design-review-precheck.md`・PR #28 `dcc30c2`）。P01〜P20 は 2026-11-27 に PO・CEO が全項目推奨案どおり正式承認（進捗書 2026-11-27 記録）。
+- **状態（2026-11-27 完了）**: 出口条件すべて充足。Q01〜Q07 解消。R0 承認の記録・追跡は Issue #17（2026-11-27T10:20:05Z クローズ、正式署名「Takashi Inaba（PO・CEO） 2026-11-27」を r0-approval-support.md §13 に記録）。Issue #4 は検証Task reviewer 枠を方針B（CTOエージェント＋人間確認の手動 reviewer 枠）として 2026-11-27T05:24:59Z クローズ。G1 設計レビューは全項目 PO・CEO 承認（事前点検報告 `docs/g1-design-review-precheck.md`・PR #28 `dcc30c2`）。P01〜P20 は 2026-11-27 に PO・CEO が全項目推奨案どおり正式承認（進捗書 2026-11-27 記録）。
 - 成果物: R0担当者・レビュー日、UC02の具体的操作、Q01〜Q05の判断記録、Product outcomes の Baseline・測定窓・母数定義（要件§0.5。Target数値はQ05＝PH8入口で承認）、Responsible AI Impact Assessment 初版（Q07）、承認済み要件v1。
 - 出口条件: 
   - Q01（R0担当・UC02操作）確定。
@@ -154,7 +154,7 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 - 対象 Issue: **#7**（CI: typecheck/test/integration/workflow/interaction/events/e2e/build必須化。Chromium取得検証）、**#9**（モーダル閉鎖時草稿保持）、**#10**（SSE Last-Event-IDクライアント復元、AT10）、**#13**（slot-policy.ts 統合/削除）、**#14**（残routesの errorResponse 統一）、**#15**（409文言分離・reload誘導是正）、**#16**（23505粒度とサーバ側ログ）。
 - 出口条件: CIが全PR必須チェックとして機能し、**#9、#10、#13〜#16**がクローズ。E2EがCI側Chromiumで再現合格。
 - 非対象: 判定ポリシー・人間判断値を伴うもの（**#11 は Q03/Q04 依存で PH7**、**#12 は Q05 の数値依存で PH8**。PH6 でこれらを「片付ける」ことはゲート迂回になるため禁止）。
-- **状態（2026-11-27 完了）**: PR #23 マージコミット `6edcef1` で main 反映（CI run `45934638404`: build／typecheck／unit／integration 4件／CI側Chromium E2E 10件合格・`install: chromium` 自前実行成功）。#7/#9/#10/#13/#14/#15/#16 クローズ。出口条件の CI側Chromium 再現合格が充足され、G2 の旧Must相当証跡が確立。
+- **状態（2026-11-27 完了）**: PR #23 マージコミット `6edcef1` で main 反映（CI run `45934638404` は PR head `8a06a55` 上での実行で、build／typecheck／unit／integration 4件／CI側Chromium E2E 10件合格。Playwright Chromium のインストールは CI の "Install Playwright Chromium" ステップ）。#7/#9/#10/#13/#14/#15/#16 クローズ。出口条件の CI側Chromium 再現合格が充足され、G2 の旧Must相当証跡が確立。
 
 ### PH7: 障害注入・障害時挙動
 
@@ -168,14 +168,14 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 - 目的: AT20/AT26。使用量の集計と上限警報。要件§0.5 の成果指標（AT33）を台帳と監査の相関から算出可能にする。
 - 入口条件: Q05の数値（上限・保持期間）。PH6のCI。
 - 出口条件: **#12** クローズ、暫定P##の数値が人間承認値へ置換。AT33のベースライン指標（UC01完遂率、Time to Intervention、Cost per accepted outcome、Traceability completeness）がPH5で確定した母数・測定窓で算出できること。未取得を0にしない（HR14-05）。
-- **状態（2026-11-27 完了、数値の正式確定のみ追跡）**: #12 クローズ（PR #38 `77fec2f`）。追記専用台帳 `usage_records`、claim除外＋警告interactionの二層強制、AT33結果指標を `/api/v1/usage` で提供、`npm run test:usage` をCI常設。稼働上限（engineer 15分・猶予15分）は Q05 で PM へ一任された**暫定値**で、正式値は 2026-12-11 の baseline で P13 として PO・CEO 承認により確定予定（出口条件の「人間承認値への置換」はこの時点で完了扱い）。2026-11-28 の決定によりオンプレLLM構成では**費用の金銭上限は設定しない**（時間上限＋token台帳は運用可視化として維持。未取得を0にしない規則は無変更）。
+- **状態（2026-11-27 実装・検証完了、完了扱いは保留）**: #12 クローズ（PR #38 `77fec2f`）。追記専用台帳 `usage_records`、claim除外＋警告interactionの二層強制、AT33結果指標を `/api/v1/usage` で提供、`npm run test:usage` をCI常設。稼働上限（engineer 15分・猶予15分）は Q05 で PM へ一任された**暫定値**で、**出口条件の「暫定値の人間承認値への置換」は未充足**＝正式値は 2026-12-11 の baseline で P13 として PO・CEO 承認により確定予定（その時点で PH8 完了扱い）。2026-11-28 の決定によりオンプレLLM構成では**費用の金銭上限は設定しない**（時間上限＋token台帳は運用可視化として維持。未取得を0にしない規則は無変更）。
 
 ### PH9: 実ランタイム準備・子エージェント検知/隔離
 
 - 目的: AT13、共通AgentAdapter契約、Provider能力表の実値更新。
 - 入口条件: Q02で選定した runtime 1つの承認。PH6。
 - 出口条件: **#8** クローズ、選定runtime契約試験計画の実行、未確認能力のdisabled維持が検証される。
-- **状態（2026-11-27 完了＝モック契約レベル）**: #8 クローズ（PR #39 `906c5cb`）。`scripts/contract-check.ts`（`npm run test:contract`）をCI常設し、能力表の完全性と「契約試験証跡なしの provider を supported にできない」単体テスト不変条件で未確認能力の発火を禁止。選定runtime（Strata）の契約試験は 2026-11-28 に初回 probe を実行（PR #49 `f5bfc7b`、#50 `437a773`: 6 PASS／0 FAIL／1 SKIPPED、`start`/`tool_call`/`usage` を supported へ昇格）。残は lifecycle 能力の接続（#40）と実行監視による申告漏れ監査（#36）。
+- **状態（2026-11-27 実装・検証完了＝モック契約レベル、完了扱いは保留）**: #8 クローズ（PR #39 `906c5cb`）。`scripts/contract-check.ts`（`npm run test:contract`）をCI常設し、能力表の完全性と「契約試験証跡なしの provider を supported にできない」単体テスト不変条件で未確認能力の発火を禁止。出口条件の「選定runtime契約試験計画の実行」は未完＝選定runtime（Strata）の契約試験は 2026-11-28 に初回 probe を実行したのみ（PR #49 `f5bfc7b`、#50 `437a773`: 6 PASS／0 FAIL／1 SKIPPED、`start`/`tool_call`/`usage` を supported へ昇格）。完了扱いは lifecycle 能力接続（#40）完了後。残は実行監視による申告漏れ監査（#36）。
 
 ### PH10: M3 実ランタイム連携検証（最終ゲート）
 
@@ -183,7 +183,7 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 - 入口条件: PH7〜PH9完了、実認証/隔離の準備、M2-Hゲート（R0承認＋M2基盤）充足。
 - 出口条件: AT/HRの該当Mustが実環境で合格、残存リスクの人間承認。G3出口項目（対象版の契約試験、障害注入、Limited preview、rollback／kill switch）の実環境での実施記録。**本番公開は別途判断（G4＝M4運用採用は現行PH体系では未分割）**。
 - **状態（進行中・2026-11-29 時点・阻塞Issue #40）**:
-  - 準備マージ済み: kill switch（admin token 失効で停止）、運用レベルrollback runbook `docs/runbook-rollback.md`、G3 証跡台帳 `docs/g3-evidence.md`（PR #41 `2a69bf6`）。
+  - 準備マージ済み: kill switch（環境変数 `AGENTSTACK_KILL_SWITCH` で worker の claim と新規 Session 起動を停止＝自動進行のみ停止、人間の判断系 API は常に通過。実装 `src/server/kill-switch.ts`。admin token 失効との連動は未承認提案で**未実装**＝セッション即時失効機構は現状なし）、運用レベルrollback runbook `docs/runbook-rollback.md`、G3 証跡台帳 `docs/g3-evidence.md`（PR #41 `2a69bf6`）。
   - 2026-11-28 に #40 の blocker 4件を PO・CEO が決定: 接続先 runtime＝オンプレ **Strata**（ホスト型・OpenAI 互換エンドポイント）、秘密管理（開発＝環境変数、本番＝Azure Key Vault／AWS Secrets Manager＋managed identity、公開はHTTPS必須）、M2-H ゲート充足は承認済み、Limited preview 対象ユーザーは **Entra ID security groups** で定義（上流 SAML federation→Entra ID ゲートウェイ→OIDC groups claim）。
   - 暫定策マージ済み: 管理アカウントのみログイン可能（PR #51 `eb3b269`）。グループ→role→LLMモデル許可の設計は #48 で進行中。
   - 残出口条件: lifecycle 能力（`answer`/`approval_decision`/`complete`/`reconcile`/`child_agents`）の Strata 接続（#40）→ HR13 provider側テスト（provider 側 Approve 経路の不存在、非特権 actor の権限昇格拒否）→ 実障害注入（timeout／結果不明／順序逆転＋台帳整合性）→ kill switch 操作訓練 → **Limited preview** 実施 → 残存リスクの人間承認。並行で #36（実行レベル lease/fencing）。恒久的な公開HTTPSエンドポイント＋正当なTLSが必要（2026-11-28 の probe は一時的トンネル経由で、トンネル障害はテストFAILではない）。
@@ -195,10 +195,10 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 | 項目 | 根拠 | 現状 | 提案配置 |
 |---|---|---|---|
 | Responsible AI Impact Assessment 初版 | Q07/NFR07/AT34 | **作成・承認済み**（`docs/responsible-ai-impact-assessment.md` v1.0、2026-11-27 に PO・CEO レビューで承認＝Q07 解消、§9 にレビュー完了記録） | PH5 完了 |
-| Human Approval の revoked 遷移・照会・UI | HR13/AT28一部 | 拒否・期限切れ・消費済み・actionDigest不一致の拒否は実装済み（P12）。**revoked は 2026-11-29 時点でも未実装**（`src/`・`prisma/`・`db/` に `revoked` 実装なし）→ 起票: **#61** | 継続 **#61**（G2 保留項。HR13の7状態はv1.3でMust確定。Q03/Q04依存の拡張（Run境界・隔離）は #36 と調整） |
+| Human Approval の revoked 遷移・照会・UI | HR13/AT28一部 | 拒否・期限切れ・消費済み・actionDigest不一致の拒否は実装済み（P12）。**revoked は 2026-11-29 時点でも未実装**（`src/`・`db/`・`scripts/` を grep して `revoked` 実装なし）→ 起票: **#61** | 継続 **#61**（G2 保留項。HR13の7状態はv1.3でMust確定。Q03/Q04依存の拡張（Run境界・隔離）は #36 と調整） |
 | AT29 Standard UI Independence 受入試験 | HR14-01 | 現行モック構成は実質 Local Runtime 単独だが、全Integration無効化時のUC01/UC02完結・API直呼び同一Governanceの**正式な受入試験記録は 2026-11-29 時点でもなし** → 起票: **#62** | 継続 **#62**（G2 保留項。モックレベルの検証追加。判定ポリシー変更を伴わない範囲） |
 | AT30〜AT32（Integration隔離・Channel等価性・Cost/Lifecycle独立） | HR14-02〜06 | 実装対象Integrationなし。「対象がいない」ことを通過と扱わない | Integration候補出現時（PH9以降）。契約試験記録とセットで判定 |
-| AT33 Product outcome・追跡性計測 | 要件§0.5/NFR04〜06 | 指標・母数・測定窓は Q05（PH5）で確定、計測実装済み（PH8 `/api/v1/usage`: UC01完遂率・介入平均待機・追跡完全性。token/費用は Strata probe で取得可能だが台帳計上の運用は継続）。正式 Baseline は 2026-12-11 測定時点 | 定義・実装完了。残は Baseline 正式値（P13 関連） |
+| AT33 Product outcome・追跡性計測 | 要件§0.5/NFR04〜06 | 指標・母数・測定窓は Q05（PH5）で確定、計測実装済み（PH8 `/api/v1/usage`: UC01完遂率・介入平均待機・追跡完全性。Strata probe で usage（token）取得は検証 PASS。費用はオンプレ構成で該当なし＝未取得（未取得を0にしない＝HR14-05）。正式 Baseline は 2026-12-11 測定時点 | 定義・実装完了。残は Baseline 正式値（P13 関連） |
 | DR-CMR-01（CMRをStandard UI／必須Hosting Runtimeに不採用） | 要件§1.9 | 承認待ちのProduct Decision。開発ではCMR介在経路を作らない | 作業ルール化（§15 ルール12） |
 
 ### 依存関係
@@ -219,8 +219,8 @@ graph LR
 ### リポジトリ運用注記（2026-11-26、PR #6 マージ事故の教訓）
 
 - マージは `.github/skills/pr-workflow/SKILL.md`（PR #58 `28579a3` でマージ済み）に従い `gh pr merge <n> --squash`。**依頼者（意思決定者）の明示的なマージ指示がないまま実行しない**（GitHub の review approve は指示の代用にならない）。過去注記: PR #6 事故では `-m` を本文と誤用した。`-m` はマージ戦略選択で、件名・本文は `-t`/`-b`（`--merge-message` は存在しない）。
-- 実マージ方式は PH7 以降 squash（実績: PR #37 `3ef033c`、#38 `77fec2f`、#39 `906c5cb`、#41 `2a69bf6`、#51 `eb3b269`、#58 `28579a3`）。squash マージでは head ブランチが自動削除されないため、`git ls-remote --heads origin <branch>` で残存確認し `git push origin --delete` で手動削除する（実例: PR #60）。
-- エージェントによる文書レビュー（PMO/CTO ゲート）のループ手順と報告書式は `.github/skills/cto-agent-review/SKILL.md`（PR #57 `3385d06` でマージ済み）に準拠する。
+- 実マージ方式: pr-workflow スキル採用（PR #58 `28579a3`）以降は squash が慣例（squash 実績: PR #50 `437a773`、#51 `eb3b269`、#53 `9a560d1`、#56 `daac564`、#57 `4533988`、#58 `28579a3`、#60 `19217d2`）。それ以前の PH7〜PH9 系 PR（#37 `3ef033c`、#38 `77fec2f`、#39 `906c5cb`、#41 `2a69bf6`）はマージコミット方式で、進捗書の `6edcef1` 型のマージコミット表現はこれを反映。squash マージでは head ブランチが自動削除されないため、`git ls-remote --heads origin <branch>` で残存確認し `git push origin --delete` で手動削除する（実例: PR #60）。
+- エージェントによる文書レビュー（PMO/CTO ゲート）のループ手順と報告書式は `.github/skills/cto-agent-review/SKILL.md`（PR #57 `4533988` でマージ済み）に準拠する。
 - マージ直後に `gh pr view <n> --json state,mergedAt,mergeCommit` を照合してからブランチを削除する。ブランチ先削除はPRを自動CLOSEDする（復旧は同一HEAD再push→`gh pr reopen`→再マージ）。
 - PR本文のIssue参照は原則 `Related to #N`（閉じない）。クローズ意図のある `Closes #N` は人間方針が確定しているIssueのみ。
 - 検証結果の明細はPR本文/コメントに置き、ドキュメントにはコミットSHA・PR番号・日付・結果の要約のみ書く（SHAは短縮形でも検索可能だが実在するもののみ）。
@@ -242,12 +242,12 @@ graph LR
 
 以下附録（旧§13原文）および上記マイルストーン対応は v1.2 体系で編成されたもので、v1.3 の新要素（Release Gate G0〜G4、HR13/HR14、AT28〜AT34、Q07、DR-CMR-01、Product outcomes）を反映していない。実運用のゲート判定は「Release Gate 対応」「PH5」「要件 v1.3 新設反映項目」の各節を優先し、旧§13チェックリストは履歴・対照用として使用する。旧§13本文は原文保持の規則により改変しない。
 
-### 2026-11-30 追記（PH5〜PH9 完了・PH10 進行中の反映）
+### 2026-11-30 追記（PH5〜PH9 実装完了・PH10 進行中の反映）
 
-- PH5〜PH9 は 2026-11-27 完了（PH9 はモック契約レベル。実runtime契約試験は #40 の一部として継続）。PH10 は進行中（阻塞 Issue #40）。
-- Release Gate: G0/G1 合格（2026-11-27）、G2 条件付き合格（旧Must相当＋CI Chromium 充足。#61・#62 が保留項）、G3 進行中（準備＋Strata 初回 probe 済み）、G4 未着手。
-- v1.3 残课题を GitHub Issue に起票: #61（HR13 `revoked` 実装）、#62（AT29 正式受け入れ試験記録）。これら2件のクローズまで G2 は条件付き合格のまま。なお本書ルール上の「新設反映項目の Issue 起票＝CTO 承認を要する」は、本 docs PR のレビューゲート（PMO/CTO エージェントレビュー）通過をもって承認の手続きに代える（承認状態は本 PR のレビュー記録に紐付け）。
-- 2026-11-28 の PO・CEO 決定（Strata オンプレ接続、秘密管理方針、M2-H 充足承認、Entra ID security groups による対象ユーザー範囲）を PH10 状態に反映。継続 Issue: #36（実行レベル lease/fencing）、#40（lifecycle 能力）、#48（グループ→role 対応）。#59（README 図の用語是正・graphviz 要否実測・目視確認）は PO 確認済みとして 2026-11-30 にクローズ。#54（E2E flake: resilience.spec.ts）は CI 安定性の課題でゲート阻塞ではない。
+- PH5〜PH7 は 2026-11-27 完了。PH8・PH9 は実装・検証完了だが**完了扱いは保留**（PH8＝出口条件「人間承認値への置換」未充足・P13 承認 2026-12-11 まで、PH9＝選定runtime契約試験実行中＝#40）。PH10 は進行中（阻塞 Issue #40）。
+- Release Gate: G0 合格（但し書きは上表参照・2026-11-27）、G1 合格（2026-11-27）、G2 は**通過判定 PO・CEO 承認待ち**（旧Must相当＋CI Chromium の証跡は充足済み。保留項＝#61・#62・AT30〜32）、G3 進行中（準備マージ済み＋Strata 初回 probe）、G4 未着手。
+- v1.3 残课题を GitHub Issue に起票（2026-11-29T15:29Z）: #61（HR13 `revoked` 実装）、#62（AT29 正式受け入れ試験記録）。#61・#62 を G2 保留項とする配置は**本書の提案であり、CTO・PO の承認待ち**（上表「要件 v1.3 新設反映項目」の承認状態は変更しない）。起票は「残课题は Issue で追跡する」本書運用ルールの遵守が目的。
+- 2026-11-28 の PO・CEO 決定（Strata オンプレ接続、秘密管理方針、M2-H 充足承認、Entra ID security groups による対象ユーザー範囲）を PH10 状態に反映。継続 Issue: #36（実行レベル lease/fencing）、#40（lifecycle 能力）、#48（グループ→role 対応）。#59（README 図の用語是正・graphviz 要否実測・目視確認）は PO 確認済みとして 2026-11-29T15:33:01Z（JST 2026-11-30 00:33）にクローズ。#54（E2E flake: resilience.spec.ts）は CI 安定性の課題でゲート阻塞ではない。
 
 ## 付録：各段階の仕様チェックリスト（旧要件書 §13・原文）
 
