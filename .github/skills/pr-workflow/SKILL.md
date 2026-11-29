@@ -35,7 +35,7 @@ description: PR 作成からマージ・リモートブランチ削除までの�
    ```
 
    （ブランチ削除は次の工程でまとめて行うため `false`。）
-6. **リモートブランチ削除**: マージ確認後、`git ls-remote --heads origin <branch>` でブランチの存在を確認してから **1 本ずつ** `git push origin --delete <branch>` を実行する（複数本を 1 コマンドでまとめると、ref ごとの成否が終了コードに集約され 1 本でも失敗すれば非 0 になる。`--porcelain` で解析すれば切り分け可能だが脆くなるため 1 本ずつ実行する）。削除対象が `main` ではないことを実行前に目視確認する。
+6. **リモートブランチ削除**: マージ確認後、`git ls-remote --heads origin <branch>` でブランチの存在を確認してから **1 本ずつ** `git push origin --delete <branch>` を実行する（複数本を 1 コマンドでまとめると、ref ごとの成否が終了コードに集約され 1 本でも失敗すれば非 0 になる。`--porcelain` は per-ref 行を出すが見通しが悪く、非実在ブランチが混ざると push 全体が negotiation 前に中断され per-ref 行すら出ないため、1 本ずつ実行する）。削除対象が `main` ではないことを実行前に目視確認する。
 7. **main 反映検証**: `git fetch --prune origin` の上で
    - `gh pr view <n> --json state,mergedAt,mergeCommit` が `MERGED`（SHA は返された `mergeCommit` オブジェクトの `oid`。`--json mergeCommit.oid` のような入れ子指定は使えない）
    - `git ls-remote --heads origin` に専有ブランチが残っていない
