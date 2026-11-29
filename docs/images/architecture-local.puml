@@ -1,0 +1,36 @@
+' AgentStack ローカル開発環境 UML デプロイ図（現行構成・実装済み）
+' 正本: docs/design.md §1「現在の構成（ローカルモック）」。
+' 再生成（PNG と SVG は別実行が必要）: java -jar plantuml.jar -tpng architecture-*.puml && java -jar plantuml.jar -tsvg architecture-*.puml
+@startuml architecture-local
+skinparam defaultFontName "Hiragino Sans"
+skinparam defaultFontSize 12
+skinparam dpi 140
+skinparam shadowing false
+skinparam ArrowColor #444444
+skinparam ArrowFontSize 10
+skinparam rankSeparation 40
+skinparam nodesep 30
+title ローカル開発環境（現行構成・実装済み）— UML デプロイ図
+
+top to bottom direction
+
+artifact "ブラウザ\n（運用者・承認者）" as br
+
+node "開発者マシン" as DEV {
+  artifact "Next.js dev サーバー\n<<process>>\nNode.js 24\nダッシュボード UI・REST /api/v1/*・SSE" as WEB
+  artifact "モックワーカー\n<<process>>\nCommand/Outbox 処理\nhealth: 127.0.0.1:3101/health" as WRK
+  artifact ".env.local\n<<file>>\n設定・シークレット\n（gitignore 済み）" as ENV
+  node "Docker Compose" as DC {
+    database "PostgreSQL 16.6\n<<container>>\nDB workstack\nポート 5432" as PG
+  }
+}
+
+artifact "Strata（OpenAI 互換）\n<<service>>\n契約プローブのみ・未設定時 SKIPPED" as STR
+
+ENV ..> WEB : 読み込み
+ENV ..> WRK : 読み込み
+br --> WEB : HTTP /api/v1\nSSE /api/v1/events
+WEB --> PG : pg（DATABASE_URL）\n初回接続時にマイグレーション自動適用
+WRK --> PG : pg\noutbox claim（SKIP LOCKED）
+WRK ..> STR : HTTPS\n契約プローブのみ
+@enduml

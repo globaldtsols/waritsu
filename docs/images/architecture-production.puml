@@ -1,0 +1,44 @@
+' AgentStack ステージング／本番 UML デプロイ図（目標構成・DR-DEPLOY-01 提案・未実装）
+' 正本: docs/design.md §5「デプロイ方針」。
+' 再生成（PNG と SVG は別実行が必要）: java -jar plantuml.jar -tpng architecture-*.puml && java -jar plantuml.jar -tsvg architecture-*.puml
+@startuml architecture-production
+skinparam defaultFontName "Hiragino Sans"
+skinparam defaultFontSize 12
+skinparam dpi 140
+skinparam shadowing false
+skinparam ArrowColor #444444
+skinparam ArrowFontSize 10
+skinparam rankSeparation 40
+skinparam nodesep 30
+title ステージング／本番 目標構成（コンテナ機能提供＋PaaS 永続化）— UML デプロイ図\nDR-DEPLOY-01 提案・未実装
+
+top to bottom direction
+
+artifact "運用者・承認者\n<<client>>\nEntra ID ユーザー\n（ID 連携は Issue #48 で計画中）" as ops
+artifact "GitHub Actions\n<<CI/CD>>\nCI green → ビルド → デプロイ" as CI
+artifact "Azure Container Registry\n<<PaaS>>\nweb・worker イメージ" as ACR
+artifact "Strata（OpenAI 互換）\n<<service>>\negress 制限下の outbound" as STR
+
+node "Azure（staging / production で環境 1 組ずつ）" as AZ {
+  artifact "Azure Front Door + WAF\n<<PaaS>>\nTLS 終端・入口一元化" as FD
+  node "Azure Container Apps Environment" as CAA {
+    artifact "agentstack-web\n<<container image>>\nNext.js 本番イメージ\nダッシュボード UI・REST API・SSE" as WEB
+    artifact "agentstack-worker\n<<container image>>\n常駐・単一インスタンス\nCommand/Outbox 処理・kill switch" as WRK
+  }
+  database "Azure Database for PostgreSQL\nFlexible Server\n<<PaaS>>\nPrivate Endpoint 経由・\nschema・migration はローカルと同様" as PG
+  artifact "Azure Key Vault\n<<PaaS>>\nセッションシークレット・DB 接続文字列\n・Provider API キー" as KV
+  artifact "Azure Monitor + Application Insights\n<<PaaS>>\nログ・メトリック・アラート" as MON
+}
+
+ops --> FD : HTTPS
+CI --> ACR : イメージ build・push
+CI --> CAA : デプロイ\n（staging → 人間ゲート → production）
+FD --> WEB : 内部トラフィック
+WEB --> PG : pg
+WRK --> PG : pg
+ACR ..> CAA : イメージ取得
+KV ..> CAA : 環境変数として注入
+WEB ..> MON : 遥測
+WRK ..> MON : 遥測
+WRK ..> STR : HTTPS
+@enduml
