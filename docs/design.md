@@ -17,7 +17,7 @@
 
 #### ローカル開発環境アーキテクチャ図（現行構成・実装済み）
 
-> UML 部署図版は [README「アーキテクチャ」](../README.md#アーキテクチャ) に掲載（ソース: `docs/images/architecture-local.puml`）。
+> UML 配置図版は [README「アーキテクチャ」](../README.md#アーキテクチャ) に掲載（ソース: `docs/images/architecture-local.puml`）。
 
 ```mermaid
 flowchart LR
@@ -272,7 +272,7 @@ Playwright ChromiumとOSごとの依存が必要。過去のDev Containerの共�
 
 #### Azure 展開構成図（DR-DEPLOY-01 目標提案・未実装）
 
-> UML 部署図版は [README「アーキテクチャ」](../README.md#アーキテクチャ) に掲載（ソース: `docs/images/architecture-production.puml`）。
+> UML 配置図版は [README「アーキテクチャ」](../README.md#アーキテクチャ) に掲載（ソース: `docs/images/architecture-production.puml`）。
 
 ```mermaid
 flowchart LR
