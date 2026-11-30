@@ -11,7 +11,7 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 
 - 作業開始・レビュー・PR 作成前に必ず `git fetch origin` とし、**差分は常に `origin/main...HEAD` で読む**（陳腐化したローカル `main` を基準にすると既マージの内容がスコープ外混入として誤検出される）。PR 作成前に `git merge-base --is-ancestor origin/main HEAD` が成功することを確認する。
 - ブランチ名は `origin/main` から切る（`git switch -c <topic> origin/main`）。app 管理ブランチ名の変更は `rename_branch`、raw な `git branch -m` は使わない。
-- レビューゲートが依頼に含まれる場合、**APPROVE（指摘ゼロ）を確認するまで PR を作成しない**。レビュー共通骨格（サブエージェント起動・重大度 3 段階・APPROVE 指摘ゼロまで反復）と** PR 本文のレビュー履歴の書き方の正本は `cto-agent-review`**。ゲート固有の観点・必須項目・蒸し返し禁止事項は各スキルに置く（実装・設計=`cto-agent-review`／テスト=`qa-engineer-review`／進捗書=`pmo-progress-doc`）。本書はレビュー手順を除き、コミット〜main 反映検証を扱う。
+- レビューゲートが依頼に含まれる場合、**APPROVE（指摘ゼロ）を確認するまで PR を作成しない**。レビュー共通骨格（サブエージェント起動・重大度 3 段階・APPROVE 指摘ゼロまで反復）と**PR 本文のレビュー履歴の書き方の正本は `cto-agent-review`**。ゲート固有の観点・必須項目・蒸し返し禁止事項は各スキルに置く（実装・設計=`cto-agent-review`／テスト=`qa-engineer-review`／進捗書=`pmo-progress-doc`）。本書はレビュー手順を除き、コミット〜main 反映検証を扱う。
 - 『agent merge』機能が有効な場合の `agent-merge` スキルとの役割分担: **レビューコメント対応・CI 修復・コンフリクト解決は `agent-merge`、レビューゲート通過後の PR 作成〜マージ〜ブランチ削除は本書**。機能無効時はレビューコメント対応は手動で実施。同一依頼で両方が該当する場合は発動順を依頼者と確認し、二重 push・二重マージを行わない。
 - コミットは依頼スコープのみ。最後のコミット後にレビューを受け直した場合は、そのコミットを push してから PR を作る。
 
