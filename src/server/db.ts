@@ -163,7 +163,16 @@ async function initializeDatabase(): Promise<void> {
       ON CONFLICT (id) DO NOTHING
     `);
     await client.query("UPDATE agent_definition_versions SET status = 'retired' WHERE id = 'agentdef-engineer-v1' AND status = 'active' AND EXISTS (SELECT 1 FROM agent_definition_versions WHERE id = 'agentdef-engineer-v2' AND status = 'draft')");
-    await client.query("UPDATE agent_definition_versions SET status = 'active' WHERE id = 'agentdef-engineer-v2' AND status = 'draft'");
+    // active 化は「他に active な engineer 版が無い」時だけ（運用が手動 SQL で選んだ active 版を
+    // seed が置き換えず、partial unique に抵触してシードごと abortする事も防ぐ）。
+    // 実際に昇格が効いた時だけ監査を残す（Tool 呼出し 3→5 の発火点を追えるようにする）。
+    const promoted = await client.query("UPDATE agent_definition_versions SET status = 'active' WHERE id = 'agentdef-engineer-v2' AND status = 'draft' AND NOT EXISTS (SELECT 1 FROM agent_definition_versions e WHERE e.role = 'engineer' AND e.status = 'active')");
+    if ((promoted.rowCount ?? 0) > 0) {
+      await client.query(
+        `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details) VALUES ('system', 'system', 'agent_definition_activated', 'agentdef-engineer-v2', $1::jsonb)`,
+        [JSON.stringify({ role: 'engineer', previousId: 'agentdef-engineer-v1', triggeredBy: 'seed' })],
+      );
+    }
     // 稼働時間上限は定義では持たず P13 承認マトリクス（usage_limit_policies）に置く（max_active_minutes=0）。
     // 作業種別は engineer のみコード開発。定義値>0 はマトリクスより厳しい上限としてのみ設定する。
     await client.query("UPDATE agent_definition_versions SET work_type = 'non_code_development' WHERE role <> 'engineer' AND created_by = 'seed' AND work_type = 'code_development'");

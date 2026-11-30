@@ -23,7 +23,7 @@ export async function POST(request: Request) {
          VALUES ($1, $2, $3, $4, $5, $6::text[], $7::text[], $8, $9, 'draft', $10)`,
         [id, body.role, next.rows[0].next, body.instructions, body.model, body.allowedTools, body.allowedChildAgents, body.maxToolCalls, body.workType, actor.id],
       );
-      await audit(client, actor, 'agent_definition_drafted', id, { role: body.role, versionNumber: next.rows[0].next, allowedChildAgents: body.allowedChildAgents });
+      await audit(client, actor, 'agent_definition_drafted', id, { role: body.role, versionNumber: next.rows[0].next, allowedChildAgents: body.allowedChildAgents, maxToolCalls: body.maxToolCalls, workType: body.workType });
       return { id, versionNumber: Number(next.rows[0].next) };
     }));
     return accepted(result);

@@ -188,7 +188,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 | `src/domain` | ドメイン条件・状態遷移 |
 | `src/contracts` | アダプター契約（モック／Strata） |
 | `worker` | Outbox 命令を処理するモックワーカー |
-| `db` | `schema.sql` と追加マイグレーション（002〜007） |
+| `db` | `schema.sql` と追加マイグレーション（002〜008） |
 | `scripts` | 統合チェック、契約プローブ、E2E 起動、認証情報生成 |
 | `tests/e2e` | Playwright E2E 仕様 |
 | `docs` | 要件定義書・基本設計書・開発指示書・開発進捗書ほか |

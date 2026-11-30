@@ -9,11 +9,13 @@ const base = {
 };
 
 describe('agentDefinitionSchema workType (P13 Issue #68)', () => {
-  it('defaults workType to code_development', () => {
+  it('derives workType from role when unspecified (engineer only is code_development)', () => {
     expect(agentDefinitionSchema.parse(base).workType).toBe('code_development');
+    expect(agentDefinitionSchema.parse({ ...base, role: 'pm' }).workType).toBe('non_code_development');
+    expect(agentDefinitionSchema.parse({ ...base, role: 'reviewer' }).workType).toBe('non_code_development');
   });
 
-  it('accepts non_code_development', () => {
+  it('keeps an explicit workType regardless of role', () => {
     expect(agentDefinitionSchema.parse({ ...base, workType: 'non_code_development' }).workType).toBe('non_code_development');
   });
 

@@ -61,7 +61,8 @@ async function run(query: Query) {
   const report = (childRef: string, childKind: string, key = randomUUID()) =>
     post(routes.childAgents, 'session-engineer', { childRef, childKind }, key);
 
-  // 上限ポリシーの干渉を防ぎ、契約試験に専念する（engineer はシードで v2 が active）。
+  // 稼働時間マトリクスの干渉を防ぎ、契約試験に専念する（engineer はシードで v2 が active。
+  // 定義上限 0 は「マトリクス値適用」を意味するが、契約試験は短時間で発火しない）。
   await query("UPDATE agent_definition_versions SET max_active_minutes = 0 WHERE id = 'agentdef-engineer-v2'");
 
   // 1) 能力表の実値: mock と実測 PASS 済みの strata_onprem 3 能力以外は supported を許さない。
