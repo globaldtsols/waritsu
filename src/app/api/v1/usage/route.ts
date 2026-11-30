@@ -37,9 +37,10 @@ export async function GET(request: Request) {
         SELECT COUNT(*)::int AS count
         FROM sessions se
         JOIN agent_definition_versions d ON d.id = se.agent_definition_version_id
+        JOIN agent_slots sl ON sl.slot_number = se.slot_number
+        LEFT JOIN usage_limit_policies p ON p.runtime_environment = sl.runtime_environment AND p.work_type = d.work_type
         WHERE se.released_at IS NULL AND se.state IN ('running', 'starting', 'waiting_input', 'waiting_approval')
-          AND d.max_active_minutes > 0
-          AND (NOW() - se.started_at) >= (d.max_active_minutes * INTERVAL '1 minute')
+          AND (NOW() - se.started_at) >= ((CASE WHEN p.max_active_minutes IS NULL THEN NULLIF(d.max_active_minutes, 0) WHEN d.max_active_minutes = 0 THEN p.max_active_minutes ELSE LEAST(d.max_active_minutes, p.max_active_minutes) END) * INTERVAL '1 minute')
       `),
     ]);
 
@@ -93,7 +94,7 @@ export async function GET(request: Request) {
           : unmeasured('Tool 呼出しがまだ 1 件もない'),
       },
       limits: {
-        policy: 'Tool 呼出し数上限は Agent 定義（max_tool_calls）。稼働時間上限は max_active_minutes（0 は無制限・2026-12-11 暫定基準）。延長判断は 15 分の猶予窓。',
+        policy: 'Tool 呼出し数上限は Agent 定義（max_tool_calls、engineer 承認値 5）。稼働時間上限は P13 承認マトリクス usage_limit_policies（runtime_environment × work_type: オンプレ×コード開発 480 分、オンプレ×その他 240 分、クラウド×コード開発 60 分、クラウド×その他 30 分）。定義レベルの max_active_minutes>0 はより厳しい上限としてマトリクスと両方適用。延長判断は 15 分の猶予窓。オンプレでは費用上限は設けず稼働時間を記録のみ。クラウド予算は月次既定 10 万円・管理者変更可能（Issue #69 で未実装）。',
         warnedSessions: Number(warnings.rows[0]?.count ?? 0),
         overLimitActiveSessions: Number(overLimit.rows[0]?.count ?? 0),
       },

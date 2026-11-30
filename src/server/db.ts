@@ -50,6 +50,7 @@ async function initializeDatabase(): Promise<void> {
     { version: '005_tool_receipts', file: 'migrations/005_tool_receipts.sql' },
     { version: '006_usage_ledger', file: 'migrations/006_usage_ledger.sql' },
     { version: '007_child_agent_isolation', file: 'migrations/007_child_agent_isolation.sql' },
+    { version: '008_p13_approved_limits', file: 'migrations/008_p13_approved_limits.sql' },
   ];
   const migrationClient = await pool.connect();
   try {
@@ -148,8 +149,33 @@ async function initializeDatabase(): Promise<void> {
       VALUES ('DEMO-101', 'open', 'デモ用の模擬チケット'), ('DEMO-102', 'open', 'デモ用の模擬チケット')
       ON CONFLICT (ticket_id) DO NOTHING
     `);
-    // PH8 暫定上限（2026-12-11 基準・P13 人間承認済み値への差し替え対象）: 実装枠のみ稼働時間上限 15 分
-    await client.query("UPDATE agent_definition_versions SET max_active_minutes = 15 WHERE role = 'engineer' AND max_active_minutes = 0 AND created_by = 'seed'");
+    // P13 承認値反映（Issue #68）: engineer の Tool 呼出し回数上限 3→5 は新定義版 v2 で適用
+    // （稼働中セッションの定義ピンは変わらない）。v2 を active 化し v1 は retired。
+    // 冪等性・安全性のガード:
+    // - INSERT は engineer の version_number=2 が未使用の時だけ（API 経由で作成済みの連番と
+    //   衝突して UNIQUE (role, version_number) で 23505 を raise し全 API を 500 化しないため）。
+    // - v1→retire は v2 が draft（＝未プロモーション）の時だけ実施（運用者が v1 に戻した
+    //   ロールバック状態を再起動で黙って巻き戻さないため。プロモーションは 1 度のみ）。
+    await client.query(`
+      INSERT INTO agent_definition_versions (id, role, version_number, instructions, model, allowed_tools, max_tool_calls, work_type, status, created_by)
+      SELECT 'agentdef-engineer-v2', 'engineer', 2, 'デモ: 割り当てられたTaskを実装し、承認付きToolだけを使う（P13 承認: Tool 呼出し上限 5）', 'mock-model-v1', '{mock_ticket_update}', 5, 'code_development', 'draft', 'seed'
+      WHERE NOT EXISTS (SELECT 1 FROM agent_definition_versions WHERE role = 'engineer' AND version_number = 2)
+      ON CONFLICT (id) DO NOTHING
+    `);
+    await client.query("UPDATE agent_definition_versions SET status = 'retired' WHERE id = 'agentdef-engineer-v1' AND status = 'active' AND EXISTS (SELECT 1 FROM agent_definition_versions WHERE id = 'agentdef-engineer-v2' AND status = 'draft')");
+    // active 化は「他に active な engineer 版が無い」時だけ（運用が手動 SQL で選んだ active 版を
+    // seed が置き換えず、partial unique に抵触してシードごと abortする事も防ぐ）。
+    // 実際に昇格が効いた時だけ監査を残す（Tool 呼出し 3→5 の発火点を追えるようにする）。
+    const promoted = await client.query("UPDATE agent_definition_versions SET status = 'active' WHERE id = 'agentdef-engineer-v2' AND status = 'draft' AND NOT EXISTS (SELECT 1 FROM agent_definition_versions e WHERE e.role = 'engineer' AND e.status = 'active')");
+    if ((promoted.rowCount ?? 0) > 0) {
+      await client.query(
+        `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details) VALUES ('system', 'system', 'agent_definition_activated', 'agentdef-engineer-v2', $1::jsonb)`,
+        [JSON.stringify({ role: 'engineer', previousId: 'agentdef-engineer-v1', triggeredBy: 'seed' })],
+      );
+    }
+    // 稼働時間上限は定義では持たず P13 承認マトリクス（usage_limit_policies）に置く（max_active_minutes=0）。
+    // 作業種別は engineer のみコード開発。定義値>0 はマトリクスより厳しい上限としてのみ設定する。
+    await client.query("UPDATE agent_definition_versions SET work_type = 'non_code_development' WHERE role <> 'engineer' AND created_by = 'seed' AND work_type = 'code_development'");
 
     await client.query(`
       UPDATE sessions se SET agent_definition_version_id = d.id, model = d.model

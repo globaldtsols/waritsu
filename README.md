@@ -43,7 +43,7 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 ## 開発の現状
 
-- PH1〜PH7 完了（PH3 は仮実装扱い）。PH8・PH9 は実装・検証完了だが**完了扱い保留**（PH8＝人間承認値への置換待ち、PH9＝選定 runtime 契約試験 #40 実行中）。
+- PH1〜PH7 完了（PH3 は仮実装扱い）。PH8・PH9 は実装・検証完了だが**完了扱い保留**（PH8＝承認値の実装 #68 は実装部反映済み・残は 2026-12-11 稼働条件実測、PH9＝選定 runtime 契約試験 #40 実行中）。
 - PH10 は**進行中（阻塞 Issue [#40](https://github.com/globaldtsols/agentstack/issues/40)）で準備作業のみ先行**（kill switch・ロールバック手順書・G3 証拠台帳はマージ済み）。実環境ゲートは #40 で人間承認待ちです。
 - Release Gate: G0・G1 合格（G0 に但し書き #63）、**G2 通過判定 PO・CEO 承認待ち**（保留項 #61・#62・AT30〜32）、G3 進行中、G4 未着手。ゲート状態の正本は[開発進捗書](docs/development-progress.md)冒頭のサマリーです。
 - M2/M2-H のモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01〜P20）」](docs/design.md)に記録し、Q02/Q04 などの人間判断を待ちます。
@@ -188,7 +188,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 | `src/domain` | ドメイン条件・状態遷移 |
 | `src/contracts` | アダプター契約（モック／Strata） |
 | `worker` | Outbox 命令を処理するモックワーカー |
-| `db` | `schema.sql` と追加マイグレーション（002〜007） |
+| `db` | `schema.sql` と追加マイグレーション（002〜008） |
 | `scripts` | 統合チェック、契約プローブ、E2E 起動、認証情報生成 |
 | `tests/e2e` | Playwright E2E 仕様 |
 | `docs` | 要件定義書・基本設計書・開発指示書・開発進捗書ほか |
@@ -211,6 +211,8 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 | [#61](https://github.com/globaldtsols/agentstack/issues/61) | HR13 Human Approval の revoked 状態遷移・照会・UI 実装（AT28 補完・G2 保留項） |
 | [#62](https://github.com/globaldtsols/agentstack/issues/62) | AT29 標準 UI 非依存の正式受け入れテスト記録（モックレベル・G2 保留項） |
 | [#63](https://github.com/globaldtsols/agentstack/issues/63) | Must 全件の受入条件・検証方法レビューと人間承認（G0 の但し書き） |
+| [#68](https://github.com/globaldtsols/agentstack/issues/68) | P13 承認値の実装（稼働上限の環境×作業種別条件化・Tool 呼出し 5 は 2026-11-30 実装部反映済み。残は 2026-12-11 稼働条件実測） |
+| [#69](https://github.com/globaldtsols/agentstack/issues/69) | クラウド LLM 月次予算（既定 10 万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面） |
 
 ## 開発への参加
 

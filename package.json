@@ -8,7 +8,7 @@
     "start": "next start",
     "worker": "node --env-file=.env.local --import tsx worker/index.ts",
     "test": "vitest run",
-    "test:integration": "node --env-file=.env.local --import tsx scripts/database-check.ts",
+    "test:integration": "node --env-file=.env.local --import tsx scripts/database-check.ts && node --env-file=.env.local --import tsx scripts/database-check.ts",
     "test:workflow": "node --env-file=.env.local --import tsx scripts/workflow-check.ts",
     "test:interaction": "node --env-file=.env.local --import tsx scripts/interaction-check.ts",
     "test:events": "node --env-file=.env.local --import tsx scripts/events-check.ts",

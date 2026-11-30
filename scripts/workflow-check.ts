@@ -112,12 +112,27 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   const sessionId = started.body.sessionId as string;
   const session = await one('SELECT state, agent_definition_version_id, input_artifact_version_id, model FROM sessions WHERE id = $1', [sessionId]);
   assert.deepEqual([session.state, session.agent_definition_version_id, session.input_artifact_version_id, session.model],
-    ['running', 'agentdef-engineer-v1', requirementVersionId, 'mock-model-v1']);
+    ['running', 'agentdef-engineer-v2', requirementVersionId, 'mock-model-v1']);
 
   const definition = await call(routes.defineAgent, '', { role: 'engineer', instructions: 'デモ v2', model: 'mock-model-v2', allowedTools: ['mock_ticket_update'], maxToolCalls: 1 });
   assert.equal(definition.status, 201);
   assert.equal((await call(routes.activate, definition.body.id, {})).status, 201);
-  assert.equal((await one('SELECT agent_definition_version_id FROM sessions WHERE id = $1', [sessionId])).agent_definition_version_id, 'agentdef-engineer-v1', 'activation does not replace the pinned running definition');
+  assert.equal((await one('SELECT agent_definition_version_id FROM sessions WHERE id = $1', [sessionId])).agent_definition_version_id, 'agentdef-engineer-v2', 'activation does not replace the pinned running definition');
+
+  // QA R3: 契約レベルの role 導出テストだけでは API ルート→DB の work_type 配線と
+  // drafted 監査の詳細は証明されない（engineer は列既定値と一致してしまい無検証になる）。
+  // INSERT→SELECT 読み返しと監査 details をここで押さえる。
+  const engWork = await one('SELECT work_type FROM agent_definition_versions WHERE id = $1', [definition.body.id]);
+  assert.equal(engWork.work_type, 'code_development', 'defineAgent persists the role-derived work_type (engineer)');
+  const engDraftAudit = await one("SELECT details FROM audit_events WHERE action = 'agent_definition_drafted' AND target_id = $1", [definition.body.id]);
+  assert.deepEqual([engDraftAudit.details.maxToolCalls, engDraftAudit.details.workType], [1, 'code_development'], 'drafted audit records approval-relevant maxToolCalls and workType');
+  // 非 engineer は列既定値（code_development）と導出値が diverge する唯一の方向。永続化を固定する。
+  const pmDef = await call(routes.defineAgent, '', { role: 'pm', instructions: 'デモ pm v2', model: 'mock-model-v2', allowedTools: ['mock_ticket_update'], maxToolCalls: 3 });
+  assert.equal(pmDef.status, 201);
+  const pmWork = await one('SELECT work_type FROM agent_definition_versions WHERE id = $1', [pmDef.body.id]);
+  assert.equal(pmWork.work_type, 'non_code_development', 'non-engineer draft persists the derived non_code_development (diverges from column default)');
+  const pmDraftAudit = await one("SELECT details FROM audit_events WHERE action = 'agent_definition_drafted' AND target_id = $1", [pmDef.body.id]);
+  assert.equal(pmDraftAudit.details.workType, 'non_code_development', 'pm drafted audit carries the derived workType');
 
   const ticketArgs = { ticketId: 'DEMO-101', status: 'in_progress', comment: '着手' };
   assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-999', status: 'done' } })).status, 422, 'missing tool targets are rejected');
@@ -157,7 +172,24 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'blocked');
 
   await query("UPDATE sessions SET state = 'running' WHERE id = $1", [sessionId]);
-  assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: ticketArgs })).status, 409, 'the pinned tool call limit is enforced');
+  // engineer v2（P13 承認値 Issue #68）は Tool 呼出し上限 5。既成の呼出し数から上限まで補い、
+  // 次（上限超過）が拒否されることを確認する（定義ピン＝稼働中セッションは v2）。
+  // 上限値はピン中の定義版から読み返す（ハードコードだと定義変更時にループが実上限と無関係になる）。
+  const pinnedLimit = Number((await one(
+    'SELECT d.max_tool_calls::int AS max FROM sessions s JOIN agent_definition_versions d ON d.id = s.agent_definition_version_id WHERE s.id = $1',
+    [sessionId],
+  )).max);
+  assert.equal(pinnedLimit, 5, 'the pinned engineer v2 definition carries the approved limit of 5');
+  const usedCalls = await one('SELECT COUNT(*)::int AS count FROM tool_calls WHERE session_id = $1', [sessionId]);
+  assert.ok(Number(usedCalls.count) < pinnedLimit, 'precondition: used tool calls below the pinned limit so the within-limit branch actually runs');
+  for (let i = Number(usedCalls.count); i < pinnedLimit; i += 1) {
+    const extra = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ...ticketArgs, comment: `P13 上限確認 ${i + 1}` } });
+    assert.equal(extra.status, 201, 'tool call within the approved limit of 5 is accepted');
+    assert.equal((await call(routes.interactionDecision, extra.body.interactionId, { expectedVersion: 1, decision: 'allow' })).status, 202);
+    await drain();
+    assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [extra.body.toolCallId])).state, 'succeeded');
+  }
+  assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: ticketArgs })).status, 409, 'the pinned tool call limit (P13 approved: 5) is enforced');
 
   assert.equal((await call(routes.complete, sessionId, {})).status, 202);
   await drain();
