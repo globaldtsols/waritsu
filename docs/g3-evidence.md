@@ -20,4 +20,4 @@
 - **モックレベルの緑は、実環境の G3 出口条件を満たさない。** 本インベントリは代替証拠ではない。
 - 実環境ゲート（PH10/M3）の着手には、開発指示書 PH10 入口条件の **人間承認**（実ランタイム選定の最終承認・接続範囲・認証情報の準備）が必要。起案 Issue: PH10 実ランタイムゲート（残存リスク記録と #36 を参照）。
 - モックで検証済みの仕組み（kill switch・障害注入・契約試験・台帳）は、実環境選定後に同じチェックを**対象版に対してそのまま再実行できる**状態にしてある。
-- **Strata live driver のはしご訓練（`npm run test:runtime:strata`・2026-12-01 追加）は「偽」OpenAI 互換サーバーに対する訓練であり、G3 の実証証拠ではない。** 検証しているのは driver の振る舞い契約のみ（自動承認しない=HR13、commit fence による exactly-once、SIGKILL 後 lease 過期 reclaim、turn 上限で停止、kill switch 追従）。実証は実オンプレ終端（URL・鍵の準備）＋runbook §6 の手順で人間立会いのもと実施する。
+- **Strata live driver のはしご訓練（`npm run test:runtime:strata`・2026-12-01 追加）は「偽」OpenAI 互換サーバーに対する訓練であり、G3 の実証証拠ではない。** 検証しているのは driver の振る舞い契約のみ（自動承認しない=HR13、commit fence による exactly-once、SIGKILL 後 lease 過期 reclaim、turn 上限で停止、kill switch 追従、並列 tool_calls は先頭のみ提案、finish_reason 欠落は失敗扱い、応答中の lease takeover で台帳を書かない）。実証は実オンプレ終端（URL・鍵の準備）＋runbook §6 の手順（失効 question 復帰手順含む）で人間立会いのもと実施する。

@@ -6,7 +6,15 @@
 //    トランザクション（session advisory lock）内に置かない（長時間ロックで worker を
 //    止めないため）。lease 過期の in_progress は in_doubt 扱いで再クレーム可。
 //  - Tool は必ず人間の承認を経由（proposeToolCallLocked 経由）。driver は
-//    decisions を絶対に自動承認しない。
+//    decisions を絶対に自動承認しない。1 turn あたり提案は 1 件のみ: 同一応答に
+//    並列 tool_calls が含まれても先頭のみ提案し、残りは台帳化せず events に記録。
+//  - finish_reason が未観測の応答は 'stop' と仮定せず turn 失敗（fail-open 禁止）。
+//  - commit 開始時に自 claim を FOR UPDATE で再確認し、takeover 済みなら throw で
+//    ロールバック（失効 claim での台帳書き込み経路を作らない）。
+//  - Provider 応答中に session が running でなくなった場合、[COMPLETE] でも
+//    complete_session を積まず人間へ問う（未回答 interaction 同様の fail-closed）。
+//  - 起動時検証: TIMEOUT_MS < LEASE_SECONDS×1000（応答中の lease 過期による
+//    Provider 二重叩き＝課金二重化を fail-fast で防ぐ）。
 //  - [COMPLETE] sentinel は finish_reason=stop かつ tool_calls 無しでのみ有効。
 //    Tool 未照合（approved/executing/outcome_unknown）があれば終了せず人間へ問う。
 //  - turn 失敗時は session を waiting_input にして自動進行を止める。同じ turn を
@@ -55,7 +63,7 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConf
     if (!Number.isInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer`);
     return value;
   };
-  return {
+  const config = {
     baseUrl,
     apiKey,
     model,
@@ -63,6 +71,12 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConf
     maxTurns: int('AGENTSTACK_STRATA_MAX_TURNS', 8),
     leaseSeconds: int('AGENTSTACK_STRATA_LEASE_SECONDS', 120),
   };
+  // Provider 応答中に lease が過期すると別 driver が同 turn を reclaim し実 API を二重叩き
+  // （課金・side effect 二重化）するため、timeout は lease より短いことを起動時に強制（EE 指摘 #2）。
+  if (config.timeoutMs >= config.leaseSeconds * 1000) {
+    throw new Error('AGENTSTACK_STRATA_TIMEOUT_MS must be shorter than AGENTSTACK_STRATA_LEASE_SECONDS in milliseconds');
+  }
+  return config;
 }
 
 // live 枠で Provider に公開する Tool は人間承認必須の mock_ticket_update のみ。
@@ -298,8 +312,10 @@ async function markTurnCompleted(client: PoolClient, claim: ClaimedTurn, finishR
 async function openQuestion(client: PoolClient, sessionId: string, title: string, prompt: string, reason: string, eventSummary: string): Promise<string> {
   const interactionId = randomUUID();
   await client.query(
+    // question の失効は answers API が 410 で遮断するため、復帰不能を避ける SLA 長め（72h・EE 指摘 #4）。
+    // 失効後の operator 復帰手順は docs/runbook-rollback.md §6。
     `INSERT INTO interaction_requests (id, session_id, kind, title, prompt, options, state, version, expires_at)
-     VALUES ($1, $2, 'question', $3, $4, '[]'::jsonb, 'open', 1, NOW() + INTERVAL '1 day')`,
+     VALUES ($1, $2, 'question', $3, $4, '[]'::jsonb, 'open', 1, NOW() + INTERVAL '3 days')`,
     [interactionId, sessionId, title, prompt],
   );
   await client.query(
@@ -362,6 +378,14 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
   try {
     return await withTransaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [claim.sessionId]);
+      // commit 開始時に自 claim を FOR UPDATE で再確認（CTO 指摘 #1）。lease takeover が
+      // 起きる前に弾き、失効 claim で台帳書き込み（Tool 提案・usage）が COMMIT される
+      // 経路を作らない。不一致は throw → ロールバック → failTurn（fence 付きで no-op）。
+      const owned = await client.query(
+        `SELECT 1 FROM strata_turns WHERE session_id = $1 AND turn = $2 AND state = 'in_progress' AND claim_token = $3 FOR UPDATE`,
+        [claim.sessionId, claim.turn, claim.token],
+      );
+      if (!owned.rowCount) throw new TurnFailure('claim_lost_before_commit', result);
       const live = await client.query(
         `SELECT 1 FROM sessions se JOIN agent_slots sl ON sl.slot_number = se.slot_number
          WHERE se.id = $1 AND se.released_at IS NULL AND sl.enabled AND sl.mode = 'live'`,
@@ -375,57 +399,71 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
         );
         return true;
       }
-      const finishReason = result.finishReason ?? 'stop';
+      // finish_reason 未観測を 'stop' と仮定しない（CTO 指摘 #3・fail-open 禁止）。
+      const finishReason = result.finishReason;
+      if (finishReason == null) throw new TurnFailure('finish_reason_none', result);
       const calls = result.toolCalls ?? [];
 
       if (calls.length > 0) {
-        const settled: Array<{ id: string; type: 'function'; function: { name: string; arguments: string }; proposal_id: string; interaction_id: string }> = [];
-        let firstInteraction: string | null = null;
-        for (const call of calls) {
-          const name = call.function?.name;
-          if (call.type !== 'function' || name !== 'mock_ticket_update') {
-            throw new TurnFailure('unknown_tool_call', result);
-          }
-          let args: Record<string, unknown>;
-          try {
-            args = JSON.parse(call.function.arguments) as Record<string, unknown>;
-          } catch {
-            throw new TurnFailure('invalid_tool_call_arguments', result);
-          }
-          let proposal: ProposalResult;
-          try {
-            proposal = await proposeToolCallLocked(client, claim.sessionId, { toolName: name, arguments: args }, {
-              subjectLabel: 'Strata実行',
-              requestedBy: RUNTIME_ACTOR.id,
-              extraEvidence: { strataTurn: claim.turn, model: cfg.model },
-            });
-          } catch (error) {
-            if (error instanceof ApiError) throw new TurnFailure(`tool_rejected_${error.status}`, result);
-            throw error;
-          }
-          if ('rejected' in proposal) {
-            // Tool 呼出し上限: turn 自体は発生済み。提案は登録せず人間へquestions。
-            if (!await settleTurn(client, claim, { state: 'completed', content: result.content, toolCalls: settled, finishReason, usage: result.usage })) return false;
-            await recordUsage(client, claim, cfg, { state: 'completed', usage: result.usage, finishReason });
-            await markTurnCompleted(client, claim, finishReason);
-            await openQuestion(
-              client, claim.sessionId, 'Tool呼出し上限到達',
-              `定義された Tool 呼出し上限に達し、turn ${claim.turn} の Tool 提案を登録できませんでした。上限見直しの承認か、終了判断をお願いします。`,
-              'tool_call_limit_reached',
-              `Tool呼出し上限に達し turn ${claim.turn} の提案を保留。人間の判断を要求`,
-            );
-            return true;
-          }
-          firstInteraction ??= proposal.interactionId;
-          settled.push({ id: call.id, type: 'function', function: { name, arguments: call.function.arguments }, proposal_id: proposal.toolCallId, interaction_id: proposal.interactionId });
+        // 1 turn = 1 提案（CTO 指摘 #2）。OpenAI 互換の実終端は並列 tool_calls を返し得るが、
+        // 1 件目で session が waiting_approval になるため 2 件目は必ず 409 になる。先頭のみ
+        // 提案し、残りは台帳化せず破棄して events に記録する（turn は completed を維持）。
+        const call = calls[0];
+        const discarded = calls.length - 1;
+        const name = call.function?.name;
+        if (call.type !== 'function' || name !== 'mock_ticket_update') {
+          throw new TurnFailure('unknown_tool_call', result);
         }
-        if (!await settleTurn(client, claim, { state: 'completed', content: result.content, toolCalls: settled, finishReason, usage: result.usage, interactionId: firstInteraction })) return false;
+        let args: Record<string, unknown>;
+        try {
+          args = JSON.parse(call.function.arguments) as Record<string, unknown>;
+        } catch {
+          throw new TurnFailure('invalid_tool_call_arguments', result);
+        }
+        const settled: Array<{ id: string; type: 'function'; function: { name: string; arguments: string }; proposal_id: string; interaction_id: string }> = [];
+        let proposal: ProposalResult;
+        try {
+          proposal = await proposeToolCallLocked(client, claim.sessionId, { toolName: name, arguments: args }, {
+            subjectLabel: 'Strata実行',
+            requestedBy: RUNTIME_ACTOR.id,
+            extraEvidence: { strataTurn: claim.turn, model: cfg.model },
+            source: 'strata_runtime',
+          });
+        } catch (error) {
+          if (error instanceof ApiError) throw new TurnFailure(`tool_rejected_${error.status}`, result);
+          throw error;
+        }
+        if ('rejected' in proposal) {
+          // Tool 呼出し上限: turn 自体は発生済み。提案は登録せず人間へquestions。
+          if (!await settleTurn(client, claim, { state: 'completed', content: result.content, toolCalls: settled, finishReason, usage: result.usage })) {
+            throw new TurnFailure('claim_lost_at_settle', result);
+          }
+          await recordUsage(client, claim, cfg, { state: 'completed', usage: result.usage, finishReason });
+          await markTurnCompleted(client, claim, finishReason);
+          await openQuestion(
+            client, claim.sessionId, 'Tool呼出し上限到達',
+            `定義された Tool 呼出し上限に達し、turn ${claim.turn} の Tool 提案を登録できませんでした。上限見直しの承認か、終了判断をお願いします。`,
+            'tool_call_limit_reached',
+            `Tool呼出し上限に達し turn ${claim.turn} の提案を保留。人間の判断を要求`,
+          );
+          return true;
+        }
+        settled.push({ id: call.id, type: 'function', function: { name, arguments: call.function.arguments }, proposal_id: proposal.toolCallId, interaction_id: proposal.interactionId });
+        if (!await settleTurn(client, claim, { state: 'completed', content: result.content, toolCalls: settled, finishReason, usage: result.usage, interactionId: proposal.interactionId })) {
+          throw new TurnFailure('claim_lost_at_settle', result);
+        }
         await recordUsage(client, claim, cfg, { state: 'completed', usage: result.usage, finishReason });
         await markTurnCompleted(client, claim, finishReason);
         await client.query(
           `INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'runtime_tool_proposed', $2)`,
-          [claim.sessionId, `Strata turn ${claim.turn} が Tool 提案 ${settled.length} 件を台帳化。人間の承認待ち`],
+          [claim.sessionId, `Strata turn ${claim.turn} が Tool 提案 1 件を台帳化。人間の承認待ち`],
         );
+        if (discarded > 0) {
+          await client.query(
+            `INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'runtime_tool_calls_discarded', $2)`,
+            [claim.sessionId, `Strata turn ${claim.turn} の同一応答に並列 Tool 呼出しが ${discarded} 件含まれていたため破棄（1 turn 1 提案）。人間の回答で次 turn を指示`,],
+          );
+        }
         return true;
       }
 
@@ -453,26 +491,49 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
           );
           return true;
         }
+        const openInt = await client.query(
+          `SELECT COUNT(*)::int AS count FROM interaction_requests WHERE session_id = $1 AND state = 'open'`,
+          [claim.sessionId],
+        );
+        if (openInt.rows[0].count > 0) {
+          await openQuestion(
+            client, claim.sessionId, `Strata turn ${claim.turn} の終了宣言を保留`,
+            `${COMPLETE_SENTINEL} が出力されましたが、未回答の人間承認・質問が ${openInt.rows[0].count} 件あります。モックの終了 API も未回答 interaction 中は 409 で拒否する契約のため、人間側の応答完了後に再開してください。`,
+            'complete_blocked_interaction',
+            `Strata turn ${claim.turn} の ${COMPLETE_SENTINEL} を保留（未回答 interaction ${openInt.rows[0].count} 件）。枠を保持`,
+          );
+          return true;
+        }
         const sessionRow = await client.query(
           `UPDATE sessions SET state = 'cancel_requested', version = version + 1, last_synced_at = NOW()
            WHERE id = $1 AND released_at IS NULL AND state = 'running' RETURNING task_id`,
           [claim.sessionId],
         );
+        if (!sessionRow.rowCount) {
+          // provider 応答中に session が running を離れた（例: 稼働上限 warning で
+          // waiting_input）。complete_session を積まないのに終了要求イベントだけ残すと
+          // 台帳が実態なしの終了要求で汚れるため、イベントは書かず人間へ問う（CTO 指摘 #5）。
+          await openQuestion(
+            client, claim.sessionId, `Strata turn ${claim.turn} の終了宣言を保留`,
+            `${COMPLETE_SENTINEL} が出力されましたが、session が running を離れたため終了コマンドを積めませんでした。現在の session 状態を確認し、再実行か終了判断を人間の回答で指示してください。`,
+            'complete_blocked_state',
+            `Strata turn ${claim.turn} の ${COMPLETE_SENTINEL} を保留（session が running でない）。人間の判断を要求`,
+          );
+          return true;
+        }
         await client.query(
           `INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'runtime_complete_requested', $2)`,
           [claim.sessionId, `Strata 実行が ${COMPLETE_SENTINEL} を出力し終了を要求（枠解放はワーカーの照合完了後）`],
         );
-        if (sessionRow.rowCount) {
-          const payload = JSON.stringify({ source: 'strata_runtime', turn: claim.turn });
-          const commandId = randomUUID();
-          await client.query(
-            `INSERT INTO commands (id, session_id, task_id, command_type, payload, payload_hash, idempotency_key, actor_id, state)
-             VALUES ($1, $2, $3, 'complete_session', $4::jsonb, $5, $6, $7, 'pending')`,
-            [commandId, claim.sessionId, sessionRow.rows[0].task_id, payload, hashPayload(payload), `strata-complete:${claim.sessionId}:${claim.turn}`, RUNTIME_ACTOR.id],
-          );
-          await client.query('INSERT INTO outbox (command_id) VALUES ($1)', [commandId]);
-          await audit(client, RUNTIME_ACTOR, 'strata_completion_requested', claim.sessionId, { turn: claim.turn, commandId });
-        }
+        const payload = JSON.stringify({ source: 'strata_runtime', turn: claim.turn });
+        const commandId = randomUUID();
+        await client.query(
+          `INSERT INTO commands (id, session_id, task_id, command_type, payload, payload_hash, idempotency_key, actor_id, state)
+           VALUES ($1, $2, $3, 'complete_session', $4::jsonb, $5, $6, $7, 'pending')`,
+          [commandId, claim.sessionId, sessionRow.rows[0].task_id, payload, hashPayload(payload), `strata-complete:${claim.sessionId}:${claim.turn}`, RUNTIME_ACTOR.id],
+        );
+        await client.query('INSERT INTO outbox (command_id) VALUES ($1)', [commandId]);
+        await audit(client, RUNTIME_ACTOR, 'strata_completion_requested', claim.sessionId, { turn: claim.turn, commandId });
         return true;
       }
       return true;

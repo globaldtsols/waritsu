@@ -10,7 +10,8 @@ export type FakeUsage = { prompt_tokens?: number; completion_tokens?: number; to
 
 export type FakeScript =
   | { kind: 'tool'; calls: Array<{ name: string; arguments: Record<string, unknown> }>; usage?: FakeUsage }
-  | { kind: 'text'; content: string; usage?: FakeUsage }
+  // finishReason: 既定 'stop'。null で finish_reason キー自体を欠落させる（drill S8・CTO 指摘 #3）。
+  | { kind: 'text'; content: string; usage?: FakeUsage; finishReason?: string | null }
   | { kind: 'status'; status: number }
   | { kind: 'hang' };
 
@@ -107,9 +108,12 @@ export async function startFakeStrataServer(apiKey = 'fake-key-do-not-use-in-pro
           }));
           return;
         }
+        const finishReason = script.finishReason === null
+          ? undefined
+          : script.finishReason ?? 'stop';
         response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
           id: `fake-${chatRequests}`, object: 'chat.completion', model: body.model ?? 'strata-test',
-          choices: [{ index: 0, message: { role: 'assistant', content: script.content }, finish_reason: 'stop' }],
+          choices: [{ index: 0, message: { role: 'assistant', content: script.content }, ...(finishReason !== undefined ? { finish_reason: finishReason } : {}) }],
           usage: usageOf(script),
         }));
         return;

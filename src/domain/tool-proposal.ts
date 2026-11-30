@@ -24,6 +24,8 @@ export type ProposalOptions = {
   extraEvidence?: object;
   // 提案を要求した実行体（監査 requestedBy）。
   requestedBy: string;
+  // usage_records の source（既定 'api'）。live driver は 'strata_runtime' を渡す（CTO/EE 指摘）。
+  source?: string;
 };
 
 export type ProposalResult = { rejected: 'tool_call_limit_reached' } | { toolCallId: string; interactionId: string; actionDigest: string };
@@ -78,8 +80,8 @@ export async function proposeToolCallLocked(
   );
   await client.query(`UPDATE sessions SET state = 'waiting_approval', version = version + 1 WHERE id = $1`, [sessionId]);
   await client.query(
-    `INSERT INTO usage_records (session_id, metric, quantity, source, evidence) VALUES ($1, 'tool_call_proposed', 1, 'api', $2::jsonb)`,
-    [sessionId, JSON.stringify({ toolCallId, toolName: body.toolName, ...options.extraEvidence })],
+    `INSERT INTO usage_records (session_id, metric, quantity, source, evidence) VALUES ($1, 'tool_call_proposed', 1, $2, $3::jsonb)`,
+    [sessionId, options.source ?? 'api', JSON.stringify({ toolCallId, toolName: body.toolName, ...options.extraEvidence })],
   );
   await client.query(
     `INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'approval_requested', $2)`,

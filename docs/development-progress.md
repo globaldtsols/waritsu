@@ -896,7 +896,7 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 - `worker/process.ts`: live／mock 分岐。session_events の観測出所を `runtime_observed`／`mock_observed` で区別し、監査ログ `runtime_delivery_observed` を追加。
 - `worker/strata-runtime.ts`（新設・live driver）: claim（トランザクション）→ プロバイダー呼び出し（トランザクション外）→ commit（advisory xact lock＋live 再確認＋settleTurn を `state='in_progress' AND claim_token` でフェンシング）の tick ループ。kill switch は tick 開始時と commit 直前の二箇所で検査（commit 前に検知すれば破棄し turn は `in_progress` のまま）。lease 切れの `in_progress` は再取得可能（`runtime_turn_reclaimed`、フェンス条件は行自身の `lease_seconds`）。HR13 の `waiting_approval` はプロバイダー呼び出しを停止。usage は token 数が有限値≥0 のときのみ記録（source=`strata_runtime`）。
 - `scripts/fake-openai-server.ts`（新設）: 127.0.0.1 限定のスクリプト型 fake バックエンド。未スクリプトのトラフィックを検知する exhausted カウンターで「想定外の通信なし」を立証。
-- `scripts/strata-runtime-check.ts`（新設・リハーサル drill S1〜S6・pid 別専用 DB）: S1 正常ターン＋監査、S2 tool 呼出し全フロー（未認証 400／operator 403／approver のみ承認可＝自動承認なしを検証）、S3 ハング driver の SIGKILL→lease 切れで再取得（子 driver は spawn 時に `AGENTSTACK_STRATA_DRIVER_MAIN='true'` を上書き、ログは `/tmp/strata-child-N.log` へ）、S4 競合 claim のフェンシング、S5 ターン上限 enforcement（Postgres の `GROUP BY ＋ FOR UPDATE OF` は不正のため sessions を個別ロックする方式へ再構成）、S6 turn 中の kill switch→`in_progress` 保持。
+- `scripts/strata-runtime-check.ts`（新設・リハーサル drill S1〜S9・pid 別専用 DB）: S1 正常ターン＋監査、S2 tool 呼出し全フロー（未認証 400／operator 403／approver のみ承認可＝自動承認なしを検証）、S3 ハング driver の SIGKILL→lease 切れで再取得（子 driver は spawn 時に `AGENTSTACK_STRATA_DRIVER_MAIN='true'` を上書き、ログは pid 別 `/tmp/strata-child-<pid>-N.log` へ）、S4 競合 claim のフェンシング、S5 ターン上限 enforcement（Postgres の `GROUP BY ＋ FOR UPDATE OF` は不正のため sessions を個別ロックする方式へ再構成）、S6 turn 中の kill switch→`in_progress` 保持、S7 同一応答の並列 tool_calls は先頭のみ提案・残りは `runtime_tool_calls_discarded` 記録、S8 finish_reason 欠落は `'stop'` 仮定せず turn 失敗、S9 Provider 応答中の lease takeover は commit 前クレームフェンスで台帳を書かない。
 - `package.json`: `worker:strata`・`test:runtime:strata` を追加。`.github/workflows/ci.yml`: 「Strata runtime drill」ステップを障害注入チェック後に追加（fake バックエンド drill ≠ G3 証拠と注記）。
 - `.github/skills/escalation-engineer-review/SKILL.md`（新設）: エスカレーションエンジニア・レビューゲート手順（本番障害想定での再現性、フェンシング、データ整合、証跡十分性、VERDICT 書式、蒸し返し禁止、指摘ゼロまでの反復）。
 - `docs/g3-evidence.md`: 契約試験／障害注入／rollback・kill switch の 3 行にリハーサル・プローブの証跡を追記し、境界注記を新設（fake drill は G3 証拠ではない。実エンドポイント＋runbook §6＋人間証人が必要）。
@@ -906,7 +906,7 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 ### 検証結果（2026-12-01・ローカル。Postgres はローカルコンテナ `tinaba-cautious-lamp-postgres-1`・5432）
 
 - `npm run typecheck`・本番 build・vitest 47/47 パス（mock 経路の回帰＝バイト互換を維持）。
-- 既存チェック全緑: integration／workflow／interaction／events／usage／contract／fault。`contract:strata` は未設定のため SKIPPED（実設定時は実行）。新規 `test:runtime:strata` は S1〜S6 すべて end-to-end green（fake OpenAI 互換サーバー・**非証拠**）。kill switch チェック（`test:kill`）も緑。
+- 既存チェック全緑: integration／workflow／interaction／events／usage／contract／fault。`contract:strata` は未設定のため SKIPPED（実設定時は実行）。新規 `test:runtime:strata` は S1〜S9 すべて end-to-end green（fake OpenAI 互換サーバー・**非証拠**）。kill switch チェック（`test:kill`）も緑。
 - drill デバッグ中に修正した重要不変条件: session_events INSERT のバインド数、claim 候補の ORDER BY（sessions に `created_at` はなく `started_at`）、`runtime_turn_completed` は完了分岐すべてで `markTurnCompleted` 経由の厳密 1 回、reclaim のフェンスは行自身の `lease_seconds`、enforceTurnLimit のロック方法（前述 S4・S5 の不変条件は「技術詳細」として driver 側コメントに反映済み）。
 
 ### ゲート判定

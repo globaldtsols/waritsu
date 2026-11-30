@@ -8,6 +8,9 @@
 //  S4 クレーム競合: 他 driver の有効 lease を踏まない / lease 過期分は reclaim する
 //  S5 turn 上限: 自動進行を止めて人間へ問う（課金暴走ガード）
 //  S6 kill switch: 新規 Session 起動・tick・claim が止まり解除後に再開
+//  S7 同一応答に並列 tool_calls: 先頭のみ提案・残り破棄（409 リープによる課金ループ禁止）
+//  S8 finish_reason 欠落: 'stop' と仮定せず turn 失敗＋人間質問（fail-open 禁止）
+//  S9 Provider 応答中に lease takeover: commit 前クレームフェンスで台帳を書かない
 // HR13: driver は decisions を呼ばず、API も承認者以外（operator・未認証）を拒否することを API 層で立証。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -35,7 +38,7 @@ async function main() {
   // drill 中にこのプロセスへ import した driver の main() を走らせない（子プロセスのみ実走）。
   process.env.AGENTSTACK_STRATA_DRIVER_MAIN = 'false';
   process.env.AGENTSTACK_STRATA_TIMEOUT_MS = '5000';
-  process.env.AGENTSTACK_KILL_SWITCH = process.env.AGENTSTACK_KILL_SWITCH ?? ''; // 明示クリア
+  process.env.AGENTSTACK_KILL_SWITCH = ''; // 無条件クリア（EE 指摘 #5: 継承 '1' で driver 即死防止）
   delete process.env.AGENTSTACK_STRATA_MAX_TURNS;
 
   const { startFakeStrataServer } = await import('./fake-openai-server');
@@ -46,13 +49,15 @@ async function main() {
   process.env.AGENTSTACK_SESSION_SECRET = 'drill-only-session-secret-0123456789-abcdefghijklmn';
 
   const children: ChildProcess[] = [];
+  const childLogs: string[] = [];
   const { ensureDatabase, pool, query } = await import('../src/server/db');
   try {
     await ensureDatabase();
-    await run(query, testUrl.toString(), fake, children);
-    console.log('Strata runtime checks passed: live driver proposes but never auto-approves (HR13 at API layer too), completes only via fenced commits with usage ledger, fails closed with human-gated same-turn retry, survives SIGKILL before commit with exactly-once reclaim, honors lease fencing and turn caps, and obeys the kill switch.');
+    await run(query, testUrl.toString(), fake, children, childLogs);
+    console.log('Strata runtime checks passed (S1-S9): live driver proposes but never auto-approves (HR13 at API layer too), completes only via fenced commits with usage ledger, fails closed with human-gated same-turn retry, survives SIGKILL before commit with exactly-once reclaim, honors lease fencing and turn caps, obeys the kill switch, collapses parallel tool_calls to one proposal, treats missing finish_reason as failure, and discards ledgers when a claim is taken over mid-flight.');
   } finally {
     for (const child of children) child.kill('SIGKILL');
+    for (const log of childLogs) fs.rmSync(log, { force: true }); // EE 指摘 #6: 自 run のログのみ後片付け
     await fake.close().catch(() => undefined);
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -67,6 +72,7 @@ async function run(
   testUrl: string,
   fake: Awaited<typeof import('./fake-openai-server')>['startFakeStrataServer'] extends () => Promise<infer T> ? T : never,
   children: ChildProcess[],
+  childLogs: string[],
 ) {
   const { processOne } = await import('../worker/process');
   const { runtimeConfig, strataTick, enforceTurnLimit } = await import('../worker/strata-runtime');
@@ -93,7 +99,7 @@ async function run(
       if (await predicate()) return;
       await sleep(100);
     }
-    for (const f of fs.readdirSync('/tmp').filter((n) => n.startsWith('strata-child-'))) {
+    for (const f of fs.readdirSync('/tmp').filter((n) => n.startsWith(`strata-child-${process.pid}-`))) { // EE 指摘 #6: 自 run のログのみ
       console.error(`--- /tmp/${f} ---\n${fs.readFileSync(`/tmp/${f}`, 'utf8')}`);
     }
     throw new Error(`timeout waiting for ${label}`);
@@ -194,7 +200,8 @@ async function run(
     assert.equal(await count("SELECT 1 FROM commands WHERE session_id = $1 AND command_type = 'complete_session' AND payload->>'source' = 'strata_runtime'", [sessionId]), 1);
     assert.equal(await count("SELECT 1 FROM audit_events WHERE action = 'strata_completion_requested' AND target_id = $1", [sessionId]), 1);
     const usage = await strataUsage(sessionId);
-    assert.deepEqual(usage.map((u) => `${u.metric}:${u.quantity}`), ['tokens_completion:20', 'tokens_completion:30', 'tokens_prompt:100', 'tokens_prompt:110']);
+    // tool_call_proposed も source='strata_runtime' で帰属する（CTO/EE 指摘 #3・'tokens' < 'tool_call'）。
+    assert.deepEqual(usage.map((u) => `${u.metric}:${u.quantity}`), ['tokens_completion:20', 'tokens_completion:30', 'tokens_prompt:100', 'tokens_prompt:110', 'tool_call_proposed:1']);
     await drain();
     const done = await one('SELECT state, termination_evidence, released_at FROM sessions WHERE id = $1', [sessionId]);
     assert.equal(done.state, 'completed');
@@ -245,7 +252,8 @@ async function run(
     fake.reset([{ kind: 'text', content: 'drill 応答（commit 前に殺される）', usage: { prompt_tokens: 999, completion_tokens: 999 } }]);
     const before = fake.stats().chatRequests;
     function spawnChild(env: Record<string, string>) {
-      const logFile = `/tmp/strata-child-${children.length}.log`;
+      const logFile = `/tmp/strata-child-${process.pid}-${children.length}.log`; // EE 指摘 #6: pid で run 単位
+      childLogs.push(logFile);
       const child = spawn(process.execPath, ['--import', 'tsx', 'worker/strata-runtime.ts'], {
         env: { ...process.env, AGENTSTACK_STRATA_DRIVER_MAIN: 'true', DATABASE_URL: testUrl, ...env },
         stdio: ['ignore', fs.openSync(logFile, 'w'), fs.openSync(logFile, 'a')],
@@ -254,7 +262,8 @@ async function run(
       const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
       return { child, exited };
     }
-    const child1 = spawnChild({ AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS: '4000', AGENTSTACK_STRATA_LEASE_SECONDS: '2', STRATA_HEALTH_PORT: '3103' });
+    // timeout < lease×1000 は driver 起動時検証（EE 指摘 #2）。応答後ハングは fetch 時間外なので 1.5s で成立。
+    const child1 = spawnChild({ AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS: '4000', AGENTSTACK_STRATA_LEASE_SECONDS: '2', AGENTSTACK_STRATA_TIMEOUT_MS: '1500', STRATA_HEALTH_PORT: '3103' });
     await waitFor('S3 child provider call', async () => fake.stats().chatRequests > before);
     await sleep(300); // 応答受信後・commit 前のはず
     child1.child.kill('SIGKILL');
@@ -267,7 +276,7 @@ async function run(
     assert.equal(fake.stats().chatRequests, before + 1, 'exactly one provider call was in flight');
     // lease 過期後は他 driver が reclaim し、同じ turn を exactly-once で完了させる
     fake.reset([{ kind: 'text', content: 'reclaim 後完了 [COMPLETE]', usage: { prompt_tokens: 70, completion_tokens: 20 } }]);
-    const child2 = spawnChild({ AGENTSTACK_STRATA_LEASE_SECONDS: '2', STRATA_HEALTH_PORT: '3103' });
+    const child2 = spawnChild({ AGENTSTACK_STRATA_LEASE_SECONDS: '2', AGENTSTACK_STRATA_TIMEOUT_MS: '1500', STRATA_HEALTH_PORT: '3103' });
     await waitFor('S3 session release', async () => (await one('SELECT released_at FROM sessions WHERE id = $1', [sessionId])).released_at !== null);
     child2.child.kill('SIGTERM');
     await child2.exited;
@@ -344,6 +353,93 @@ async function run(
     assert.equal(await strataTick(cfg), true, 'tick resumes after release');
     await drain();
     assert.equal((await one('SELECT termination_evidence FROM sessions WHERE id = $1', [sessionId])).termination_evidence, 'strata_runtime_completed');
+  }
+
+  // ---------- S7: 同一応答に並列 tool_calls（先頭のみ提案・残り破棄・409 ループ禁止） ----------
+  {
+    const sessionId = await newLiveSession('Strata drill S7');
+    fake.reset([
+      { kind: 'tool', calls: [
+        { name: 'mock_ticket_update', arguments: { ticketId: 'DEMO-101', status: 'in_progress', comment: 'S7 first' } },
+        { name: 'mock_ticket_update', arguments: { ticketId: 'DEMO-101', status: 'in_progress', comment: 'S7 discarded-2' } },
+        { name: 'mock_ticket_update', arguments: { ticketId: 'DEMO-101', status: 'in_progress', comment: 'S7 discarded-3' } },
+      ], usage: { prompt_tokens: 120, completion_tokens: 40 } },
+      { kind: 'text', content: '破棄分確認済み。[COMPLETE]', usage: { prompt_tokens: 100, completion_tokens: 15 } },
+    ]);
+    const before = fake.stats().chatRequests;
+    assert.equal(await strataTick(cfg), true, 'S7 tick should propose the first call only');
+    assert.equal(await count('SELECT 1 FROM tool_calls WHERE session_id = $1', [sessionId]), 1, 'exactly one proposal must land for 3 parallel calls');
+    assert.equal(await events(sessionId, 'runtime_tool_proposed'), 1);
+    assert.equal(await events(sessionId, 'runtime_tool_calls_discarded'), 1, 'discarded parallel calls must be recorded once');
+    const turn1 = await one('SELECT state, finish_reason, tool_calls::text AS calls FROM strata_turns WHERE session_id = $1 AND turn = 1', [sessionId]);
+    assert.equal(turn1.state, 'completed', 'the turn itself settles completed with the single proposal');
+    assert.equal(turn1.finish_reason, 'tool_calls');
+    assert.equal(JSON.parse(turn1.calls).length, 1);
+    const proposal = await one('SELECT id, interaction_id, arguments::text AS a FROM tool_calls WHERE session_id = $1', [sessionId]);
+    assert.ok(JSON.parse(proposal.a).comment === 'S7 first', 'the first call must be the one proposed');
+    assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'waiting_approval');
+    assert.equal(await strataTick(cfg), false);
+    assert.equal(fake.stats().chatRequests, before + 1, 'second/third calls must not cause 409-retry provider loops');
+    const human = await call(routes.decision, proposal.interaction_id, { expectedVersion: 1, decision: 'allow', reason: 'drill S7' });
+    assert.ok(human.status < 300, `approver decision should be accepted, got ${human.status}`);
+    await drain();
+    assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [proposal.id])).state, 'succeeded');
+    assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'running');
+    assert.equal(await strataTick(cfg), true, 'S7 turn 2 runs after approval');
+    await drain();
+    assert.equal((await one('SELECT termination_evidence FROM sessions WHERE id = $1', [sessionId])).termination_evidence, 'strata_runtime_completed');
+  }
+
+  // ---------- S8: finish_reason 欠落応答（'stop' と仮定せず turn 失敗・fail-open 禁止） ----------
+  {
+    const sessionId = await newLiveSession('Strata drill S8');
+    fake.reset([{ kind: 'text', content: 'finish_reason 欠落応答', usage: {}, finishReason: null }]);
+    const before = fake.stats().chatRequests;
+    assert.equal(await strataTick(cfg), true, 'S8 tick claims and calls provider');
+    const turn = await one('SELECT state, reason FROM strata_turns WHERE session_id = $1 AND turn = 1', [sessionId]);
+    assert.equal(turn.state, 'failed');
+    assert.equal(turn.reason, 'finish_reason_none', 'missing finish_reason must not be assumed stop');
+    assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'waiting_input');
+    assert.equal((await strataUsage(sessionId)).length, 0, 'no token observed in the response means no fabricated usage');
+    assert.equal(await count('SELECT 1 FROM tool_calls WHERE session_id = $1', [sessionId]), 0);
+    assert.equal(await strataTick(cfg), false);
+    assert.equal(fake.stats().chatRequests, before + 1, 'no automatic provider retry after missing finish_reason');
+    const question = await one("SELECT id FROM interaction_requests WHERE session_id = $1 AND kind = 'question'", [sessionId]);
+    assert.ok(question, 'failed turn must open a human question');
+    const answered = await call(routes.answer, question.id, { expectedVersion: 1, answer: '同じ turn の再実行を承認' });
+    assert.ok(answered.status < 300, `human answer should be accepted, got ${answered.status}`);
+    await drain();
+    fake.reset([{ kind: 'text', content: '再実行成功 [COMPLETE]', usage: { prompt_tokens: 20, completion_tokens: 5 } }]);
+    assert.equal(await strataTick(cfg), true, 'S8 retry tick');
+    assert.equal((await one('SELECT state FROM strata_turns WHERE session_id = $1 AND turn = 1', [sessionId])).state, 'completed', 'the SAME turn must be re-executed');
+    await drain();
+    assert.equal((await one('SELECT termination_evidence FROM sessions WHERE id = $1', [sessionId])).termination_evidence, 'strata_runtime_completed');
+  }
+
+  // ---------- S9: Provider 応答中に lease takeover（commit 前フェンスで台帳を書かない） ----------
+  {
+    const sessionId = await newLiveSession('Strata drill S9');
+    fake.reset([{ kind: 'tool', calls: [{ name: 'mock_ticket_update', arguments: { ticketId: 'DEMO-101', status: 'done', comment: 'S9 loser' } }], usage: { prompt_tokens: 80, completion_tokens: 16 } }]);
+    const before = fake.stats().chatRequests;
+    process.env.AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS = '800';
+    let tick: Promise<boolean> | null = null;
+    try {
+      tick = strataTick(cfg);
+      await waitFor('S9 provider call', async () => fake.stats().chatRequests > before);
+      await sleep(150); // ハング中: commit はまだ
+      await query(`UPDATE strata_turns SET claim_token = 'takeover', claimed_at = NOW(), lease_seconds = 600 WHERE session_id = $1 AND turn = 1`, [sessionId]);
+      assert.equal(await tick, false, 'losing the claim must fail closed at the commit-time claim fence');
+    } finally {
+      delete process.env.AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS;
+    }
+    const turn = await one('SELECT state, claim_token FROM strata_turns WHERE session_id = $1 AND turn = 1', [sessionId]);
+    assert.equal(turn.state, 'in_progress', 'the turn stays owned by the takeover');
+    assert.equal(turn.claim_token, 'takeover');
+    assert.equal(await count('SELECT 1 FROM tool_calls WHERE session_id = $1', [sessionId]), 0, 'the losing driver must not write the proposal ledger');
+    assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'running', 'session must not be flipped to waiting_approval by the loser');
+    assert.equal((await strataUsage(sessionId)).length, 0, 'the losing driver must not record usage');
+    assert.equal(await events(sessionId, 'runtime_tool_proposed'), 0);
+    assert.equal(await events(sessionId, 'runtime_turn_completed'), 0);
   }
 
   assert.equal(fake.stats().exhausted, 0, 'no scripted call left the fake queue exhausted (no unscripted provider traffic)');
