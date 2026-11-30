@@ -119,6 +119,21 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await call(routes.activate, definition.body.id, {})).status, 201);
   assert.equal((await one('SELECT agent_definition_version_id FROM sessions WHERE id = $1', [sessionId])).agent_definition_version_id, 'agentdef-engineer-v2', 'activation does not replace the pinned running definition');
 
+  // QA R3: 契約レベルの role 導出テストだけでは API ルート→DB の work_type 配線と
+  // drafted 監査の詳細は証明されない（engineer は列既定値と一致してしまい無検証になる）。
+  // INSERT→SELECT 読み返しと監査 details をここで押さえる。
+  const engWork = await one('SELECT work_type FROM agent_definition_versions WHERE id = $1', [definition.body.id]);
+  assert.equal(engWork.work_type, 'code_development', 'defineAgent persists the role-derived work_type (engineer)');
+  const engDraftAudit = await one("SELECT details FROM audit_events WHERE action = 'agent_definition_drafted' AND target_id = $1", [definition.body.id]);
+  assert.deepEqual([engDraftAudit.details.maxToolCalls, engDraftAudit.details.workType], [1, 'code_development'], 'drafted audit records approval-relevant maxToolCalls and workType');
+  // 非 engineer は列既定値（code_development）と導出値が diverge する唯一の方向。永続化を固定する。
+  const pmDef = await call(routes.defineAgent, '', { role: 'pm', instructions: 'デモ pm v2', model: 'mock-model-v2', allowedTools: ['mock_ticket_update'], maxToolCalls: 3 });
+  assert.equal(pmDef.status, 201);
+  const pmWork = await one('SELECT work_type FROM agent_definition_versions WHERE id = $1', [pmDef.body.id]);
+  assert.equal(pmWork.work_type, 'non_code_development', 'non-engineer draft persists the derived non_code_development (diverges from column default)');
+  const pmDraftAudit = await one("SELECT details FROM audit_events WHERE action = 'agent_definition_drafted' AND target_id = $1", [pmDef.body.id]);
+  assert.equal(pmDraftAudit.details.workType, 'non_code_development', 'pm drafted audit carries the derived workType');
+
   const ticketArgs = { ticketId: 'DEMO-101', status: 'in_progress', comment: '着手' };
   assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-999', status: 'done' } })).status, 422, 'missing tool targets are rejected');
   assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'shell_exec', arguments: {} })).status, 403, 'unregistered tools are rejected');

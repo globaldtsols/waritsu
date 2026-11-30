@@ -184,6 +184,16 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   await query("UPDATE sessions SET started_at = NOW() - INTERVAL '7 days' WHERE id = 'session-pm'");
   assert.equal(await enforceUsageLimits(), 0, '定義 0×マトリクス行欠落は無制限（文書化された動作）なので警告しない');
   assert.equal((await one("SELECT state FROM sessions WHERE id = 'session-pm'")).state, 'running', 'session keeps running when both limits are undefined');
+  // worker の claim 条件の「双方未定義＝無制限なので claim 可」分岐を通す（無制限なのに
+  // command が永遠に claim されず沈黙凍結するリグレッションを検出する）。
+  await query(
+    `INSERT INTO commands (id, session_id, command_type, payload, payload_hash, idempotency_key, actor_id, state)
+     VALUES ('cmd-usage-check2', 'session-pm', 'start_task', '{"source":"usage_check"}'::jsonb, 'usage-check2', 'usage-check2', 'usage-check2', 'pending')`,
+  );
+  await query("INSERT INTO outbox (command_id) VALUES ('cmd-usage-check2')");
+  await drain();
+  assert.equal((await one("SELECT c.state FROM outbox o JOIN commands c ON c.id = o.command_id WHERE o.command_id = 'cmd-usage-check2'")).state, 'delivered_observed', '無制限（双方未定義）でも非判断系 command は claim され自動進行する');
+  assert.equal((await one("SELECT state FROM sessions WHERE id = 'session-pm'")).state, 'running', 'pm still running after the unlimited-claim drain');
   await query("INSERT INTO usage_limit_policies (runtime_environment, work_type, max_active_minutes) VALUES ('cloud', 'non_code_development', 30) ON CONFLICT (runtime_environment, work_type) DO NOTHING");
 
   // 5g) マトリクス承認値クラウド×コード開発 60 分: pm を code_development に変更し、

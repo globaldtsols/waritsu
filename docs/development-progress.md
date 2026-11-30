@@ -803,7 +803,7 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 ## 第14弾：#68 承認値実装部反映（稼働時間上限マトリクス化・Tool 呼出し 5）（2026-11-30／PO 承認）
 
-### 背景／依頼
+### 背景・依頼
 
 - PO 指示: PH8 の完了扱い保留のうち解決可能な #68（P13 承認値の実装部）を実装し、CTO 実装レビュー・QA テストレビュー・PMO ドキュメントレビューを指摘ゼロまで反復後、PR ワークフローを実施。QA エージェントのスキル化は実装 PR とは別 PR（スキル PR は第15弾相当で別途）。#68 の稼働条件実測（2026-12-11）分は残るため本 PR で #68 はクローズしない。出力・ドキュメント・コメントは英語または JIS コード準拠の日本語。
 
@@ -813,7 +813,7 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 - 実効上限の意味論（全箇所で統一）: 定義 `max_active_minutes`=0 ならマトリクス値、>0 なら LEAST(定義値, マトリクス値)。マトリクス行欠落時は定義の明示上限（>0）をフォールバックに使う（fail-safe、無制限にしない）。強制の二層（worker の claim 側除外条件と `enforceUsageLimits` の警告 interaction）と usage API の overLimit 集計・policy 文言を同一のマトリクス JOIN 式へ追随。警告文言・`session_events`・監査イベント詳細に環境／作業種別と実効値を記録。猶予窓 15 分は不変。
 - Tool 呼出し回数 5: 新定義版 **engineer v2**（seed・active 化、v1 は retired。再実行安全なガード付き。active 化は他に active な engineer 版が無い時だけ、かつ昇格が実際に効いた時だけ監査イベント 1 行（`agent_definition_activated`・`triggeredBy=seed`）を書き、3→5 の発火点を追跡可能に）で適用。稼働中セッションの定義ピンは不変。`tool-calls` API の強制ロジック自体は不変。
 - テスト追随: unit 4 件新規（workType は契約が role から導出——engineer→code_development・他 role→non_code_development、明示指定は両方向に優先——未知値拒否、maxToolCalls レンジ検証（20 は受理・21 は拒否、承認値 5 はレンジ内））、`usage-check` は 9 時間 backdate で 480 分超過警告＋マトリクス承認値の正方向検証（cloud×non_code 30 分、on_prem×non_code 240 分、cloud×code 60 分を警告文言までアサート）、LEAST 双方向（定義 5 分はマトリクス 30 分より短くても定義が優先＝有効 5 分、定義 120 分はマトリクス 30 分に抑えられ有効 30 分）、マトリクス行欠落時の定義上限フォールバックと双方未定義のみ無制限（文書化された動作）、猶予窓 15 分の長さ・窓中の再警告免除・満了後再警告、deny→blocked、API `limits.overLimitActiveSessions` とマトリクス超過セッション数の整合、警告保留中の上限超過セッション 2 件（engineer・executive・合成状態でない）の API 集計との自然状態突合、`workflow-check` は engineer v2 ピン・Tool 上限 5 の動的アサート、`contract-check` の定義版参照を v2 へ追随、`database-check`（`test:integration`）は engineer 昇格状態（v2 active・max_tool_calls=5、v1 retired、engineer active 1 件）、シード昇格監査 1 行の再実行安全性（同一プロセス内の `ensureDatabase` はメモ化で no-op のため、別プロセス 2 連打＝`test:integration` で担保）、承認マトリクス 4 セルの値（60/30/480/240）を検証。
-- ドキュメント追随: `docs/design.md`（§7 同日項末尾に「実装反映」段落・§8 P13 行）、`docs/development-instructions.md`（PH8 状態語・PH8 記録・AT33 行・履歴）、`docs/g3-evidence.md`（使用量・上限行）、本進捗書（サマリー・現在地・残課題表・本弾）。
+- ドキュメント追随: `docs/design.md`（§7 同日項末尾に「実装反映」段落・§8 P13 行）、`docs/development-instructions.md`（PH8 状態語・PH8 記録・AT33 行・履歴・2026-11-30 追記節）、`docs/g3-evidence.md`（使用量・上限行）、`README.md`（開発の現状 PH8 語彙・db 表のマイグレーション 002〜008・残課題表に #68/#69）、本進捗書（サマリー・現在地・残課題表・本弾）。
 
 ### 検証結果
 
