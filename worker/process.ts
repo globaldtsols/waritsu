@@ -25,12 +25,15 @@ export async function processOne(): Promise<boolean> {
       JOIN commands c ON c.id = o.command_id
       JOIN sessions se ON se.id = c.session_id
       LEFT JOIN agent_definition_versions d ON d.id = se.agent_definition_version_id
+      LEFT JOIN agent_slots sl ON sl.slot_number = se.slot_number
+      LEFT JOIN usage_limit_policies p ON p.runtime_environment = sl.runtime_environment AND p.work_type = d.work_type
       WHERE o.status = 'pending'
         AND (
           c.command_type IN ('permission_decision', 'budget_decision')
-          OR COALESCE(d.max_active_minutes, 0) = 0
+          OR d.id IS NULL
+          OR p.max_active_minutes IS NULL
           OR se.limit_extension_until > NOW()
-          OR (NOW() - se.started_at) < (COALESCE(d.max_active_minutes, 0) * INTERVAL '1 minute')
+          OR (NOW() - se.started_at) < ((CASE WHEN d.max_active_minutes = 0 THEN p.max_active_minutes ELSE LEAST(d.max_active_minutes, p.max_active_minutes) END) * INTERVAL '1 minute')
         )
       ORDER BY o.created_at
         FOR UPDATE OF o SKIP LOCKED
@@ -227,20 +230,27 @@ async function executeApprovedTool(client: PoolClient, interactionId: string, de
   return { sessionState: 'running', toolCallState: 'succeeded', commandState: 'delivered_observed', summary: `承認済みToolを1回実行（${call.arguments.ticketId} → ${call.arguments.status}）` };
 }
 
-// PH8（Issue #12）稼働時間上限の警告と自動進行停止。
+// PH8（Issue #12 / #68）稼働時間上限の警告と自動進行停止。
+// 実効上限は P13 承認マトリクス usage_limit_policies（agent_slots.runtime_environment ×
+// agent_definition_versions.work_type）。定義の max_active_minutes > 0 はより厳しい追加上限として
+// マトリクスと両方適用（実効値 = LEAST(定義値, マトリクス値)。定義 0 はマトリクス値のみ）。
 // 上限超過のセッションに budget 警告を作り waiting_approval にして待機させる。
 // claim 側（processOne）も判断系以外の command を弾くので二重に進行しない。
 export async function enforceUsageLimits(): Promise<number> {
   return withTransaction(async (client) => {
     const candidates = await client.query(`
-      SELECT se.id, d.max_active_minutes,
+      SELECT se.id, sl.runtime_environment, d.work_type,
+        (CASE WHEN d.max_active_minutes = 0 THEN p.max_active_minutes
+              ELSE LEAST(d.max_active_minutes, p.max_active_minutes) END) AS effective_limit,
         EXTRACT(EPOCH FROM (NOW() - se.started_at)) / 60 AS elapsed_minutes
       FROM sessions se
       JOIN agent_definition_versions d ON d.id = se.agent_definition_version_id
+      JOIN agent_slots sl ON sl.slot_number = se.slot_number
+      JOIN usage_limit_policies p ON p.runtime_environment = sl.runtime_environment AND p.work_type = d.work_type
       WHERE se.released_at IS NULL
         AND se.state IN ('running', 'starting', 'waiting_input')
-        AND d.max_active_minutes > 0
-        AND (NOW() - se.started_at) >= (d.max_active_minutes * INTERVAL '1 minute')
+        AND (NOW() - se.started_at) >= ((CASE WHEN d.max_active_minutes = 0 THEN p.max_active_minutes
+              ELSE LEAST(d.max_active_minutes, p.max_active_minutes) END) * INTERVAL '1 minute')
         AND (se.limit_extension_until IS NULL OR se.limit_extension_until <= NOW())
         AND NOT EXISTS (
           SELECT 1 FROM interaction_requests ir
@@ -251,22 +261,22 @@ export async function enforceUsageLimits(): Promise<number> {
     let warned = 0;
     for (const row of candidates.rows) {
       const interactionId = `request-usage-limit-${randomUUID()}`;
-      const limit = Number(row.max_active_minutes);
+      const limit = Number(row.effective_limit);
       const elapsed = Math.floor(Number(row.elapsed_minutes));
       await client.query(
         `INSERT INTO interaction_requests (id, session_id, kind, title, prompt, options, state, version, expires_at)
          VALUES ($1, $2, 'budget', '稼働時間上限到達の警告', $3, '["15分延長して継続", "上限を維持して停止"]'::jsonb, 'open', 1, NOW() + INTERVAL '1 day')`,
-        [interactionId, row.id, `上限 ${limit} 分に対して経過 ${elapsed} 分。自動進行を停止しました。延長しなければこの枠は停止状態になります。`],
+        [interactionId, row.id, `上限 ${limit} 分（環境 ${row.runtime_environment}×作業種別 ${row.work_type}）に対して経過 ${elapsed} 分。自動進行を停止しました。延長しなければこの枠は停止状態になります。`],
       );
       await client.query("UPDATE sessions SET state = 'waiting_approval', version = version + 1 WHERE id = $1 AND released_at IS NULL", [row.id]);
       await client.query(
         "INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'limit_reached', $2)",
-        [row.id, `稼働時間上限 ${limit} 分に到達。自動進行を停止し、人間の判断を要求`],
+        [row.id, `稼働時間上限 ${limit} 分に到達（環境 ${row.runtime_environment}×作業種別 ${row.work_type}）。自動進行を停止し、人間の判断を要求`],
       );
       await client.query(
         `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
          VALUES ('mock-worker', 'system', 'usage_limit_exceeded', $1, $2::jsonb)`,
-        [row.id, JSON.stringify({ metric: 'active_minutes', limit, elapsedMinutes: elapsed, interactionId })],
+        [row.id, JSON.stringify({ metric: 'active_minutes', limit, runtimeEnvironment: row.runtime_environment, workType: row.work_type, elapsedMinutes: elapsed, interactionId })],
       );
       warned += 1;
     }

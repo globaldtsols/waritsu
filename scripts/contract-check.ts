@@ -61,8 +61,8 @@ async function run(query: Query) {
   const report = (childRef: string, childKind: string, key = randomUUID()) =>
     post(routes.childAgents, 'session-engineer', { childRef, childKind }, key);
 
-  // 上限ポリシーの干渉を防ぎ、契約試験に専念する。
-  await query("UPDATE agent_definition_versions SET max_active_minutes = 0 WHERE id = 'agentdef-engineer-v1'");
+  // 上限ポリシーの干渉を防ぎ、契約試験に専念する（engineer はシードで v2 が active）。
+  await query("UPDATE agent_definition_versions SET max_active_minutes = 0 WHERE id = 'agentdef-engineer-v2'");
 
   // 1) 能力表の実値: mock と実測 PASS 済みの strata_onprem 3 能力以外は supported を許さない。
   //    （実測未了の能力を発火させない・HR14-05。実測根拠は scripts/strata-contract-check.ts）
@@ -82,14 +82,14 @@ async function run(query: Query) {
   }
 
   // 2) 抑制根拠あり（定義ホワイトリスト内）: 検知のみ記録し、セッションは継続。
-  await query("UPDATE agent_definition_versions SET allowed_child_agents = ARRAY['mock_research_subagent'] WHERE id = 'agentdef-engineer-v1'");
+  await query("UPDATE agent_definition_versions SET allowed_child_agents = ARRAY['mock_research_subagent'] WHERE id = 'agentdef-engineer-v2'");
   const whitelisted = await report('child-001', 'mock_research_subagent');
   assert.equal(whitelisted.status, 201);
   assert.equal(whitelisted.body.state, 'detected');
-  assert.match(whitelisted.body.suppressionBasis, /^definition:agentdef-engineer-v1$/);
+  assert.match(whitelisted.body.suppressionBasis, /^definition:agentdef-engineer-v2$/);
   assert.deepEqual(
     (await one("SELECT state, suppression_basis, decided_at FROM child_agent_events WHERE child_ref = 'child-001'")),
-    { state: 'detected', suppression_basis: 'definition:agentdef-engineer-v1', decided_at: null },
+    { state: 'detected', suppression_basis: 'definition:agentdef-engineer-v2', decided_at: null },
   );
   assert.equal((await one("SELECT COUNT(*)::int AS count FROM session_events WHERE session_id = 'session-engineer' AND event_type = 'child_agent_detected'")).count, 1);
   assert.equal((await one("SELECT COUNT(*)::int AS count FROM audit_events WHERE action = 'child_agent_detected'")).count, 1);

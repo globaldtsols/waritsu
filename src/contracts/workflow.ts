@@ -78,4 +78,5 @@ export const agentDefinitionSchema = z.object({
   allowedTools: z.array(z.string().min(1).max(80)).max(10).default([]),
   allowedChildAgents: z.array(z.string().min(1).max(100)).max(10).default([]),
   maxToolCalls: z.number().int().min(0).max(20),
+  workType: z.enum(['code_development', 'non_code_development']).default('code_development'),
 });

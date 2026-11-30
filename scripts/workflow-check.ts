@@ -112,12 +112,12 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   const sessionId = started.body.sessionId as string;
   const session = await one('SELECT state, agent_definition_version_id, input_artifact_version_id, model FROM sessions WHERE id = $1', [sessionId]);
   assert.deepEqual([session.state, session.agent_definition_version_id, session.input_artifact_version_id, session.model],
-    ['running', 'agentdef-engineer-v1', requirementVersionId, 'mock-model-v1']);
+    ['running', 'agentdef-engineer-v2', requirementVersionId, 'mock-model-v1']);
 
   const definition = await call(routes.defineAgent, '', { role: 'engineer', instructions: 'デモ v2', model: 'mock-model-v2', allowedTools: ['mock_ticket_update'], maxToolCalls: 1 });
   assert.equal(definition.status, 201);
   assert.equal((await call(routes.activate, definition.body.id, {})).status, 201);
-  assert.equal((await one('SELECT agent_definition_version_id FROM sessions WHERE id = $1', [sessionId])).agent_definition_version_id, 'agentdef-engineer-v1', 'activation does not replace the pinned running definition');
+  assert.equal((await one('SELECT agent_definition_version_id FROM sessions WHERE id = $1', [sessionId])).agent_definition_version_id, 'agentdef-engineer-v2', 'activation does not replace the pinned running definition');
 
   const ticketArgs = { ticketId: 'DEMO-101', status: 'in_progress', comment: '着手' };
   assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-999', status: 'done' } })).status, 422, 'missing tool targets are rejected');
@@ -157,7 +157,17 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'blocked');
 
   await query("UPDATE sessions SET state = 'running' WHERE id = $1", [sessionId]);
-  assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: ticketArgs })).status, 409, 'the pinned tool call limit is enforced');
+  // engineer v2（P13 承認値 Issue #68）は Tool 呼出し上限 5。既成の呼出し数から上限まで補い、
+  // 次（上限超過）が拒否されることを確認する（定義ピン＝稼働中セッションは v2）。
+  const usedCalls = await one('SELECT COUNT(*)::int AS count FROM tool_calls WHERE session_id = $1', [sessionId]);
+  for (let i = Number(usedCalls.count); i < 5; i += 1) {
+    const extra = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ...ticketArgs, comment: `P13 上限確認 ${i + 1}` } });
+    assert.equal(extra.status, 201, 'tool call within the approved limit of 5 is accepted');
+    assert.equal((await call(routes.interactionDecision, extra.body.interactionId, { expectedVersion: 1, decision: 'allow' })).status, 202);
+    await drain();
+    assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [extra.body.toolCallId])).state, 'succeeded');
+  }
+  assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: ticketArgs })).status, 409, 'the pinned tool call limit (P13 approved: 5) is enforced');
 
   assert.equal((await call(routes.complete, sessionId, {})).status, 202);
   await drain();
