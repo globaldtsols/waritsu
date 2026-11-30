@@ -100,6 +100,11 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal(await enforceUsageLimits(), 1, '経過 5 時間で承認値 240 分（on_prem×non_code_development）超過に警告');
   const execRequest = await one("SELECT prompt FROM interaction_requests WHERE session_id = 'session-executive' AND id LIKE 'request-usage-limit-%' AND state = 'open' ORDER BY created_at DESC");
   assert.match(execRequest.prompt, /上限 240 分（環境 on_prem×作業種別 non_code_development）/, 'warning text asserts the approved on_prem×non_code 240-minute cell');
+  // API 集計の自然状態での突合: この時点の警告保留中・上限超過セッションは engineer と
+  // executive の 2 件（合成状態でない）。enforce 候補条件と API 集計 CASE のズレを検出する。
+  const earlyUsage = await (await routes.usageGet(new Request('http://127.0.0.1:3100/api/v1/usage'))).json();
+  assert.equal(earlyUsage.limits.warnedSessions, 2, '警告済みは engineer と executive の 2 件（自然状態）');
+  assert.equal(earlyUsage.limits.overLimitActiveSessions, 2, '警告保留中の上限超過セッション 2 件が API 集計と一致（自然状態）');
   await resolveLimit('session-executive', 'waiting_approval', 'NULL');
   await query("UPDATE sessions SET started_at = NOW() WHERE id = 'session-executive'");
 
@@ -205,8 +210,8 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal(usage.outcomes.traceabilityCompleteness.value, 100, 'the single tool call has approval evidence');
   assert.ok(usage.outcomes.timeToInterventionAvgSeconds.status === 'measured' && usage.outcomes.timeToInterventionAvgSeconds.value >= 0,
     'intervention wait time is measurable once decisions resolve');
-  assert.equal(usage.limits.warnedSessions, 3, 'engineer（5分定義）、executive（240分セル検証用）と pm（30/60分セル検証）が警告済み');
-  assert.equal(usage.limits.overLimitActiveSessions, 1, 'cloud×code 60分を pm のみが超過（executive は再起動済み、engineer は解放済み）');
+  assert.equal(usage.limits.warnedSessions, 3, 'engineer（マトリクス 480 分セル検証）、executive（240 分セル検証）、pm（30/5/120/60/無制限・60 分セル検証）が警告済み');
+  assert.equal(usage.limits.overLimitActiveSessions, 1, 'pm のみ超過（cloud×code 60 分、started_at=-90 分）で、engineer は completed 解放・executive は started_at=NOW() で再起動済み');
 
   const dashboard = await (await routes.dashboardGet(new Request('http://127.0.0.1:3100/api/v1/dashboard'))).json();
   assert.ok(dashboard.usage, 'dashboard payload carries usage');

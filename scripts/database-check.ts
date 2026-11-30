@@ -5,9 +5,11 @@ import { ensureDatabase, pool } from '../src/server/db';
 async function main() {
   await ensureDatabase();
 
-  // P13 Issue #68 シード検証（CTO/QA レビュー対応）: engineer v2 昇格状態、昇格監査の
-  // 冪等性（ensureDatabase を再実行しても監査は 1 行のみ）、承認マトリクス 4 セルの値。
-  await ensureDatabase();
+  // P13 Issue #68 シード検証（CTO/QA レビュー対応）: engineer v2 昇格状態、昇格監査が
+  // DB 単位で 1 行であること、承認マトリクス 4 セルの値。
+  // 昇格の再実行冪等は別プロセス 2 連打（`test:integration` が database-check を 2 回実行）で
+  // 検証される。同一プロセス内では ensureDatabase がメモ化され 2 回目呼び出しは no-op
+  // （src/server/db.ts の initialization ??=）になるため、ここでの 2 重呼び出しは検証にならない。
   const v2 = (await pool.query(
     "SELECT status, max_tool_calls::int AS max_tool_calls FROM agent_definition_versions WHERE id = 'agentdef-engineer-v2'",
   )).rows[0];
@@ -22,7 +24,7 @@ async function main() {
   )).rows[0].count, 1, 'engineer の active 定義は 1 件のみ');
   assert.equal((await pool.query(
     "SELECT COUNT(*)::int AS count FROM audit_events WHERE action = 'agent_definition_activated' AND target_id = 'agentdef-engineer-v2' AND details->>'triggeredBy' = 'seed'",
-  )).rows[0].count, 1, 'シード昇格の監査は DB 単位で 1 行のみ（冪等）');
+  )).rows[0].count, 1, 'シード昇格の監査は DB 単位で 1 行のみ（test:integration の 2 プロセス目でも 1 行のまま）');
   const policies = await pool.query(
     "SELECT runtime_environment, work_type, max_active_minutes::int AS minutes FROM usage_limit_policies ORDER BY runtime_environment, work_type",
   );

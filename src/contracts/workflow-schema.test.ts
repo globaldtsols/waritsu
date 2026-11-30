@@ -15,10 +15,16 @@ describe('agentDefinitionSchema workType (P13 Issue #68)', () => {
     expect(agentDefinitionSchema.parse({ ...base, role: 'reviewer' }).workType).toBe('non_code_development');
   });
 
-  it('keeps an explicit workType regardless of role', () => {
-    const parsed = agentDefinitionSchema.parse({ ...base, role: 'pm', workType: 'non_code_development' });
-    expect(parsed.workType).toBe('non_code_development');
-    expect(parsed.maxToolCalls).toBe(5); // P13 承認値（engineer 5）が契約レンジ内であること
+  it('keeps an explicit workType overriding role derivation', () => {
+    // #68 安全設計の要: engineer（既定 code_development=480 分セル）を明示指定で
+    // non_code_development（240 分セル）へ降格でき、逆方向（pm→code_development）も通る。
+    expect(agentDefinitionSchema.parse({ ...base, workType: 'non_code_development' }).workType).toBe('non_code_development');
+    expect(agentDefinitionSchema.parse({ ...base, role: 'pm', workType: 'code_development' }).workType).toBe('code_development');
+  });
+
+  it('bounds maxToolCalls to the contract range (P13 approved value 5 is in range)', () => {
+    expect(agentDefinitionSchema.parse({ ...base, maxToolCalls: 20 }).maxToolCalls).toBe(20);
+    expect(() => agentDefinitionSchema.parse({ ...base, maxToolCalls: 21 })).toThrow();
   });
 
   it('rejects unknown workType values', () => {
