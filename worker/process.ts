@@ -30,10 +30,15 @@ export async function processOne(): Promise<boolean> {
       WHERE o.status = 'pending'
         AND (
           c.command_type IN ('permission_decision', 'budget_decision')
-          OR d.id IS NULL
-          OR p.max_active_minutes IS NULL
+          -- 実効上限: 定義 0 はマトリクス値、>0 は LEAST(定義, マトリクス)。
+          -- マトリクス行欠落時は定義の明示上限（>0）をフォールバックに使う（fail-safe、無制限にしない）。
+          OR ((CASE WHEN p.max_active_minutes IS NULL THEN NULLIF(d.max_active_minutes, 0)
+                    WHEN d.max_active_minutes = 0 THEN p.max_active_minutes
+                    ELSE LEAST(d.max_active_minutes, p.max_active_minutes) END) IS NULL)
           OR se.limit_extension_until > NOW()
-          OR (NOW() - se.started_at) < ((CASE WHEN d.max_active_minutes = 0 THEN p.max_active_minutes ELSE LEAST(d.max_active_minutes, p.max_active_minutes) END) * INTERVAL '1 minute')
+          OR (NOW() - se.started_at) < ((CASE WHEN p.max_active_minutes IS NULL THEN NULLIF(d.max_active_minutes, 0)
+                    WHEN d.max_active_minutes = 0 THEN p.max_active_minutes
+                    ELSE LEAST(d.max_active_minutes, p.max_active_minutes) END) * INTERVAL '1 minute')
         )
       ORDER BY o.created_at
         FOR UPDATE OF o SKIP LOCKED
@@ -234,22 +239,26 @@ async function executeApprovedTool(client: PoolClient, interactionId: string, de
 // 実効上限は P13 承認マトリクス usage_limit_policies（agent_slots.runtime_environment ×
 // agent_definition_versions.work_type）。定義の max_active_minutes > 0 はより厳しい追加上限として
 // マトリクスと両方適用（実効値 = LEAST(定義値, マトリクス値)。定義 0 はマトリクス値のみ）。
+// マトリクス行が欠けた場合は定義の明示上限（>0）をフォールバックに使う（fail-safe。
+// claim 側・usage API 集計と同じ CASE 式を維持すること）。
 // 上限超過のセッションに budget 警告を作り waiting_approval にして待機させる。
 // claim 側（processOne）も判断系以外の command を弾くので二重に進行しない。
 export async function enforceUsageLimits(): Promise<number> {
   return withTransaction(async (client) => {
     const candidates = await client.query(`
       SELECT se.id, sl.runtime_environment, d.work_type,
-        (CASE WHEN d.max_active_minutes = 0 THEN p.max_active_minutes
+        (CASE WHEN p.max_active_minutes IS NULL THEN NULLIF(d.max_active_minutes, 0)
+              WHEN d.max_active_minutes = 0 THEN p.max_active_minutes
               ELSE LEAST(d.max_active_minutes, p.max_active_minutes) END) AS effective_limit,
         EXTRACT(EPOCH FROM (NOW() - se.started_at)) / 60 AS elapsed_minutes
       FROM sessions se
       JOIN agent_definition_versions d ON d.id = se.agent_definition_version_id
       JOIN agent_slots sl ON sl.slot_number = se.slot_number
-      JOIN usage_limit_policies p ON p.runtime_environment = sl.runtime_environment AND p.work_type = d.work_type
+      LEFT JOIN usage_limit_policies p ON p.runtime_environment = sl.runtime_environment AND p.work_type = d.work_type
       WHERE se.released_at IS NULL
         AND se.state IN ('running', 'starting', 'waiting_input')
-        AND (NOW() - se.started_at) >= ((CASE WHEN d.max_active_minutes = 0 THEN p.max_active_minutes
+        AND (NOW() - se.started_at) >= ((CASE WHEN p.max_active_minutes IS NULL THEN NULLIF(d.max_active_minutes, 0)
+              WHEN d.max_active_minutes = 0 THEN p.max_active_minutes
               ELSE LEAST(d.max_active_minutes, p.max_active_minutes) END) * INTERVAL '1 minute')
         AND (se.limit_extension_until IS NULL OR se.limit_extension_until <= NOW())
         AND NOT EXISTS (

@@ -151,12 +151,18 @@ async function initializeDatabase(): Promise<void> {
     `);
     // P13 承認値反映（Issue #68）: engineer の Tool 呼出し回数上限 3→5 は新定義版 v2 で適用
     // （稼働中セッションの定義ピンは変わらない）。v2 を active 化し v1 は retired。
+    // 冪等性・安全性のガード:
+    // - INSERT は engineer の version_number=2 が未使用の時だけ（API 経由で作成済みの連番と
+    //   衝突して UNIQUE (role, version_number) で 23505 を raise し全 API を 500 化しないため）。
+    // - v1→retire は v2 が draft（＝未プロモーション）の時だけ実施（運用者が v1 に戻した
+    //   ロールバック状態を再起動で黙って巻き戻さないため。プロモーションは 1 度のみ）。
     await client.query(`
       INSERT INTO agent_definition_versions (id, role, version_number, instructions, model, allowed_tools, max_tool_calls, work_type, status, created_by)
-      VALUES ('agentdef-engineer-v2', 'engineer', 2, 'デモ: 割り当てられたTaskを実装し、承認付きToolだけを使う（P13 承認: Tool 呼出し上限 5）', 'mock-model-v1', '{mock_ticket_update}', 5, 'code_development', 'draft', 'seed')
+      SELECT 'agentdef-engineer-v2', 'engineer', 2, 'デモ: 割り当てられたTaskを実装し、承認付きToolだけを使う（P13 承認: Tool 呼出し上限 5）', 'mock-model-v1', '{mock_ticket_update}', 5, 'code_development', 'draft', 'seed'
+      WHERE NOT EXISTS (SELECT 1 FROM agent_definition_versions WHERE role = 'engineer' AND version_number = 2)
       ON CONFLICT (id) DO NOTHING
     `);
-    await client.query("UPDATE agent_definition_versions SET status = 'retired' WHERE id = 'agentdef-engineer-v1' AND status = 'active'");
+    await client.query("UPDATE agent_definition_versions SET status = 'retired' WHERE id = 'agentdef-engineer-v1' AND status = 'active' AND EXISTS (SELECT 1 FROM agent_definition_versions WHERE id = 'agentdef-engineer-v2' AND status = 'draft')");
     await client.query("UPDATE agent_definition_versions SET status = 'active' WHERE id = 'agentdef-engineer-v2' AND status = 'draft'");
     // 稼働時間上限は定義では持たず P13 承認マトリクス（usage_limit_policies）に置く（max_active_minutes=0）。
     // 作業種別は engineer のみコード開発。定義値>0 はマトリクスより厳しい上限としてのみ設定する。

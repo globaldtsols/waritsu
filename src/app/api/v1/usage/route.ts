@@ -38,9 +38,9 @@ export async function GET(request: Request) {
         FROM sessions se
         JOIN agent_definition_versions d ON d.id = se.agent_definition_version_id
         JOIN agent_slots sl ON sl.slot_number = se.slot_number
-        JOIN usage_limit_policies p ON p.runtime_environment = sl.runtime_environment AND p.work_type = d.work_type
+        LEFT JOIN usage_limit_policies p ON p.runtime_environment = sl.runtime_environment AND p.work_type = d.work_type
         WHERE se.released_at IS NULL AND se.state IN ('running', 'starting', 'waiting_input', 'waiting_approval')
-          AND (NOW() - se.started_at) >= ((CASE WHEN d.max_active_minutes = 0 THEN p.max_active_minutes ELSE LEAST(d.max_active_minutes, p.max_active_minutes) END) * INTERVAL '1 minute')
+          AND (NOW() - se.started_at) >= ((CASE WHEN p.max_active_minutes IS NULL THEN NULLIF(d.max_active_minutes, 0) WHEN d.max_active_minutes = 0 THEN p.max_active_minutes ELSE LEAST(d.max_active_minutes, p.max_active_minutes) END) * INTERVAL '1 minute')
       `),
     ]);
 

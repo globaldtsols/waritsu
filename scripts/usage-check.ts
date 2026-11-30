@@ -20,7 +20,7 @@ async function main() {
   try {
     await ensureDatabase();
     await run(query);
-    console.log('Usage checks passed: tool call / intervention / active_seconds ledger, intervention wait evidence, P13 approved matrix enforcement (on_prem×code 480分, cloud×non_code 30分, LEAST override with definition limit) with auto-progression stop, decision bypass, 15-minute extension window, deny keeps session blocked, AT33 outcomes with unmeasured token/cost kept null.');
+    console.log('Usage checks passed: tool call / intervention / active_seconds ledger, intervention wait evidence, P13 approved matrix enforcement (on_prem×code 480分, cloud×non_code 30分, LEAST override with definition limit, definition-limit fallback when matrix row is missing) with auto-progression stop, decision bypass, 15-minute extension window, deny keeps session blocked, AT33 outcomes with unmeasured token/cost kept null.');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -123,6 +123,15 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   await drain();
   assert.equal((await one("SELECT state FROM sessions WHERE id = 'session-pm'")).state, 'blocked', 'deny keeps the session stopped');
   assert.equal((await one("SELECT COUNT(*)::int AS count FROM sessions WHERE id = 'session-pm' AND limit_extension_until IS NOT NULL")).count, 0, 'deny grants no extension');
+
+  // 5b) ポリシー行欠落の fail-safe: マトリクス行が欠けても定義の明示上限（>0）が実効上限になり、
+  //     黙って無制限にならないこと（CTO レビュー指摘対応）。pm 定義は step5 で 5 分、slot 3 は cloud。
+  await query("DELETE FROM usage_limit_policies WHERE runtime_environment = 'cloud' AND work_type = 'non_code_development'");
+  await query("UPDATE sessions SET state = 'running', started_at = NOW() - INTERVAL '30 minutes', limit_extension_until = NULL WHERE id = 'session-pm'");
+  assert.equal(await enforceUsageLimits(), 1, 'マトリクス行欠落時も定義上限 5 分で警告（fail-safe）');
+  const noPolicyRequest = await one("SELECT prompt FROM interaction_requests WHERE session_id = 'session-pm' AND id LIKE 'request-usage-limit-%' AND state = 'open' ORDER BY created_at DESC");
+  assert.match(noPolicyRequest.prompt, /上限 5 分/, 'missing matrix row falls back to the explicit definition limit');
+  await query("INSERT INTO usage_limit_policies (runtime_environment, work_type, max_active_minutes) VALUES ('cloud', 'non_code_development', 30) ON CONFLICT (runtime_environment, work_type) DO NOTHING");
 
   // 6) AT33 指標: 測れるものは数値、測れないものは null（0 にしない）。
   const usage = await (await routes.usageGet(new Request('http://127.0.0.1:3100/api/v1/usage'))).json();
