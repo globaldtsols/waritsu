@@ -43,8 +43,9 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 ## 開発の現状
 
-- PH1〜PH9 完了（PH9: 子エージェント検知・隔離 AT13／Issue #8・PR #39）。
-- PH10 はモックレベルの準備まで完了（kill switch・ロールバック手順書・G3 証拠台帳）。実環境ゲートは [#40](https://github.com/globaldtsols/agentstack/issues/40) で人間承認待ちです。
+- PH1〜PH7 完了（PH3 は仮実装扱い）。PH8・PH9 は実装・検証完了だが**完了扱い保留**（PH8＝人間承認値への置換待ち、PH9＝選定 runtime 契約試験 #40 実行中）。
+- PH10 は**進行中（阻塞 Issue [#40](https://github.com/globaldtsols/agentstack/issues/40)）で準備作業のみ先行**（kill switch・ロールバック手順書・G3 証拠台帳はマージ済み）。実環境ゲートは #40 で人間承認待ちです。
+- Release Gate: G0・G1 合格（G0 に但し書き #63）、**G2 通過判定 PO・CEO 承認待ち**（保留項 #61・#62・AT30〜32）、G3 進行中、G4 未着手。ゲート状態の正本は[開発進捗書](docs/development-progress.md)冒頭のサマリーです。
 - M2/M2-H のモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01〜P20）」](docs/design.md)に記録し、Q02/Q04 などの人間判断を待ちます。
 
 ## アーキテクチャ
@@ -206,6 +207,10 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 | [#36](https://github.com/globaldtsols/agentstack/issues/36) | 実 runtime 接続向けの lease / fencing トークン設計（PH9/PH10・G3） |
 | [#40](https://github.com/globaldtsols/agentstack/issues/40) | PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施・人間承認待ち） |
 | [#48](https://github.com/globaldtsols/agentstack/issues/48) | IdP グループ → ロール → LLM（provider）利用許可マッピングの設計 |
+| [#54](https://github.com/globaldtsols/agentstack/issues/54) | E2E flake: resilience.spec.ts の決策ダイアログ試験が CI で不定期に失敗（タイムアウト緩和済み・未完全解消） |
+| [#61](https://github.com/globaldtsols/agentstack/issues/61) | HR13 Human Approval の revoked 状態遷移・照会・UI 実装（AT28 補完・G2 保留項） |
+| [#62](https://github.com/globaldtsols/agentstack/issues/62) | AT29 標準 UI 非依存の正式受け入れテスト記録（モックレベル・G2 保留項） |
+| [#63](https://github.com/globaldtsols/agentstack/issues/63) | Must 全件の受入条件・検証方法レビューと人間承認（G0 の但し書き） |
 
 ## 開発への参加
 
@@ -228,7 +233,7 @@ git push -u origin <topic>
 | [要件定義書](docs/requirements.md) | 要件・受入条件・受入テスト（AT）・未決事項 Q01〜Q07 の**唯一の正本** |
 | [基本設計書](docs/design.md) | 現行構成（ローカル環境・Azure展開のアーキテクチャ図を含む）・内部 API 案・ローカル運用・Provider Readiness・技術判断記録・仮実装/判断待ち（P01〜P20） |
 | [開発指示書（フェーズごと）](docs/development-instructions.md) | 共通の使い方とプロンプト・作業ルール・PH1〜PH10 の入口/出口ゲート（CTO 承認制）・各段階の仕様チェックリスト |
-| [開発進捗書（フェーズごと）](docs/development-progress.md) | 現在地サマリ・残課題の Issue 対応表・フェーズ別の作業と検証記録（逐語アーカイブ） |
+| [開発進捗書（フェーズごと）](docs/development-progress.md) | 冒頭サマリー（フェーズ・Gate 状態と Showstopper）・現在地・残課題の Issue 対応表・フェーズ別の作業と検証記録（逐語アーカイブ） |
 
 **書き分けルール**: 要件・受入条件の変更は要件定義書のみ／技術構成・公式技術判断は基本設計書／ゲート条件の変更は開発指示書（CTO 承認なしに不可）／日付入りの作業・検証記録は開発進捗書の該当 PH 節へ追記（過去条目は改変しない）／残課題・バグは GitHub Issue のみ（二重管理しない）。詳細は[開発進捗書](docs/development-progress.md)冒頭のルール表が正本です。
 
