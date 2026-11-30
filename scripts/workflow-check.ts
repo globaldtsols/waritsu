@@ -174,8 +174,15 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   await query("UPDATE sessions SET state = 'running' WHERE id = $1", [sessionId]);
   // engineer v2（P13 承認値 Issue #68）は Tool 呼出し上限 5。既成の呼出し数から上限まで補い、
   // 次（上限超過）が拒否されることを確認する（定義ピン＝稼働中セッションは v2）。
+  // 上限値はピン中の定義版から読み返す（ハードコードだと定義変更時にループが実上限と無関係になる）。
+  const pinnedLimit = Number((await one(
+    'SELECT d.max_tool_calls::int AS max FROM sessions s JOIN agent_definition_versions d ON d.id = s.agent_definition_version_id WHERE s.id = $1',
+    [sessionId],
+  )).max);
+  assert.equal(pinnedLimit, 5, 'the pinned engineer v2 definition carries the approved limit of 5');
   const usedCalls = await one('SELECT COUNT(*)::int AS count FROM tool_calls WHERE session_id = $1', [sessionId]);
-  for (let i = Number(usedCalls.count); i < 5; i += 1) {
+  assert.ok(Number(usedCalls.count) < pinnedLimit, 'precondition: used tool calls below the pinned limit so the within-limit branch actually runs');
+  for (let i = Number(usedCalls.count); i < pinnedLimit; i += 1) {
     const extra = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ...ticketArgs, comment: `P13 上限確認 ${i + 1}` } });
     assert.equal(extra.status, 201, 'tool call within the approved limit of 5 is accepted');
     assert.equal((await call(routes.interactionDecision, extra.body.interactionId, { expectedVersion: 1, decision: 'allow' })).status, 202);

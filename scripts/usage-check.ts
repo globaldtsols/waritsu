@@ -139,6 +139,12 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   await query("UPDATE agent_slots SET runtime_environment = 'cloud' WHERE slot_number = 3");
   await query("UPDATE sessions SET started_at = NOW() - INTERVAL '20 minutes' WHERE id = 'session-pm'");
   assert.equal(await enforceUsageLimits(), 0, '経過 20 分は cloud×non_code_development の承認値 30 分に対して未超過');
+  // 境界両方向 pin（QA R4）: ちょうど上限分で警告し、その直前は警告しない（超過判定の境界演算子を検証）。
+  await query("UPDATE sessions SET started_at = NOW() - INTERVAL '29 minutes' WHERE id = 'session-pm'");
+  assert.equal(await enforceUsageLimits(), 0, '経過 29 分は 30 分境界を割るので警告しない');
+  await query("UPDATE sessions SET started_at = NOW() - INTERVAL '30 minutes' WHERE id = 'session-pm'");
+  assert.equal(await enforceUsageLimits(), 1, '経過ちょうど 30 分で警告（ちょうど上限＝警告の境界を pin）');
+  await resolveLimit('session-pm', 'running', 'NULL');
   await query("UPDATE sessions SET started_at = NOW() - INTERVAL '45 minutes' WHERE id = 'session-pm'");
   assert.equal(await enforceUsageLimits(), 1, '経過 45 分で承認値 30 分（cloud×non_code_development）超過に警告（マトリクス 30 の正方向検証）');
   const pm30 = await one("SELECT prompt FROM interaction_requests WHERE session_id = 'session-pm' AND id LIKE 'request-usage-limit-%' AND state = 'open' ORDER BY created_at DESC");
