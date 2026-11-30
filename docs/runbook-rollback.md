@@ -107,10 +107,14 @@ npm run test:runtime:strata
 
 1. 上記で live 枠へ切替え（監査付き）。
 2. 実終端の環境変数で `npm run worker:strata` を起動し、テスト Task を 1 件開始。
-3. Tool 提案が自動実行されないこと（ダッシュボードで承認待ち確認）→ 人間承認して実行。
+3. Tool 提案が自動実行されないこと（ダッシュボードで承認待ち確認）→ 人間承認して実行。このとき勝った driver が提案した turn 番号と承認された Tool・応答本文の対応を 1 件確認する（takeover 後も提案と人間の判断がずれていないことの証跡）。
 4. driver プロセスを `kill -9` → 台帳が commit 前で止まり lease 過期後に reclaim されることを `strata_turns` / `session_events` で確認。
 5. `AGENTSTACK_KILL_SWITCH=1` で driver・起動 API が止まり、解除で再開することを確認。
 6. 実施記録（日時・SHA・run・観察者）を Issue #40 に添付し、残存リスクの PO 承認を取得。
+
+残余リスク注記: 起動時の `timeout < lease` 検証は provider 二重叩きの窗口を**縮小**するだけで消去ではない
+（fetch 完了後の commit 遅延で lease は依然過期しうる）。provider 二重叩きは at-least-once の残余リスク
+として PO 承認説明に明記すること。
 
 ### 失効 question からの復帰（operator 手順）
 

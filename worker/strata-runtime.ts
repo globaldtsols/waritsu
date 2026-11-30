@@ -498,7 +498,7 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
         if (openInt.rows[0].count > 0) {
           await openQuestion(
             client, claim.sessionId, `Strata turn ${claim.turn} の終了宣言を保留`,
-            `${COMPLETE_SENTINEL} が出力されましたが、未回答の人間承認・質問が ${openInt.rows[0].count} 件あります。モックの終了 API も未回答 interaction 中は 409 で拒否する契約のため、人間側の応答完了後に再開してください。`,
+            `${COMPLETE_SENTINEL} が出力されましたが、未回答の人間承認・質問が ${openInt.rows[0].count} 件あります。モックの終了 API は未回答 interaction を cancel して完了しますが、driver は provider 応答だけで人間の判断材料を一方的に消せないため、人間側の応答完了後に再開してください。`,
             'complete_blocked_interaction',
             `Strata turn ${claim.turn} の ${COMPLETE_SENTINEL} を保留（未回答 interaction ${openInt.rows[0].count} 件）。枠を保持`,
           );
