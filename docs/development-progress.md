@@ -807,8 +807,8 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 - migration 008（新規）: `usage_limit_policies`（環境×作業種別を主キーとし人間承認値 4 行を seed）、`agent_slots.runtime_environment`（`on_prem`/`cloud`・既定 `on_prem`）、`agent_definition_versions.work_type`（`code_development`/`non_code_development`・既定 `code_development`）、engineer v1 の暫定 15 分の正規化 UPDATE（ガード付き）。環境・作業種別はプロバイダ名の文字列マッチではなく属性列で持つ。
 - 実効上限の意味論（全箇所で統一）: 定義 `max_active_minutes`=0 ならマトリクス値、>0 なら LEAST(定義値, マトリクス値)。マトリクス行欠落時は定義の明示上限（>0）をフォールバックに使う（fail-safe、無制限にしない）。強制の二層（worker の claim 側除外条件と `enforceUsageLimits` の警告 interaction）と usage API の overLimit 集計・policy 文言を同一のマトリクス JOIN 式へ追随。警告文言・`session_events`・監査イベント詳細に環境／作業種別と実効値を記録。猶予窓 15 分は不変。
-- Tool 呼出し回数 5: 新定義版 **engineer v2**（seed・active 化、v1 は retired。再実行安全なガード付き 3 ステートメント）で適用。稼働中セッションの定義ピンは不変。`tool-calls` API の強制ロジック自体は不変。
-- テスト追随: unit 4 件新規（workType 既定値／受容／拒否・maxToolCalls 5 受容）、`usage-check` は 9 時間 backdate で 480 分超過警告＋クラウド×コード開発以外 30 分マトリクスで LEAST（定義 5 分が効く）→ deny→blocked を検証、`workflow-check` は engineer v2 ピン・Tool 上限 5 の動的アサート、`contract-check` の定義版参照を v2 へ追随。
+- Tool 呼出し回数 5: 新定義版 **engineer v2**（seed・active 化、v1 は retired。再実行安全なガード付き。active 化は他に active な engineer 版が無い時だけ、かつ昇格が実際に効いた時だけ監査イベント 1 行（`agent_definition_activated`・`triggeredBy=seed`）を書き、3→5 の発火点を追跡可能に）で適用。稼働中セッションの定義ピンは不変。`tool-calls` API の強制ロジック自体は不変。
+- テスト追随: unit 4 件新規（workType は契約が role から導出——engineer→code_development・他 role→non_code_development、明示指定は優先——未知値拒否・maxToolCalls 5 受容）、`usage-check` は 9 時間 backdate で 480 分超過警告＋クラウド×コード開発以外 30 分マトリクスで LEAST（定義 5 分が効く）→ deny→blocked、加えてマトリクス行欠落時の定義上限フォールバック（fail-safe）を検証、`workflow-check` は engineer v2 ピン・Tool 上限 5 の動的アサート、`contract-check` の定義版参照を v2 へ追随。
 - ドキュメント追随: `docs/design.md`（§7 同日項末尾に「実装反映」段落・§8 P13 行）、`docs/development-instructions.md`（PH8 状態語・PH8 記録・AT33 行・履歴）、`docs/g3-evidence.md`（使用量・上限行）、本進捗書（サマリー・現在地・残課題表・本弾）。
 
 ### 検証結果
