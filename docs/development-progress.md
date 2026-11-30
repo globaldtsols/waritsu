@@ -54,8 +54,8 @@
 ## 現在地（2026-11-30）
 
 - フェーズ: **PH1〜PH7 完了**、**PH8／PH9 は実装・検証完了だが完了扱い保留**（PH8＝出口条件「人間承認値への置換」未充足＝P13 承認 2026-12-11 まで、PH9＝選定 runtime 契約試験実行中＝#40）。**PH10（M3 実ランタイムゲート）進行中（阻塞Issue #40）で入口条件未充足のため準備作業のみ先行**。#40 は G3 出口項目の実環境実施が**人間承認待ち**。IdP 連携（#48）までの過渡措置として管理者アカウント限定ログインを実装済み（第9弾）。→ [フェーズ計画](development-instructions.md)
-- ブランチ: `main` HEAD: squash コミット `2dbcead`（PR #65＝PMO 進捗書維持スキル、2026-11-30 00:34:14Z マージ。同 HEAD の直前に squash `3baa253`＝PR #66 が 2026-11-30 00:34:05Z マージ）。PR #52/#53/#56/#57/#58/#64/#65/#66 マージ済み（remote ブランチ削除済み）。
-- 直近の検証（2026-11-30・GitHub Actions）: `origin/main` HEAD `2dbcead` の CI GREEN（docs のみ・run `46329688004`。直前 squash `3baa253` の実行は cancel-in-progress でキャンセルされたため、main の最終 GREEN は最終 HEAD `2dbcead` の run で確認）。機能変更を伴う直近の完全検証（typecheck／unit 43 件／e2e 10 件／build／本番モード実機 10 項目）は第9弾に記録。
+- ブランチ: `main` HEAD: squash コミット `2dbcead`（PR #65＝PMO 進捗書維持スキル、2026-11-30T00:34:14Z マージ。同 HEAD の直前に squash `3baa253`＝PR #66 が 2026-11-30T00:34:05Z マージ）。直近の docs・スキル系のマージ済み PR（#52〜#66。欠番 #54/#59/#61/#62/#63 は Issue、#55 は削除済みで該当なし）: #52/#53/#56/#57/#58/#60/#64/#65/#66（remote ブランチ削除済み）。
+- 直近の検証（2026-11-30・GitHub Actions）: `origin/main` HEAD `2dbcead`（docs・`.github/skills/` のみ変更・コード変更無し）で CI のフル検証（typecheck／unit／integration／build／e2e Chromium の単一ジョブ）が GREEN（run `46329688004`・2026-11-30T00:37:11Z 完了）。直前 squash `3baa253` の実行（run `46329673726`）は cancel-in-progress でキャンセルのため、main の最終 GREEN は最終 HEAD の run で確認。機能変更を伴う直近の完全検証＋本番モード実機 10 項目は第9弾に記録。
 - 未クローズの主要論点: **#36**（実行レベル lease／fencing トークン設計）、**#40**（PH10 実ランタイムゲート・人間承認待ち）、**#48**（IdP グループ→ロール→LLM 利用許可マッピング）、**#54**（E2E flake）、**#61**（HR13 revoked 状態遷移・照会・UI 実装・AT28 補完）、**#62**（AT29 標準 UI 非依存の正式受け入れテスト記録）、**#63**（Must 全件の受入条件・検証方法レビューと人間承認）。旧列挙の #59（図の用語是正・graphviz 要否実測・目視確認）は 2026-11-29T15:33:01Z クローズ済み（PO 確認済み・下表）、#5/#17/#25/#8/#11/#12 は 2026-11-27 にクローズ済み（下表）。
 - スキル（`.github/skills/`。新スキル作成時はここへ登録行を追加する）: **`cto-agent-review/SKILL.md`**（CTO/PMO レビューゲート手順、PR #57）、**`pr-workflow/SKILL.md`**（PR 作成〜マージ・ブランチ削除手順、PR #58）、**`pmo-progress-doc/SKILL.md`**（PMO による進捗書維持手順＝サマリー・整合・レビュー反復、PR #65＝2026-11-30 マージ済み）。
 
@@ -732,7 +732,7 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 ### スキル化（別 PR）
 
 - `.github/skills/pmo-progress-doc/SKILL.md` を作成（PMO 業務としての進捗書維持手順: サマリー必須要素、事実収集コマンド、指示書/README 整合、機械自查、PMO レビューゲート反復）。**PR #65**（番号確定済み・2026-11-30 時点でマージ待ち。スキル専用 PR とする PO 常置指示により分離）。
-- PR #65 マージ記録（新規追記 2026-11-30）: squash `2dbcead`・2026-11-30T00:34:14Z マージ・remote ブランチ削除済み。
+- PR #65 マージ記録（新規追記 2026-11-30・上項「マージ待ち」は執筆時点の記述）: squash `2dbcead`・2026-11-30T00:34:14Z マージ・remote ブランチ削除済み。
 
 ### ゲート判定
 
@@ -741,7 +741,7 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 ### マージ記録（新規追記 2026-11-30）
 
 - PR #66 マージ記録: 本進捗書サマリー新設・README 整合。squash `3baa253`・2026-11-30T00:34:05Z マージ・remote ブランチ削除済み（PO 明示指示によりマージ）。
-- PR #65 マージ記録: 上「スキル化（別 PR）」項の追記どおり squash `2dbcead`・2026-11-30T00:34:14Z。両 PR squash マージ後、main 最終 HEAD `2dbcead` の CI GREEN を確認（run `46329688004`）。
+- PR #65 マージ記録: 上「スキル化（別 PR）」項の追記どおり（squash `2dbcead`）。両 PR squash マージ後、main 最終 HEAD `2dbcead` の CI GREEN を確認（run `46329688004`）。
 
 ## 第12弾：#65/#66 マージ後の現在地追随（2026-11-30／PO 依頼）
 
@@ -751,10 +751,14 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 ### 実施
 
-- 「現在地」節: main HEAD `1ff45ad`→`2dbcead`（PR #65・squash。直前 squash `3baa253`＝PR #66）、マージ済み PR 一覧に #65/#66、直近 CI run `46329688004`（docs のみ・GREEN）へ追随。`3baa253` の main 実行は cancel-in-progress でキャンセルされたため、GREEN は最終 HEAD の run で確認した旨を注記。
-- スキル登録行: `pmo-progress-doc/SKILL.md` の「PR #65＝マージ待ち」を「PR #65＝2026-11-30 マージ済み」へ是正。
+- 「現在地」節: main HEAD `1ff45ad`→`2dbcead`（PR #65・squash。直前 squash `3baa253`＝PR #66）、マージ済み PR 一覧に #60 欠落を補って #52〜#66 の実在 PR として再掲（欠番 #54/#55/#59/#61/#62/#63 の内訳を注記）、直近 CI run `46329688004`（完了 2026-11-30T00:37:11Z・コード変更無しの HEAD でフル検証ジョブが GREEN）へ追随。`3baa253` の main 実行（run `46329673726`）は cancel-in-progress でキャンセルされたため、GREEN は最終 HEAD の run で確認した旨を注記。
+- 「現在地」スキル登録行の `pmo-progress-doc/SKILL.md` 項（PR #65）について「マージ待ち」→「2026-11-30 マージ済み」へ是正（`SKILL.md` 本文に当該文言は無いため、進捗書の登録行のみが是正対象）。
 - 第11弾へのマージ記録追記（#66: squash `3baa253`・00:34:05Z／#65: squash `2dbcead`・00:34:14Z・remote ブランチ削除済み）。第11弾本文の「マージ待ち」記述は当時の時点記述として保持し、本弾の追記で実態に追随する（過去条目は改変しない運用）。
 - OPEN Issue は再確認の結果 #36/#40/#48/#54/#61/#62/#63 のまま（変動なし）。README は「開発の現状」「制約と既知の問題」「ドキュメント」表いずれも本追随点で実態と一致しており変更不要。
+
+### 検証結果
+
+- 記録値の再確認: main HEAD＝squash `2dbcead`（PR #65）、PR #66＝squash `3baa253`、main 最終 CI run `46329688004`＝success（typecheck／unit／integration／build／e2e Chromium の単一ジョブ）、OPEN Issue 7 件（#36/#40/#48/#54/#61/#62/#63）はいずれも `gh api` 実測に追従。README は追随点で実態一致と判断し変更不要。
 
 ### ゲート判定
 
