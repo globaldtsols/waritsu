@@ -4,6 +4,35 @@ import { ensureDatabase, pool } from '../src/server/db';
 
 async function main() {
   await ensureDatabase();
+
+  // P13 Issue #68 シード検証（CTO/QA レビュー対応）: engineer v2 昇格状態、昇格監査の
+  // 冪等性（ensureDatabase を再実行しても監査は 1 行のみ）、承認マトリクス 4 セルの値。
+  await ensureDatabase();
+  const v2 = (await pool.query(
+    "SELECT status, max_tool_calls::int AS max_tool_calls FROM agent_definition_versions WHERE id = 'agentdef-engineer-v2'",
+  )).rows[0];
+  assert.equal(v2.status, 'active', 'engineer v2（Tool 呼出し上限 5）が昇格済み');
+  assert.equal(v2.max_tool_calls, 5, 'engineer v2 の承認値は max_tool_calls=5');
+  const v1 = (await pool.query(
+    "SELECT status FROM agent_definition_versions WHERE id = 'agentdef-engineer-v1'",
+  )).rows[0];
+  assert.equal(v1.status, 'retired', 'engineer v1 は退避済み');
+  assert.equal((await pool.query(
+    "SELECT COUNT(*)::int AS count FROM agent_definition_versions WHERE role = 'engineer' AND status = 'active'",
+  )).rows[0].count, 1, 'engineer の active 定義は 1 件のみ');
+  assert.equal((await pool.query(
+    "SELECT COUNT(*)::int AS count FROM audit_events WHERE action = 'agent_definition_activated' AND target_id = 'agentdef-engineer-v2' AND details->>'triggeredBy' = 'seed'",
+  )).rows[0].count, 1, 'シード昇格の監査は DB 単位で 1 行のみ（冪等）');
+  const policies = await pool.query(
+    "SELECT runtime_environment, work_type, max_active_minutes::int AS minutes FROM usage_limit_policies ORDER BY runtime_environment, work_type",
+  );
+  assert.deepEqual(policies.rows.map((r) => [r.runtime_environment, r.work_type, Number(r.minutes)]).sort(), [
+    ['cloud', 'code_development', 60],
+    ['cloud', 'non_code_development', 30],
+    ['on_prem', 'code_development', 480],
+    ['on_prem', 'non_code_development', 240],
+  ], 'P13 承認マトリクス 4 セル（Issue #68・2026-11-30 PO 承認）');
+
   const client = await pool.connect();
 
   try {

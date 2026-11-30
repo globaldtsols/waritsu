@@ -16,14 +16,12 @@ describe('agentDefinitionSchema workType (P13 Issue #68)', () => {
   });
 
   it('keeps an explicit workType regardless of role', () => {
-    expect(agentDefinitionSchema.parse({ ...base, workType: 'non_code_development' }).workType).toBe('non_code_development');
+    const parsed = agentDefinitionSchema.parse({ ...base, role: 'pm', workType: 'non_code_development' });
+    expect(parsed.workType).toBe('non_code_development');
+    expect(parsed.maxToolCalls).toBe(5); // P13 承認値（engineer 5）が契約レンジ内であること
   });
 
   it('rejects unknown workType values', () => {
     expect(() => agentDefinitionSchema.parse({ ...base, workType: 'data_entry' })).toThrow();
-  });
-
-  it('still accepts the approved engineer tool-call limit of 5', () => {
-    expect(agentDefinitionSchema.parse({ ...base, maxToolCalls: 5 }).maxToolCalls).toBe(5);
   });
 });

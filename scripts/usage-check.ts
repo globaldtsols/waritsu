@@ -20,7 +20,7 @@ async function main() {
   try {
     await ensureDatabase();
     await run(query);
-    console.log('Usage checks passed: tool call / intervention / active_seconds ledger, intervention wait evidence, P13 approved matrix enforcement (on_prem×code 480分, cloud×non_code 30分, LEAST override with definition limit, definition-limit fallback when matrix row is missing) with auto-progression stop, decision bypass, 15-minute extension window, deny keeps session blocked, AT33 outcomes with unmeasured token/cost kept null.');
+    console.log('Usage checks passed: tool call / intervention / active_seconds ledger, intervention wait evidence, P13 approved matrix enforcement（承認セル検証: on_prem×non_code 240分, cloud×code 60分, cloud×non_code 30分, on_prem×code 480分）, LEAST both directions (definition caps matrix and matrix caps definition), fail-safe fallbacks (matrix row missing keeps definition limit; unlimited only when both sides undefined), re-warning after grace window expiry, auto-progression stop, decision bypass, 15-minute extension window, deny keeps session blocked, AT33 outcomes with unmeasured token/cost kept null and overLimitActiveSessions consistency.');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -42,6 +42,12 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   };
   const one = async (text: string, values?: unknown[]) => (await query(text, values)).rows[0];
   const drain = async () => { while (await processOne()) { /* run until idle */ } };
+  // 警告 interaction をテスト準備として直接 resolved にし、セッションを実行可能状態へ戻す。
+  // 判断 API を通さないため intervention 台帳（AT33 の 4 件アサート）には影響しない。
+  const resolveLimit = async (sessionId: string, state: string, extension: 'NULL' | "NOW() - INTERVAL '1 minute'") => {
+    await query("UPDATE interaction_requests SET state = 'resolved', resolved_at = NOW() WHERE session_id = $1 AND id LIKE 'request-usage-limit-%' AND state = 'open'", [sessionId]);
+    await query(`UPDATE sessions SET state = $1, limit_extension_until = ${extension} WHERE id = $2`, [state, sessionId]);
+  };
 
   async function post(handler: (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>,
     id: string, body: object, key = randomUUID()) {
@@ -86,6 +92,17 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal(engineerAudit.details.workType, 'code_development', 'audit records work type');
   assert.equal((await one("SELECT COUNT(*)::int AS count FROM audit_events WHERE action = 'usage_limit_exceeded' AND target_id = 'session-engineer'")).count, 1);
 
+  // 3b) マトリクス承認値オンプレ×非コード開発 240 分: executive は定義 max_active_minutes=0。
+  //     5 時間経過で超過 → 実効上限 240 分で警告することを確認（QA レビュー対応）。
+  //     seed 状態が waiting_approval（判断待ち）なので、まず実行可能状態にしてから検証する
+  //     （waiting_approval は停止待機中のため警告候補から除外される仕様）。
+  await query("UPDATE sessions SET state = 'running', started_at = NOW() - INTERVAL '5 hours' WHERE id = 'session-executive'");
+  assert.equal(await enforceUsageLimits(), 1, '経過 5 時間で承認値 240 分（on_prem×non_code_development）超過に警告');
+  const execRequest = await one("SELECT prompt FROM interaction_requests WHERE session_id = 'session-executive' AND id LIKE 'request-usage-limit-%' AND state = 'open' ORDER BY created_at DESC");
+  assert.match(execRequest.prompt, /上限 240 分（環境 on_prem×作業種別 non_code_development）/, 'warning text asserts the approved on_prem×non_code 240-minute cell');
+  await resolveLimit('session-executive', 'waiting_approval', 'NULL');
+  await query("UPDATE sessions SET started_at = NOW() WHERE id = 'session-executive'");
+
   // 判断系以外の command は上限超過中は claim されず保留のまま（自動進行の停止）。
   await query(
     `INSERT INTO commands (id, session_id, command_type, payload, payload_hash, idempotency_key, actor_id, state)
@@ -99,7 +116,9 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   // 4) 「延長」判断は判断系なので上限超過でも claim され、猶予窓を通じて自動進行が再開する。
   assert.equal((await post(routes.decide, limitRequest.id, { expectedVersion: 1, decision: 'allow' })).status, 202);
   await drain();
-  assert.ok((await one("SELECT limit_extension_until FROM sessions WHERE id = 'session-engineer'")).limit_extension_until, 'extension window granted');
+  const ext = await one("SELECT limit_extension_until >= NOW() + INTERVAL '14 minutes' AS lower_bound_ok, limit_extension_until <= NOW() + INTERVAL '16 minutes' AS upper_bound_ok FROM sessions WHERE id = 'session-engineer'");
+  assert.ok(ext.lower_bound_ok && ext.upper_bound_ok, 'extension window grants the approved 15-minute grace');
+  assert.equal(await enforceUsageLimits(), 0, 'engineer inside the fresh grace window is not re-warned');
   assert.equal((await one("SELECT c.state FROM outbox o JOIN commands c ON c.id = o.command_id WHERE o.command_id = 'cmd-usage-check'")).state, 'delivered_observed', 'queued command processed inside the extension window');
 
   // 延長後の完了は通常どおり証拠付きで完了し、稼働時間が台帳化する。
@@ -109,29 +128,67 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.deepEqual([done.state, done.termination_evidence], ['completed', 'mock_adapter_completed'], 'complete command processed within the extension window');
   assert.ok((await one("SELECT quantity FROM usage_records WHERE session_id = 'session-engineer' AND metric = 'active_seconds'")).quantity > 7200, 'backdated runtime is metered on completion');
 
-  // 5) クラウド×非コード開発マトリクスと LEAST 上書き: pm 枠（slot 3）を cloud にし、
-  //    pm は work_type=non_code_development なので承認マトリクス 30 分が実効上限になる。
+  // 5) クラウド×非コード開発マトリクス（30 分）の正・逆方向の LEAST、マトリクス行欠落の
+  //    fail-safe 双方、猶予窓満了後の再警告。pm 枠（slot 3）を cloud にする。
+  //    pm は work_type=non_code_development、定義 max_active_minutes=0（seed）→ 実効上限 30 分。
   await query("UPDATE agent_slots SET runtime_environment = 'cloud' WHERE slot_number = 3");
   await query("UPDATE sessions SET started_at = NOW() - INTERVAL '20 minutes' WHERE id = 'session-pm'");
-  assert.equal(await enforceUsageLimits(), 0, 'cloud×non_code 30分マトリクス上限に対して 20 分経過は未超過');
-  // 定義レベルのより厳しい上限（5 分）はマトリクス（30 分）と両方適用（LEAST）で発火する。
+  assert.equal(await enforceUsageLimits(), 0, '経過 20 分は cloud×non_code_development の承認値 30 分に対して未超過');
+  await query("UPDATE sessions SET started_at = NOW() - INTERVAL '45 minutes' WHERE id = 'session-pm'");
+  assert.equal(await enforceUsageLimits(), 1, '経過 45 分で承認値 30 分（cloud×non_code_development）超過に警告（マトリクス 30 の正方向検証）');
+  const pm30 = await one("SELECT prompt FROM interaction_requests WHERE session_id = 'session-pm' AND id LIKE 'request-usage-limit-%' AND state = 'open' ORDER BY created_at DESC");
+  assert.match(pm30.prompt, /上限 30 分（環境 cloud×作業種別 non_code_development）/, 'warning text asserts the approved cloud×non_code 30-minute cell');
+  await resolveLimit('session-pm', 'running', 'NULL');
+
+  // 5b) LEAST（定義側が厳しい方向）: 定義 5 分 < マトリクス 30 分 → 実効上限 5 分。
   await query("UPDATE agent_definition_versions SET max_active_minutes = 5 WHERE role = 'pm'");
-  assert.equal(await enforceUsageLimits(), 1, '定義値 5 分がマトリクス 30 分より厳しいため LEAST で発火');
-  const pmRequest = await one("SELECT id, prompt FROM interaction_requests WHERE session_id = 'session-pm' AND id LIKE 'request-usage-limit-%' AND state = 'open'");
-  assert.match(pmRequest.prompt, /上限 5 分（環境 cloud×作業種別 non_code_development）/, 'warning text shows effective LEAST limit');
-  assert.equal((await post(routes.decide, pmRequest.id, { expectedVersion: 1, decision: 'deny' })).status, 202);
+  await query("UPDATE sessions SET started_at = NOW() - INTERVAL '10 minutes' WHERE id = 'session-pm'");
+  assert.equal(await enforceUsageLimits(), 1, '定義 5 分がマトリクス 30 分より厳しいため LEAST で発火');
+  const pmDefLimit = await one("SELECT id, prompt FROM interaction_requests WHERE session_id = 'session-pm' AND id LIKE 'request-usage-limit-%' AND state = 'open' ORDER BY created_at DESC");
+  assert.match(pmDefLimit.prompt, /上限 5 分（環境 cloud×作業種別 non_code_development）/, 'warning text shows effective LEAST limit');
+  assert.equal((await post(routes.decide, pmDefLimit.id, { expectedVersion: 1, decision: 'deny' })).status, 202);
   await drain();
   assert.equal((await one("SELECT state FROM sessions WHERE id = 'session-pm'")).state, 'blocked', 'deny keeps the session stopped');
   assert.equal((await one("SELECT COUNT(*)::int AS count FROM sessions WHERE id = 'session-pm' AND limit_extension_until IS NOT NULL")).count, 0, 'deny grants no extension');
 
-  // 5b) ポリシー行欠落の fail-safe: マトリクス行が欠けても定義の明示上限（>0）が実効上限になり、
-  //     黙って無制限にならないこと（CTO レビュー指摘対応）。pm 定義は step5 で 5 分、slot 3 は cloud。
+  // 5c) LEAST（マトリクス側が厳しい方向）: 定義 120 分 > マトリクス 30 分 → 実効上限 30 分。
+  //     マトリクス承認値がより緩い定義上限を刈ることを検証する。
+  await query("UPDATE agent_definition_versions SET max_active_minutes = 120 WHERE role = 'pm'");
+  await query("UPDATE sessions SET state = 'running', started_at = NOW() - INTERVAL '45 minutes', limit_extension_until = NULL WHERE id = 'session-pm'");
+  assert.equal(await enforceUsageLimits(), 1, 'マトリクス 30 分が定義 120 分より厳しいため LEAST（逆方向）で発火');
+  const pmMatrix = await one("SELECT prompt FROM interaction_requests WHERE session_id = 'session-pm' AND id LIKE 'request-usage-limit-%' AND state = 'open' ORDER BY created_at DESC");
+  assert.match(pmMatrix.prompt, /上限 30 分（環境 cloud×作業種別 non_code_development）/, 'matrix cell caps the looser definition limit');
+
+  // 5d) 猶予窓満了後の再警告: 満了済みの extension は次の超過警告を妨げない。
+  await resolveLimit('session-pm', 'running', "NOW() - INTERVAL '1 minute'");
+  assert.equal(await enforceUsageLimits(), 1, '満了した猶予窓では超過中に再警告される');
+
+  // 5e) マトリクス行欠落の fail-safe（定義 >0 側）: 行欠落でも定義の明示上限（120 分）が
+  //     実効上限になり、黙って無制限にならないこと（CTO レビュー指摘対応）。
   await query("DELETE FROM usage_limit_policies WHERE runtime_environment = 'cloud' AND work_type = 'non_code_development'");
-  await query("UPDATE sessions SET state = 'running', started_at = NOW() - INTERVAL '30 minutes', limit_extension_until = NULL WHERE id = 'session-pm'");
-  assert.equal(await enforceUsageLimits(), 1, 'マトリクス行欠落時も定義上限 5 分で警告（fail-safe）');
-  const noPolicyRequest = await one("SELECT prompt FROM interaction_requests WHERE session_id = 'session-pm' AND id LIKE 'request-usage-limit-%' AND state = 'open' ORDER BY created_at DESC");
-  assert.match(noPolicyRequest.prompt, /上限 5 分/, 'missing matrix row falls back to the explicit definition limit');
+  await resolveLimit('session-pm', 'running', 'NULL');
+  await query("UPDATE sessions SET started_at = NOW() - INTERVAL '3 hours' WHERE id = 'session-pm'");
+  assert.equal(await enforceUsageLimits(), 1, 'マトリクス行欠落時も定義上限 120 分で警告（fail-safe・定義側）');
+  const noPolicy = await one("SELECT prompt FROM interaction_requests WHERE session_id = 'session-pm' AND id LIKE 'request-usage-limit-%' AND state = 'open' ORDER BY created_at DESC");
+  assert.match(noPolicy.prompt, /上限 120 分（環境 cloud×作業種別 non_code_development）/, 'missing matrix row falls back to the explicit definition limit');
+
+  // 5f) fail-safe の逆側（文書化された動作）: 定義 0 × マトリクス行欠落 = 双方未定義なので
+  //     無制限になる。この組合せでだけ無制限になることを検証する。
+  await resolveLimit('session-pm', 'running', 'NULL');
+  await query("UPDATE agent_definition_versions SET max_active_minutes = 0 WHERE role = 'pm'");
+  await query("UPDATE sessions SET started_at = NOW() - INTERVAL '7 days' WHERE id = 'session-pm'");
+  assert.equal(await enforceUsageLimits(), 0, '定義 0×マトリクス行欠落は無制限（文書化された動作）なので警告しない');
+  assert.equal((await one("SELECT state FROM sessions WHERE id = 'session-pm'")).state, 'running', 'session keeps running when both limits are undefined');
   await query("INSERT INTO usage_limit_policies (runtime_environment, work_type, max_active_minutes) VALUES ('cloud', 'non_code_development', 30) ON CONFLICT (runtime_environment, work_type) DO NOTHING");
+
+  // 5g) マトリクス承認値クラウド×コード開発 60 分: pm を code_development に変更し、
+  //     90 分経過で 60 分超過の警告が出ることを確認（QA レビュー対応）。
+  await query("UPDATE agent_definition_versions SET work_type = 'code_development' WHERE role = 'pm' AND status = 'active'");
+  await query("UPDATE sessions SET started_at = NOW() - INTERVAL '90 minutes' WHERE id = 'session-pm'");
+  assert.equal(await enforceUsageLimits(), 1, '経過 90 分で承認値 60 分（cloud×code_development）超過に警告');
+  const pmCode = await one("SELECT prompt FROM interaction_requests WHERE session_id = 'session-pm' AND id LIKE 'request-usage-limit-%' AND state = 'open' ORDER BY created_at DESC");
+  assert.match(pmCode.prompt, /上限 60 分（環境 cloud×作業種別 code_development）/, 'warning text asserts the approved cloud×code 60-minute cell');
+  await resolveLimit('session-pm', 'running', 'NULL');
 
   // 6) AT33 指標: 測れるものは数値、測れないものは null（0 にしない）。
   const usage = await (await routes.usageGet(new Request('http://127.0.0.1:3100/api/v1/usage'))).json();
@@ -148,7 +205,8 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal(usage.outcomes.traceabilityCompleteness.value, 100, 'the single tool call has approval evidence');
   assert.ok(usage.outcomes.timeToInterventionAvgSeconds.status === 'measured' && usage.outcomes.timeToInterventionAvgSeconds.value >= 0,
     'intervention wait time is measurable once decisions resolve');
-  assert.equal(usage.limits.warnedSessions, 2);
+  assert.equal(usage.limits.warnedSessions, 3, 'engineer（5分定義）、executive（240分セル検証用）と pm（30/60分セル検証）が警告済み');
+  assert.equal(usage.limits.overLimitActiveSessions, 1, 'cloud×code 60分を pm のみが超過（executive は再起動済み、engineer は解放済み）');
 
   const dashboard = await (await routes.dashboardGet(new Request('http://127.0.0.1:3100/api/v1/dashboard'))).json();
   assert.ok(dashboard.usage, 'dashboard payload carries usage');
