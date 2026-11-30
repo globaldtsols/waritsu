@@ -64,3 +64,53 @@ docker compose up -d --force-recreate app worker
 - [ ] ダッシュボードのセッション一覧が正常表示
 - [ ] 人間承認・回答 API が応答する
 - [ ] usage 台帳に二重計上がないこと（ロールバック中の再処理で発生しうるため確認）
+
+## 6. Strata live ランタイム driver の運用（#40・2026-12-01 追加）
+
+`worker/strata-runtime.ts` は Strata（live 枠）Session の turn を進行する driver。
+**モックのワーカー（worker/index.ts）とは独立起動**で、live 枠（`agent_slots.mode='live' AND provider='strata_onprem'`）のみを対象にする。
+
+### driver の起動
+
+```bash
+# .env.local に AGENTSTACK_STRATA_BASE_URL / AGENTSTACK_STRATA_API_KEY / AGENTSTACK_STRATA_MODEL が必要（未設定なら起動時 throw=fail-closed）
+npm run worker:strata
+# 任意: AGENTSTACK_STRATA_TIMEOUT_MS(既定30000) / AGENTSTACK_STRATA_MAX_TURNS(既定8) / AGENTSTACK_STRATA_LEASE_SECONDS(既定120)
+```
+
+- turn の台帳は `strata_turns`（migration 009）。Provider 呼び出しは DB トランザクション外、commit は `claim_token` fence 付き（lease takeover で二重 commit しない）。
+- driver は Tool を**提案するだけで承認しない**（HR13）。承認は人間が decisions API 経由でのみ行う。
+- kill switch 発動中は claim 停止・既存 in_progress turn は commit 前に破棄（turn は in_progress のまま残り、lease 過期後他 driver が reclaim）。
+
+### 枠の live/manual への切替え（事前承認・監査必須）
+
+```sql
+-- 対象枠の旧予約が解放済みであることを確認してから
+UPDATE agent_slots SET mode = 'live', provider = 'strata_onprem' WHERE slot_number = 4;  -- 承認済み Strata 割当枠に限る
+INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
+VALUES ('<承認者ID>', 'approver', 'slot_mode_switched', '4',
+        '{"reason": "G3 実ランタイムゲート実施", "approved_by": "<承認者>", "period": "<実施期間>"}'::jsonb);
+```
+INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
+VALUES ('<承認者ID>', 'approver', 'slot_mode_switched', '4',
+        '{"reason": "G3 実ランタイムゲート実施", "approved_by": "<承認者>", "period": "<実施期間>"}'::jsonb);
+```
+
+戻す場合は `mode` を `'mock'`（または `'manual'`）に戻し同様に `slot_mode_switched` を監査する。live 枠は起動 API の枠選択で**モック枠優先**なので、live 転用は明示的な枠指定（当該枠しかない場合）に限定される。
+
+### リハーサル（偽バックエンド・G3 証拠ではない）
+
+```bash
+npm run test:runtime:strata
+```
+
+偽 OpenAI 互換サーバーに対して S1〜S6 を実行（自動承認しない／commit 前 SIGKILL で無 commit→reclaim exactly-once／lease fencing／turn 上限停止／kill switch 追従）。**緑でも G3 の実環境実施に代えられない。**
+
+### 実環境での訓練手順（人間立会い・G3 実施）
+
+1. 上記で live 枠へ切替え（監査付き）。
+2. 実終端の環境変数で `npm run worker:strata` を起動し、テスト Task を 1 件開始。
+3. Tool 提案が自動実行されないこと（ダッシュボードで承認待ち確認）→ 人間承認して実行。
+4. driver プロセスを `kill -9` → 台帳が commit 前で止まり lease 過期後に reclaim されることを `strata_turns` / `session_events` で確認。
+5. `AGENTSTACK_KILL_SWITCH=1` で driver・起動 API が止まり、解除で再開することを確認。
+6. 実施記録（日時・SHA・run・观察者）を Issue #40 に添付し、残存リスクの PO 承認を取得。

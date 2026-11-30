@@ -1,8 +1,8 @@
 # agentstack 開発進捗書（フェーズごと）
 
-更新日：2026-11-30。このファイルは**現在地・残課題・フェーズ別の進捗記録**を集約した正本。2026-11-26 の四文書体系再編で旧 progress/2026-10.md・progress/2026-11.md の全記録をフェーズ別アーカイブとして**逐語で**移設した（リンク先のみ更新、本文は不改変）。過去条目は追記のみで改変しない。
+更新日：2026-12-01。このファイルは**現在地・残課題・フェーズ別の進捗記録**を集約した正本。2026-11-26 の四文書体系再編で旧 progress/2026-10.md・progress/2026-11.md の全記録をフェーズ別アーカイブとして**逐語で**移設した（リンク先のみ更新、本文は不改変）。過去条目は追記のみで改変しない。
 
-## サマリー（2026-11-30）
+## サマリー（2026-12-01）
 
 全体: **PH1〜PH7 完了。PH8・PH9 は実装・検証完了だが完了扱い保留。PH10 進行中（阻塞Issue #40）で入口条件未充足のため準備作業のみ先行**。Release Gate は G0・G1 合格（但し書きあり）、**G2 通過判定 PO・CEO 承認待ち**、G3 進行中、G4 未着手。
 
@@ -33,7 +33,7 @@
 
 ### Showstopper 一覧（人間判定が必要）
 
-- **#40**: PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施・人間承認待ち。PH9 保留の解消条件）
+- **#40**: PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施・人間承認待ち。PH9 保留の解消条件）。2026-12-01: エンジニアリング側準備完了——live runtime driver・障害／drill ハーネス・runbook §6・スキルescalation-engineer-review を実装し fake バックエンドでのリハーサル全項目 green（第17弾）。実環境実施（本番エンドポイント＋人間証人＋PO 承認）は引き続き人間承認待ち
 - **#61・#62**: G2 通過判定の保留項（配置は指示書の提案＝CTO・PO 承認待ち）＋AT30〜AT32
 - **P13**: 判断値は 2026-11-30 に PO 承認済み（design.md §7 同日項）、承認値の実装（#68）の実装部は同日反映済み。残阻塞＝2026-12-11 稼働条件実測の結果確認のみ（通過をもって PH8 完了扱い保留解消）。#69（費用面）は後続で解消条件外
 - **#48**: IdP グループ→ロール→LLM 利用許可マッピング（PH10 入口条件）
@@ -51,13 +51,14 @@
 | 残課題・バグ | GitHub Issue のみ（ドキュメントへ二重管理しない。ここへは番号参照のみ書く） |
 | PRの検証結果明細 | PR本文/コメント。このファイルへはコミット・PR番号・結果の要約のみ |
 
-## 現在地（2026-11-30）
+## 現在地（2026-12-01）
 
 - フェーズ: **PH1〜PH7 完了**、**PH8／PH9 は実装・検証完了だが完了扱い保留**（PH8＝P13 は 2026-11-30 PO 承認済みで承認値の実装 #68 は同日実装部反映済み、2026-12-11 稼働条件実測が未了、PH9＝選定 runtime 契約試験実行中＝#40）。**PH10（M3 実ランタイムゲート）進行中（阻塞Issue #40）で入口条件未充足のため準備作業のみ先行**。#40 は G3 出口項目の実環境実施が**人間承認待ち**。IdP 連携（#48）までの過渡措置として管理者アカウント限定ログインを実装済み（第9弾）。→ [フェーズ計画](development-instructions.md)
 - ブランチ: `main` HEAD: squash コミット `6fce035`（PR #72＝QA スキル新設とスキル群磨き込み・進捗書第15弾、2026-11-30T14:26:12Z マージ。その直前に squash `cd0dd98`＝PR #71（#68 承認値実装部反映）が 2026-11-30T08:10:43Z、さらにその前に squash `ab499df`＝PR #70（P13 承認判断の docs 反映）が 2026-11-30T03:15:17Z マージ。マージ順序は #70→#71→#72、#69 以前は各弾のマージ記録に記載）。直近のマージ済み PR（マージ 2026-11-27〜11-30 のうち #52〜#72。欠番 #54/#59/#61/#62/#63/#68/#69 は Issue、#55 は削除済みで該当なし）: #52/#53/#56/#57/#58/#60/#64/#65/#66/#67/#70/#71/#72（remote ブランチ削除済み）。
 - 直近の検証（2026-11-30・GitHub Actions）: `origin/main` HEAD `6fce035`（PR #72＝スキル群）で CI のフル検証（typecheck／unit／integration／build／e2e Chromium の単一ジョブ）が GREEN（push run `46438931860`・2026-11-30T14:29:21Z 完了。PR チェックとしての green は run `46437343781`・14:20:11Z 完了で、第15弾節末のマージ記録小節（本弾で追記）に記載）。直前 HEAD `cd0dd98` でのフル検証 GREEN（run `46379463342`・第14弾マージ記録に記載）はその後続のマージで更新済み。機能変更を伴う直近の完全検証＋本番モード実機 10 項目は第9弾に記録。
 - 未クローズの主要論点: **#36**（実行レベル lease／fencing トークン設計）、**#40**（PH10 実ランタイムゲート・人間承認待ち）、**#48**（IdP グループ→ロール→LLM 利用許可マッピング）、**#54**（E2E flake）、**#61**（HR13 revoked 状態遷移・照会・UI 実装・AT28 補完）、**#62**（AT29 標準 UI 非依存の正式受け入れテスト記録）、**#63**（Must 全件の受入条件・検証方法レビューと人間承認）、**#68**（P13 承認値の実装: 稼働上限の環境×作業種別条件化・Tool 呼出し回数 5 は 2026-11-30 実装部反映済み＝PR #71 マージ。残は 2026-12-11 稼働条件実測）、**#69**（クラウド LLM 月次予算 既定 10万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面）。旧列挙の #59（図の用語是正・graphviz 要否実測・目視確認）は 2026-11-29T15:33:01Z クローズ済み（PO 確認済み・下表）、#5/#17/#25/#8/#11/#12 は 2026-11-27 にクローズ済み（下表）。
-- スキル（`.github/skills/`。新スキル作成時はここへ登録行を追加する）: **`cto-agent-review/SKILL.md`**（CTO/PMO レビューゲート手順、PR #57）、**`pr-workflow/SKILL.md`**（PR 作成〜マージ・ブランチ削除手順、PR #58）、**`pmo-progress-doc/SKILL.md`**（PMO による進捗書維持手順＝サマリー・整合・レビュー反復、PR #65＝2026-11-30 マージ済み）、**`qa-engineer-review/SKILL.md`**（QA テストレビューゲート手順＝ミューテーション検証標準化、PR #72＝2026-11-30 マージ済み。同 PR で cto-agent-review／pmo-progress-doc／pr-workflow を磨き込み）。
+- スキル（`.github/skills/`。新スキル作成時はここへ登録行を追加する）: **`cto-agent-review/SKILL.md`**（CTO/PMO レビューゲート手順、PR #57）、**`pr-workflow/SKILL.md`**（PR 作成〜マージ・ブランチ削除手順、PR #58）、**`pmo-progress-doc/SKILL.md`**（PMO による進捗書維持手順＝サマリー・整合・レビュー反復、PR #65＝2026-11-30 マージ済み）、**`qa-engineer-review/SKILL.md`**（QA テストレビューゲート手順＝ミューテーション検証標準化、PR #72＝2026-11-30 マージ済み。同 PR で cto-agent-review／pmo-progress-doc／pr-workflow を磨き込み）、**`escalation-engineer-review/SKILL.md`**（エスカレーションエンジニアによる本番障害想定レビューゲート＝障害再現性・フェーシング・データ整合・証跡十分性、第17弾＝2026-12-01 追加）。
+
 
 ## 残課題の所在
 
@@ -878,3 +879,37 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 - PMO ゲート（進捗書）の指摘対応後に PR 作成。ラウンド数・指摘→対応の明細は PR 本文が正本。
 - 本弾マージ記録は `pr-workflow` 慣例どおり本 PR マージ後に次弾で追記（PR 番号の予測記入はしない）。
+
+## 第17弾：PH10/M3 実ランタイムゲート（#40）エンジニアリング側準備——live driver・リハーサル drill・エスカレーションエンジニアスキル
+
+### 背景・依頼
+
+- 依頼元: tinaba。「PH10/M3 実ランタイムゲート: G3 出口項目の実環境実施（人間承認待ち）」（#40）の解決を実施。技術相談は CTO、レビューはエスカレーションエンジニアが実施。併せてエスカレーションエンジニアのスキル化も行う。
+- #40 の本体（本番エンドポイントでの実環境実施・人間証人・PO 承認）は人間側ブロッカー（実エンドポイント URL／キー、preview Entra グループ OID／期間、PO 残余リスク承認）が残るため OPEN のまま。本弾は CTO 指示どおり**エンジニアリング側準備**を完了する——実環境でそのまま動かせる driver、fake バックエンドでのリハーサル drill、人間証人が実行可能な手順書の整備。
+- 誠実性制約: リハーサルは fake OpenAI 互換サーバーによるもので **G3 の証拠ではない**（`docs/g3-evidence.md` に境界注記）。証拠の捏造なし。HR13 につき自動承認は一切なし。
+
+### 実施
+
+- CTO 相談（CONSULT: CHANGES）: 全指摘を吸収——2 段 claim（lease／claim_token フェンシング）、プロバイダー呼び出しを DB トランザクション外で実施、driver からの route handler import 禁止、専用の実行主体（`strata-runtime`）、drill シナリオ追加、migration の CHECK 拡張、PII 最小化、fake サーバーの listen 制限強化。
+- `db/migrations/009_strata_runtime.sql`（新設・`src/server/db.ts` 登録）: `strata_turns`（ターン単位の lease／claim_token／state・session 外部キー・lease_seconds）と `usage_records` の CHECK 拡張（`tokens_prompt`／`tokens_completion` 指標＋`strata_runtime` 出所）。
+- `src/domain/tool-proposal.ts`（新設）: tool 呼出し提案の正規化をドメイン層に抽出。`src/app/api/v1/sessions/[id]/tool-calls/route.ts` で共用（mock 経路のバイト互換は維持）。
+- `worker/process.ts`: live／mock 分岐。session_events の観測出所を `runtime_observed`／`mock_observed` で区別し、監査ログ `runtime_delivery_observed` を追加。
+- `worker/strata-runtime.ts`（新設・live driver）: claim（トランザクション）→ プロバイダー呼び出し（トランザクション外）→ commit（advisory xact lock＋live 再確認＋settleTurn を `state='in_progress' AND claim_token` でフェンシング）の tick ループ。kill switch は tick 開始時と commit 直前の二箇所で検査（commit 前に検知すれば破棄し turn は `in_progress` のまま）。lease 切れの `in_progress` は再取得可能（`runtime_turn_reclaimed`、フェンス条件は行自身の `lease_seconds`）。HR13 の `waiting_approval` はプロバイダー呼び出しを停止。usage は token 数が有限値≥0 のときのみ記録（source=`strata_runtime`）。
+- `scripts/fake-openai-server.ts`（新設）: 127.0.0.1 限定のスクリプト型 fake バックエンド。未スクリプトのトラフィックを検知する exhausted カウンターで「想定外の通信なし」を立証。
+- `scripts/strata-runtime-check.ts`（新設・リハーサル drill S1〜S6・pid 別専用 DB）: S1 正常ターン＋監査、S2 tool 呼出し全フロー（未認証 400／operator 403／approver のみ承認可＝自動承認なしを検証）、S3 ハング driver の SIGKILL→lease 切れで再取得（子 driver は spawn 時に `AGENTSTACK_STRATA_DRIVER_MAIN='true'` を上書き、ログは `/tmp/strata-child-N.log` へ）、S4 競合 claim のフェンシング、S5 ターン上限 enforcement（Postgres の `GROUP BY ＋ FOR UPDATE OF` は不正のため sessions を個別ロックする方式へ再構成）、S6 turn 中の kill switch→`in_progress` 保持。
+- `package.json`: `worker:strata`・`test:runtime:strata` を追加。`.github/workflows/ci.yml`: 「Strata runtime drill」ステップを障害注入チェック後に追加（fake バックエンド drill ≠ G3 証拠と注記）。
+- `.github/skills/escalation-engineer-review/SKILL.md`（新設）: エスカレーションエンジニア・レビューゲート手順（本番障害想定での再現性、フェンシング、データ整合、証跡十分性、VERDICT 書式、蒸し返し禁止、指摘ゼロまでの反復）。
+- `docs/g3-evidence.md`: 契約試験／障害注入／rollback・kill switch の 3 行にリハーサル・プローブの証跡を追記し、境界注記を新設（fake drill は G3 証拠ではない。実エンドポイント＋runbook §6＋人間証人が必要）。
+- `docs/runbook-rollback.md`: §6 追記（driver の起動手順と env、fail-closed 注記、commit フェンス、HR13、kill switch 挙動、slot モード切替 SQL と `slot_mode_switched` 監査、リハーサル手順は非証拠と明記、実環境 drill 6 手順と #40 への証跡添付＋PO 承認で終える流れ）。
+- 本進捗書: 更新日、#40 Showstopper 注記、スキル登録行、本弾節。
+
+### 検証結果（2026-12-01・ローカル。Postgres はローカルコンテナ `tinaba-cautious-lamp-postgres-1`・5432）
+
+- `npm run typecheck`・本番 build・vitest 47/47 パス（mock 経路の回帰＝バイト互換を維持）。
+- 既存チェック全緑: integration／workflow／interaction／events／usage／contract／fault。`contract:strata` は未設定のため SKIPPED（実設定時は実行）。新規 `test:runtime:strata` は S1〜S6 すべて end-to-end green（fake OpenAI 互換サーバー・**非証拠**）。kill switch チェック（`test:kill`）も緑。
+- drill デバッグ中に修正した重要不変条件: session_events INSERT のバインド数、claim 候補の ORDER BY（sessions に `created_at` はなく `started_at`）、`runtime_turn_completed` は完了分岐すべてで `markTurnCompleted` 経由の厳密 1 回、reclaim のフェンスは行自身の `lease_seconds`、enforceTurnLimit のロック方法（前述 S4・S5 の不変条件は「技術詳細」として driver 側コメントに反映済み）。
+
+### ゲート判定
+
+- CTO 追随レビュー（差分全体）とエスカレーションエンジニア・レビューゲートを指摘事項ゼロで通過後に PR 起案。ラウンド数・指摘→対応の明細は PR 本文が正本。
+- **マージは PO の指示のみ**（本弾ではマージせず、自動承認なし）。#40 は人間ブロッカーが残るため OPEN のまま。マージ記録は `pr-workflow` の慣例どおりマージ後に次弾で追記。
