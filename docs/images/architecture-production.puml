@@ -10,7 +10,7 @@ skinparam ArrowColor #444444
 skinparam ArrowFontSize 11
 skinparam rankSeparation 55
 skinparam nodesep 40
-title **ステージング／本番 目標構成（コンテナ機能提供＋PaaS 永続化）**\nUML デプロイ図 — DR-DEPLOY-01 提案・未実装\nマネージド PaaS は一般ノード＋ラベル注記、アプリ実行基盤（Container Apps）のみ <<execution environment>>。IaC・リージョン・監視詳細は未決
+title **ステージング／本番 目標構成（コンテナ機能提供＋PaaS 永続化）**\nUML デプロイ図 — DR-DEPLOY-01 提案・未実装\nマネージド PaaS は一般ノード＋ラベル注記、アプリ実行基盤（Container Apps）のみ <<execution environment>>。IaC・リージョン・サイジング・監視詳細は未決（別途承認）
 
 left to right direction
 
@@ -18,8 +18,8 @@ actor "**運用者・承認者**\nEntra ID ユーザー\n（ID 連携は Issue #
 node "**GitHub Actions**\nCI/CD：CI green → ビルド → デプロイ" as CI #F3F4F6
 node "**Strata（OpenAI 互換）**\n外部 Provider" as STR #FEF3C7
 node "**Azure Container Registry**\nPaaS" as ACR #F8FAFC {
-  artifact "**agentstack-web** イメージ\n<<container image>>" as IMGW
-  artifact "**agentstack-worker** イメージ\n<<container image>>" as IMGR
+  artifact "**agentstack-web**\nコンテナイメージ" as IMGW
+  artifact "**agentstack-worker**\nコンテナイメージ" as IMGR
 }
 
 node "**Azure**\nstaging / production で環境 1 組ずつ" as AZ #F1F5F9 {
