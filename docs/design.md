@@ -529,7 +529,7 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 
 ### 2026-12-01: 実行レベル lease／fencing 設計（Issue #36・PH9/PH10・G3）
 
-状態：PO 決定（専門家 4 名のポジションペーパーと交叉レビューに基づく）。U1〜U3 の 3 件は**暫定（ユーザー確認待ち）— PO 推奨を適用**。DR 番号は付与しない。設計の全文は [ph9-execution-lease-fencing-design.md](ph9-execution-lease-fencing-design.md)。
+状態：**PO エージェント決定（模擬協議。専門家 4 エージェントの立場書と交叉レビューに基づく。人間（意思決定者）の承認前であるため DR 番号は付与しない）**。U1〜U3 の 3 件は**暫定（ユーザー確認待ち）— PO 推奨を適用**。Issue #36 の出口条件が求める設計の意思決定者承認は未了（PO 推奨では U1〜U3 のユーザー確認と意思決定者承認は併せて実施してよい）。設計の全文は [ph9-execution-lease-fencing-design.md](ph9-execution-lease-fencing-design.md)。
 
 **保証の境界。** DB 台帳は exactly-once、外部作用は at-least-once に冪等キーと `in_doubt` の照合を組み合わせる。外部系に対する exactly-once は主張しない。
 
@@ -541,7 +541,7 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 
 **outbox は lease 化しない（全会一致）。** ハングへの対処は、DB の timeout 群（statement／lock／idle-in-transaction）と 2 層の watchdog で行う。「ハングした worker は可用性の停止である」ことを残余リスクとして明記し、復旧 SLO は設けない（U3=A 暫定）。
 
-**PH9 入口条件（正は ph9 文書 §11 のチェックリスト。本項はその要約）。** 次がすべて満たされていること（試験は main で緑）。
+**PH9 入口条件（正は ph9 文書 §11 のチェックリスト。本項はその要約）。** ここでいう PH9 入口とは実 runtime の live 接続の入口であり、指示書の PH9 状態（「実装・検証完了（完了扱い保留）」）とは別概念。本入口条件を指示書のゲート条件へ反映する否かは CTO 承認事項で未実施。**次がすべて満たされていること（試験は main で緑）。**
 - B1 二重時計の修正（FI-C01／C01b）
 - B2 commit／settle／failTurn の fence を epoch ＋ lease 有効性へ置換（FI-E01）
 - B4 `maxTurns` 迂回の修正（FI-E02a。in_doubt と breaker を含む FI-E02b は Tier1）
