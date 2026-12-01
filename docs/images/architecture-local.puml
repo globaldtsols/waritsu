@@ -3,35 +3,39 @@
 ' 再生成: README「アーキテクチャ」節の手順（java -jar <jar> -tpng docs/images/architecture-*.puml）
 @startuml architecture-local
 skinparam defaultFontName "Hiragino Sans"
-skinparam defaultFontSize 12
-skinparam dpi 140
+skinparam defaultFontSize 13
+skinparam dpi 160
 skinparam shadowing false
-skinparam ArrowColor #444444
-skinparam ArrowFontSize 10
-skinparam rankSeparation 40
-skinparam nodesep 30
-title ローカル開発環境（現行構成・実装済み）— UML デプロイ図
+skinparam roundCorner 10
+skinparam rankSeparation 60
+skinparam nodesep 36
+skinparam ArrowColor #64748B
+skinparam ArrowFontSize 11
+skinparam ArrowThickness 1.2
+skinparam noteFontSize 11
 
-top to bottom direction
+title <b>ローカル開発環境（現行構成・実装済み）</b>\nUML デプロイ図
 
-actor "運用者・承認者\n（ブラウザ）" as BR
+left to right direction
 
-node "開発者マシン\n<<device>>" as DEV {
-  node "Next.js dev サーバー\n<<execution environment>>\nNode.js 24\nダッシュボード UI・REST /api/v1/*・SSE" as ENW
-  node "モックワーカー\n<<execution environment>>\nNode.js 24\nCommand/Outbox 処理\nhealth: 127.0.0.1:3101/health" as ENR
-  artifact ".env.local\n<<file>>\n設定・シークレット\n（gitignore 済み）" as ENV
-  node "Docker Compose\n<<execution environment>>" as DC {
-    database "PostgreSQL 16.6\n<<database>>\nDocker Compose コンテナ\nDB workstack・ポート 5432" as PG
+actor "<b>運用者・承認者</b>\n（ブラウザ）" as BR
+
+node "**開発者マシン**\n<<device>>" as DEV #F1F5F9 {
+  node "**Next.js dev サーバー**\n<<execution environment>>\nNode.js 24\nUI・REST /api/v1/*・SSE" as ENW #DBEAFE
+  node "**モックワーカー**\n<<execution environment>>\nNode.js 24\nCommand/Outbox 処理\nhealth: http://127.0.0.1:3101/health" as ENR #DBEAFE
+  artifact "**.env.local**\n<<file>>\n設定・シークレット\n（gitignore 済み）" as ENV #F3F4F6
+  node "**Docker Compose**\nコンテナオーケストレーション\n（Docker Engine 上）" as DC #F8FAFC {
+    database "**PostgreSQL 16.6**\n<<database>>\nコンテナ・ポート 5432\nDB workstack" as PG #DCFCE7
   }
 }
 
-node "Strata（OpenAI 互換）\n外部テストサービス" as STR
+node "**Strata（OpenAI 互換）**\n外部テストサービス" as STR #FEF3C7
 
 ENV ..> ENW : 読み込み
 ENV ..> ENR : 読み込み
 BR --> ENW : HTTP /api/v1\nSSE /api/v1/events
 ENW --> PG : pg（DATABASE_URL）\n初回接続時にマイグレーション自動適用
-ENR --> PG : pg\noutbox claim（SKIP LOCKED）
+ENR --> PG : outbox claim\n（SKIP LOCKED）
 ENR ..> STR : HTTPS\n契約プローブのみ
 
 note bottom of DEV

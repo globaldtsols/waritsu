@@ -3,53 +3,49 @@
 ' 再生成: README「アーキテクチャ」節の手順（java -jar <jar> -tpng docs/images/architecture-*.puml）
 @startuml architecture-production
 skinparam defaultFontName "Hiragino Sans"
-skinparam defaultFontSize 12
-skinparam dpi 140
+skinparam defaultFontSize 13
+skinparam dpi 160
 skinparam shadowing false
 skinparam ArrowColor #444444
-skinparam ArrowFontSize 10
-skinparam rankSeparation 40
-skinparam nodesep 30
-title ステージング／本番 目標構成（コンテナ機能提供＋PaaS 永続化）— UML デプロイ図\nDR-DEPLOY-01 提案・未実装
+skinparam ArrowFontSize 11
+skinparam rankSeparation 55
+skinparam nodesep 40
+title **ステージング／本番 目標構成（コンテナ機能提供＋PaaS 永続化）**\nUML デプロイ図 — DR-DEPLOY-01 提案・未実装\nマネージド PaaS は一般ノード＋ラベル注記、アプリ実行基盤（Container Apps）のみ <<execution environment>>。IaC・リージョン・サイジング・監視詳細は未決（別途承認）
 
-top to bottom direction
+left to right direction
 
-actor "運用者・承認者\nEntra ID ユーザー\n（ID 連携は Issue #48 で計画中）" as OPS
-node "GitHub Actions\nCI/CD：CI green → ビルド → デプロイ" as CI
-node "Strata（OpenAI 互換）\n外部 Provider" as STR
-node "Azure Container Registry\nPaaS" as ACR {
-  artifact "agentstack-web イメージ\n<<container image>>" as IMGW
-  artifact "agentstack-worker イメージ\n<<container image>>" as IMGR
+actor "**運用者・承認者**\nEntra ID ユーザー\n（ID 連携は Issue #48 で計画中）" as OPS
+node "**GitHub Actions**\nCI/CD：CI green → ビルド → デプロイ" as CI #F3F4F6
+node "**Strata（OpenAI 互換）**\n外部 Provider" as STR #FEF3C7
+node "**Azure Container Registry**\nPaaS" as ACR #F8FAFC {
+  artifact "**agentstack-web**\nコンテナイメージ" as IMGW
+  artifact "**agentstack-worker**\nコンテナイメージ" as IMGR
 }
 
-node "Azure\nstaging / production で環境 1 組ずつ" as AZ {
-  node "Azure Front Door + WAF\nPaaS：TLS 終端・入口一元化" as FD
-  node "VNet\nプライベートアドレス空間（PaaS は Private Endpoint）" as VNET {
-    node "Azure Container Apps Environment\n<<execution environment>>\nPaaS" as CAA {
-      node "agentstack-web\n<<execution environment>>\nNext.js 本番イメージ\nダッシュボード UI・REST API・SSE\nリクエスト駆動でスケールアウト" as WEB
-      node "agentstack-worker\n<<execution environment>>\n常駐・単一インスタンス\nCommand/Outbox 処理・kill switch\nhealth probe" as WRK
+node "**Azure**\nstaging / production で環境 1 組ずつ" as AZ #F1F5F9 {
+  node "**Azure Front Door + WAF**\nPaaS：TLS 終端・入口一元化" as FD #E0E7FF
+  node "**VNet**\nプライベートアドレス空間（PaaS は Private Endpoint）" as VNET #F8FAFC {
+    node "**Azure Container Apps Environment**\n<<execution environment>> PaaS" as CAA #EFF6FF {
+      node "**agentstack-web**\n<<execution environment>>\nNext.js 本番イメージ\nダッシュボード UI・REST API・SSE\nリクエスト駆動でスケールアウト" as WEB #DBEAFE
+      node "**agentstack-worker**\n<<execution environment>>\n常駐・単一インスタンス\nCommand/Outbox 処理・kill switch\nhealth probe" as WRK #DBEAFE
     }
-    database "Azure Database for PostgreSQL\nFlexible Server\n<<database>> PaaS\nschema・migration はローカルと同様" as PG
-    node "Azure Key Vault\nPaaS：セッションシークレット・DB 接続文字列\n・管理者パスワードハッシュ・Provider API キー" as KV
+    database "**Azure Database for PostgreSQL**\nFlexible Server\n<<database>> PaaS\nschema・migration はローカルと同様" as PG #DCFCE7
+    node "**Azure Key Vault**\nPaaS：セッションシークレット・DB 接続文字列\n・管理者パスワードハッシュ・Provider API キー" as KV #FEF3C7
   }
-  node "Azure Monitor + Application Insights\nPaaS：ログ・メトリック・アラート" as MON
+  node "**Azure Monitor + Application Insights**\nPaaS：ログ・メトリック・アラート" as MON #E5E7EB
 }
 
-OPS --> FD : HTTPS
-CI --> ACR : イメージ build・push
-CI --> CAA : デプロイ\n（staging → 人間ゲート → production）
+OPS --> FD : **HTTPS**
+CI --> ACR : **イメージ build・push**
+CI --> CAA : **デプロイ**\nstaging → 人間ゲート → production
 IMGW ..> WEB : 配置（デプロイ）
 IMGR ..> WRK : 配置（デプロイ）
-FD --> WEB : 内部トラフィック
+FD --> WEB : **内部トラフィック**
 WEB --> PG : pg（Private Endpoint 経由）
 WRK --> PG : pg（Private Endpoint 経由）
-KV ..> CAA : 環境変数として注入
+KV ..> CAA : **環境変数として注入**
 WEB ..> MON : 遥測
 WRK ..> MON : 遥測
 WRK ..> STR : HTTPS\n（egress 制限下）
 
-note bottom of AZ
-マネージド PaaS は一般ノード＋ラベル注記、\nアプリの実行基盤（Container Apps）のみ <<execution environment>> で表す。
-IaC・リージョン・サイジング・監視詳細は未決（別途承認）。
-end note
 @enduml
