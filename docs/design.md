@@ -527,6 +527,30 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 
 **実装反映（2026-11-30・#68 実装部）。** マトリクスは新表 `usage_limit_policies`（migration 008・環境×作業種別を主キーとし人間承認値を seed）で保持する。環境判定は `agent_slots.runtime_environment`（`on_prem`/`cloud`・既定 `on_prem`。プロバイダ名の文字列マッチは使わない）、作業種別は `agent_definition_versions.work_type`（`code_development`/`non_code_development`・既定 `code_development`）で持つ。現行 seed 定義では作業種別は engineer のみ `code_development`、それ以外の role（reviewer/pdm/pm/executive）は `non_code_development` とする（実装側の判断。API 経由の新定義版でも契約が role から既定を導出するため、明示的に指定しない限り同じ規則が適用される。新 role 追加・明示的な逸脱時は承認要）。実効上限は **定義 `max_active_minutes`=0 ならマトリクス値、>0 なら LEAST(定義値, マトリクス値)**（定義レベルの値は「より厳しい追加上限」としてだけ機能する。無制限を意味する 0 と厳しさの優先順位を混同しない）。マトリクス行が欠落した場合は定義の明示上限（>0）をフォールバックに使う（fail-safe。無制限にせず、定義・マトリクスともに未定義のときのみ無制限扱い）。強制は二層のまま（worker の claim 側除外条件と `enforceUsageLimits` の警告 interaction が同一のマトリクス式を用いる。警告文言・監査イベントに環境/作業種別と実効値を記録）。Tool 呼出し回数 5 は新定義版 **engineer v2**（seed・active 化、v1 は retired）で適用し、稼働中セッションの定義ピンは変わらない（`tool-calls` API の強制ロジック自体は不変）。猶予窓 15 分は不変。usage API の overLimit 集計と policy 文言はマトリクス基準へ更新済み。残りは **2026-12-11 の稼働条件実測**（通過をもって PH8 完了扱い保留解消の材料）。費用上限・設定画面は #69 で未実装のまま（オンプレは費用上限なし＝使用時間記録のみ＝現行台帳で充足）。
 
+### 2026-12-01: 実行レベル lease／fencing 設計（Issue #36・PH9/PH10・G3）
+
+状態：PO 決定（専門家 4 名のポジションペーパーと交叉レビューに基づく）。U1〜U3 の 3 件は**暫定（ユーザー確認待ち）— PO 推奨を適用**。DR 番号は付与しない。設計の全文は [ph9-execution-lease-fencing-design.md](ph9-execution-lease-fencing-design.md)。
+
+**保証の境界。** DB 台帳は exactly-once、外部作用は at-least-once に冪等キーと `in_doubt` の照合を組み合わせる。外部系に対する exactly-once は主張しない。
+
+**fence。** `strata_turns` に `lease_epoch`（DB で採番。claim／reclaim／abandon／resume のたびに +1）、`heartbeat_at`、`lease_until`、`attempt_deadline`、`effect_class` を加える。commit／settle／failTurn／Tool 提案の書き込みは、advisory lock の下で `state='in_progress' AND lease_epoch=$e AND lease_until > clock_timestamp()` の行を `FOR UPDATE` で取れた場合に限り行う。過期判定は DB 時計だけで行う（二重時計の修正が前提）。`claim_token` は監査用の識別子として残す。
+
+**reclaim 方針（U1=B 暫定）。** 外部作用の可能性がある turn（`external_write`。未宣言の既定値）は、lease が過期すると `in_doubt` になり alarm を上げ、人間が ops コマンドで abandon／resume／retry を決める。read クラスの自動 reclaim は設定 `AGENTSTACK_STRATA_AUTO_RECLAIM` で切り替えられるが、既定は `off` とする。CX-09 と G3 実環境の reclaim 訓練に合格するまでは ON にしない。reclaim には turn 2 回・session 4 回の上限を設け、slot の breaker を置く。
+
+**外部作用の台帳。** 新表 `effect_intents`（PK は `tool_call_id`。`idempotency_key = tool_call_id` で、epoch は鍵に含めない）と `execution_attempts`（試行ごとの台帳。未課金の使用量を突合する）を追加する。`executions` 表の案は撤回した。live を許可するのは、冪等キーまたは状態照会 API を契約で実証した Tool だけとする（U2=A 暫定）。
+
+**outbox は lease 化しない（全会一致）。** ハングへの対処は、DB の timeout 群（statement／lock／idle-in-transaction）と 2 層の watchdog で行う。「ハングした worker は可用性の停止である」ことを残余リスクとして明記し、復旧 SLO は設けない（U3=A 暫定）。
+
+**PH9 入口条件。** 次の 4 件を入口条件とする。
+- 二重時計の修正
+- テストフックとフォールト注入の非 live への gate 化
+- `maxTurns` 迂回の修正
+- worker DB プールへの timeout 設定
+
+試験は QA の drill 23 本と契約試験 CX 9 本を Tier 0〜3 に配置し、新しい check script を 2 本追加する。モックが緑であることは G3 の証拠にならない。
+
+**別 Issue に切り出すもの。** P12 の 4 時間化と設定可能化（コードは 1 時間固定）、および revoked（#61）を外部 Tool live のゲートにすることは、別 Issue とする。また、2026-11-27（Issue #11）の項にある「lease 導入はこのケースも同時に解消する」は誤りである。worker のハングは可用性の問題であり、lease では解消しない。本項をもってこの記述を訂正する。
+
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 
 設計書の未決事項（Q01〜Q07）に起因する仮の判断を記録する。Q01〜Q07 は 2026-11-27 に意思決定者（Takashi Inaba（PO・CEO））が決定済み。P01〜P20 も同日、提案資料（docs/p01-p20-decision-support.md）の推奨案を PO・CEO が承認済み（P04・P06・P11・P19 は記載どおり保留）。実Provider接続、課金、本番公開は行っていない。
@@ -544,7 +568,7 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 | P09 | 枠割当 | `assignee_role`があるTaskは同じroleの枠だけ、無いTask（既存デモ）は最小番号の空き枠へ割当。mode=`mock`の枠のみ対象。そのroleのmock枠が無い場合（初期設定の`reviewer`は枠5が`genspark_manual`）は、空いているmock枠でそのroleのAgent定義版を使って実行。2026-11-26: フォールバックで割当されたTaskにはUIへ「割当 {role}・仮方針P09（Q02・Q04未決）」チップを表示、監査イベントへ役割不一致（roleMatched=false）とキュー保持理由（役割枠が埋まっている/空きmock枠なし）を記録するよう追記。2026-11-27: ユーザー判断により **B（空き mock 枠への柔軟割当＝現行 P09）を正式方針と確定**（Issue #4）。UI チップは「割当 {role}・役割不一致・正式方針」に変更、監査の roleMatched 記録は不変 | **解消（B・ユーザー 2026-11-27。UC02 候補 A への統合方向は G3 で再検討）** | 2.1/Q02/Q04 |
 | P10 | 既存デモTask | 要件版を持たない既存デモTaskは承認ゲートなしで開始可能（M1回帰維持のため） | 実運用で要件版なしTaskを禁止するか → 2026-11-27 提案承認・方針確定: 要件版なし Task の新規作成を禁止（デモ seed のみ例外）。実装は PH8。 | M2 |
 | P11 | レビュー | Session終了でTaskは`review_pending`。Approverが合格→`completed`、差戻し→`changes_requested`（再開始可能）。検証結果は`task_reviews`に保存し、検証成果物（Artifact）としては未保存 | 検証結果を成果物版として扱うか、評価ケース（AT27）の形式 → 2026-11-27 提案承認: 保留。現行 task_reviews 正本を維持し、成果物版化は PH8 で判断。 | AT18/AT27 |
-| P12 | Tool承認 | 承認は既存の権限判断API（`/interactions/{id}/decisions`）で受け、tool・版・引数から作る`actionDigest`に束縛。実行時に再計算し不一致・期限切れ・再利用なら実行しない | 承認の有効期限（現在1時間）、引数変更時の再承認UI → 2026-11-27 決定: 承認有効期限 4 時間へ延長（現行1時間）、期限切れは UI から再要求、期限は Agent 定義版で設定可能。 | AT25 |
+| P12 | Tool承認 | 承認は既存の権限判断API（`/interactions/{id}/decisions`）で受け、tool・版・引数から作る`actionDigest`に束縛。実行時に再計算し不一致・期限切れ・再利用なら実行しない | 承認の有効期限（現在1時間）、引数変更時の再承認UI → 2026-11-27 決定: 承認有効期限 4 時間へ延長（現行1時間）、期限切れは UI から再要求、期限は Agent 定義版で設定可能。 → 2026-12-01 追記: 実装未完了（コードは 1 時間固定・tool-proposal.ts:73）。是正は別 Issue 起票扱い・PH9 入口前提（#36 設計 D10）。 | AT25 |
 | P13 | 上限 | Tool呼出し回数上限をAgent定義版の`max_tool_calls`で強制（engineer v1は3回）。稼働時間上限はAgent定義版の`max_active_minutes`で PH8 に実装（engineer v1=15分・**暫定**。claim 側除外＋警告 interaction の二層強制。延長判断は15分の猶予窓）。token・費用はプロバイダ未検証で未取得（0 にしない） | 上限値と測定条件、時間/費用上限の強制点 → 2026-11-27 決定: Tool 回数上限は現行維持（engineer=3）。時間上限の強制点は PH8（#12）で実装済み（§7 同日項）。値（engineer 15分・猶予 15分）は 2026-12-11 baseline で正式確定（Q05 と同一路線・人間承認前）。費用上限は token/費用未取得のため継続棚上げ。→ 2026-11-30 PO 承認（§7 同日項）: Tool 呼出し回数上限 engineer=5（実行環境非依存確認済み・#68）。稼働時間上限は環境×作業種別マトリクス（オンプレ×コード開発 480分／オンプレ×コード開発以外 240分／クラウド×コード開発 60分／クラウド×コード開発以外 30分・猶予窓 15分据置）。費用はオンプレ上限なし（使用時間記録のみ）、クラウドは月次予算既定 100,000円/ワークスペース（集計窓は UTC 暦月）・管理者設定画面で変更可（#69）。2026-12-11 は baseline 判定ではなく実装後の稼働条件実測検証へ変更。承認値実装（#68）と 12-11 実測通過まで PH8 完了扱い保留。費用上限側（#69）は PH8 割当の後続で保留解消条件外（クラウド接続前に必須）。→ 同日その後ろ: #68 実装部反映（§7 同日項末尾「実装反映」段落。マトリクス表 `usage_limit_policies`・engineer 定義版 v2 Tool 呼出し 5）。残りは 2026-12-11 稼働条件実測のみ（通過をもって PH8 完了扱い保留の解消材料）。 | Q05/AT26 |
 | P14 | 結果不明 | 模擬Toolは`faultInjection: outcome_unknown`で「反映済みだが応答喪失」を再現。Sessionは`unknown`・予約維持・自動再送なし。Tool実行と同じトランザクションでTool callごとの適用記録（`mock_ticket_applications`）を残し、Approverの照合はこの記録で`succeeded`/`not_applied`を確定。未照合の結果不明Toolが残るSessionは終了できない | 実runtimeでの照合手段、未反映時の再提案フロー → 2026-11-27 提案承認・方針確定: 照合→未反映なら人間が手動再提案（自動再送なし）。実 runtime の照合手段は G3 契約試験項目。 | AT06 |
 | P15 | Agent定義の有効化 | 定義版の作成（draft）と有効化（Approverのみ、roleごとにactive 1件）をAPIで提供。UIは未実装。稼働中Sessionの固定版は変えない | 定義変更の承認者、rollback手順、UIの要否 → 2026-11-27 決定: 有効化=Approver、rollback=旧版の再 active（手順文書化）、管理 UI は PH8 で実装。 | HR01/HR11/AT23 |
