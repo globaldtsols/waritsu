@@ -45,7 +45,7 @@
 | B7 | completion 判定が `tool_calls.state IN ('approved','executing',…)` を参照するが、これらは CHECK に存在しない値 | strata-runtime :482 付近 | 潜在的な不整合（§4.3 で正規化する） |
 | B8 | worker の DB プールに statement/lock/idle-in-txn の timeout がない | `src/server/db.ts` | ハングしたプロセスが他を道連れにし、CI ごと凍る |
 | B9 | outbox の `processing` 状態は一度も書かれない（claim から完了まで単一 txn） | `worker/process.ts` | outbox を lease 化しない根拠になる（§10） |
-| B10 | design.md §7（2026-11-27 Issue #11 の項）の「lease 導入はこのケースも同時に解消する」は誤り | design.md | 本書 §10 の結論に合わせて訂正する（§17） |
+| B10 | design.md §7（2026-11-27 Issue #11 の項）の「lease 導入はこのケースも同時に解消する」は誤り | design.md | 本書 §10 の結論に合わせて訂正する（本 PR で該当文に訂正注記を付し、2026-12-01 の項に記載済み） |
 
 ## 2. 失敗モデル（F1〜F11）と保証の境界
 
@@ -84,10 +84,17 @@
 - **INV-2**：`outbox.status='processing'` は常に 0 件。全 drill で assert する（FI-L03'）。
 - **INV-3**：`source='strata_runtime'` の tokens_* 行は、すべて `billed=true` の attempt を参照する。`billed=false` の attempt に対応する usage_records は 0 件。
 - **INV-4**：in_doubt を閉じる遷移の actor は常に人間（`transition_actor='human'`）。
+- **INV-5**：lease の過期判定は DB 時計（`clock_timestamp()`）だけで行う。JS の `Date.now()` を判定に使わない。
+- **INV-6**：自動 reclaim は有界である（turn ごとに `$turn_cap`、session ごとに `SUM(reclaim_count) < $session_cap`）。
+- **INV-7**：`effect_class='external_write'` の turn と intent は自動 reclaim されない。
+- **INV-8**：kill switch の発動中は reclaim と sweeper による状態変化が 0。
+- **INV-9**：in_doubt の turn または intent が残る session は、`unknown`／`suspended` から `running`（その他の非取消状態）へ戻らない（共通述語 G-RUN、§5.3）。
+
+INV と SQL 述語と drill の対照は §18 にまとめる（実装ゲートの機械判定用）。
 
 ## 4. スキーマ設計（migration `010_execution_lease.sql`）
 
-既存の作法（`IF NOT EXISTS`、制約名の DROP／ADD）に従う。`executions` 表は**作らない**（D5。CTO が撤回し、能力の欠落もない。DI の条件 (a)〜(d) は将来の追加条件として記録する）。
+既存の作法（`IF NOT EXISTS`、制約は名前付きで `DROP CONSTRAINT IF EXISTS` → `ADD CONSTRAINT` の対）に従う。下の DDL はすべての `ADD CONSTRAINT` に対応する DROP を併記してあり、再適用しても失敗しない。`executions` 表は**作らない**（D5。CTO が撤回し、能力の欠落もない。DI の条件 (a)〜(d) は将来の追加条件として記録する）。
 
 ### 4.1 strata_turns の拡張（Tier0〜1）
 
@@ -110,10 +117,13 @@ UPDATE strata_turns SET lease_until = claimed_at + lease_seconds * INTERVAL '1 s
 ALTER TABLE strata_turns DROP CONSTRAINT IF EXISTS strata_turns_state_check;
 ALTER TABLE strata_turns ADD CONSTRAINT strata_turns_state_check
   CHECK (state IN ('in_progress', 'completed', 'failed', 'superseded', 'in_doubt', 'abandoned'));
+ALTER TABLE strata_turns DROP CONSTRAINT IF EXISTS strata_turns_lease_seconds_check;
 ALTER TABLE strata_turns ADD CONSTRAINT strata_turns_lease_seconds_check
   CHECK (lease_seconds > 0 AND lease_seconds <= 3600);
+ALTER TABLE strata_turns DROP CONSTRAINT IF EXISTS strata_turns_lease_cols_check;
 ALTER TABLE strata_turns ADD CONSTRAINT strata_turns_lease_cols_check
   CHECK (state <> 'in_progress' OR (lease_until IS NOT NULL AND attempt_deadline IS NOT NULL AND heartbeat_at IS NOT NULL));
+ALTER TABLE strata_turns DROP CONSTRAINT IF EXISTS strata_turns_deadline_check;
 ALTER TABLE strata_turns ADD CONSTRAINT strata_turns_deadline_check
   CHECK (lease_until IS NULL OR attempt_deadline IS NULL OR lease_until <= attempt_deadline);
 CREATE INDEX IF NOT EXISTS strata_turns_lease_open ON strata_turns(lease_until) WHERE state = 'in_progress';
@@ -127,11 +137,16 @@ CREATE INDEX IF NOT EXISTS strata_turns_lease_open ON strata_turns(lease_until) 
 ALTER TABLE agent_slots
   ADD COLUMN IF NOT EXISTS halt_reason TEXT CHECK (halt_reason IN ('ops_halt', 'circuit_breaker', 'in_doubt_dwell')),
   ADD COLUMN IF NOT EXISTS halted_at TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS halted_by TEXT,        -- 人間 ID または 'system'。users 表は無いので TEXT のみ
-  ADD CONSTRAINT agent_slots_halt_check CHECK ((halt_reason IS NULL) = (halted_at IS NULL));
+  ADD COLUMN IF NOT EXISTS halted_by TEXT;       -- 人間 ID または 'system'。users 表は無いので TEXT のみ
+ALTER TABLE agent_slots DROP CONSTRAINT IF EXISTS agent_slots_halt_check;
+ALTER TABLE agent_slots ADD CONSTRAINT agent_slots_halt_check
+  CHECK ((halt_reason IS NULL) = (halted_at IS NULL) AND (halted_at IS NULL) = (halted_by IS NULL));
+ALTER TABLE agent_slots DROP CONSTRAINT IF EXISTS agent_slots_halt_enabled_check;
+ALTER TABLE agent_slots ADD CONSTRAINT agent_slots_halt_enabled_check
+  CHECK (halt_reason IS NULL OR NOT enabled);    -- halt 中は enabled に戻せない（unhalt 経由を DB で強制）
 ```
 
-halt は `enabled=false` と `halt_reason` を同じ txn で設定する。driver は既存の `sl.enabled` 判定（claim、commit 前、heartbeat）でそのまま停止する。unhalt は ops コマンドからだけ行う。
+halt は `enabled=false` と `halt_reason` を同じ txn で設定する。unhalt は `halt_reason`／`halted_at`／`halted_by` を NULL に戻し、`enabled=true` にする操作を同じ UPDATE で行う。既存の slot 管理 API が halt 中の slot を `enabled=true` にしようとすると `agent_slots_halt_enabled_check` 違反で失敗する（意図どおり。unhalt を迂回させない）。driver は既存の `sl.enabled` 判定（claim、commit 前、heartbeat）でそのまま停止する。unhalt は ops コマンドからだけ行う。
 
 ### 4.3 effect_intents（外部作用の現在状態。1 作用 1 行。Tier2）
 
@@ -200,6 +215,7 @@ CREATE TABLE IF NOT EXISTS execution_attempts (
   end_actor TEXT CHECK (end_actor IN ('auto', 'human', 'system')),
   external_dispatched BOOLEAN NOT NULL DEFAULT FALSE,  -- 送信前の commit が完了 = 送信された可能性あり
   provider_request_id TEXT,
+  request_key TEXT,                         -- 送った Idempotency-Key（§5.1。観測事実として 1 回だけ設定）
   observed_usage JSONB,                     -- 観測できなければ NULL（0 で埋めない）
   observed_at TIMESTAMPTZ,
   billed BOOLEAN NOT NULL DEFAULT FALSE,    -- usage_records に計上済みか
@@ -208,6 +224,7 @@ CREATE TABLE IF NOT EXISTS execution_attempts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS execution_attempts_one_open
   ON execution_attempts(unit_kind, unit_ref) WHERE ended_at IS NULL;
+ALTER TABLE effect_intents DROP CONSTRAINT IF EXISTS effect_intents_attempt_fk;
 ALTER TABLE effect_intents ADD CONSTRAINT effect_intents_attempt_fk
   FOREIGN KEY (current_attempt_id) REFERENCES execution_attempts(id);
 ALTER TABLE usage_records ADD COLUMN IF NOT EXISTS attempt_id BIGINT REFERENCES execution_attempts(id);
@@ -216,7 +233,7 @@ ALTER TABLE usage_records ADD COLUMN IF NOT EXISTS attempt_id BIGINT REFERENCES 
 **規律（トリガで強制する）。**
 - `DELETE` は禁止。
 - `end_*` は `ended_at IS NULL` のときに 1 回だけ設定できる。
-- `observed_usage`、`provider_request_id`、`observed_at` は NULL から非 NULL へ 1 回だけ設定できる。
+- `observed_usage`、`provider_request_id`、`request_key`、`observed_at` は NULL から非 NULL へ 1 回だけ設定できる。
 - `billed` は false から true へ 1 回だけ変更できる。
 
 **行の作成と終了の主体。**
@@ -226,7 +243,8 @@ ALTER TABLE usage_records ADD COLUMN IF NOT EXISTS attempt_id BIGINT REFERENCES 
 **観測書き込みの例外（INV-1 の唯一の例外。CTO ゲートで確認する）。** fence に敗れた driver も、自分の attempt 行に**観測事実だけ**は書いてよい。
 
 ```sql
-UPDATE execution_attempts SET observed_usage = $u, provider_request_id = $r, observed_at = clock_timestamp()
+UPDATE execution_attempts SET observed_usage = $u, provider_request_id = $r,
+       request_key = COALESCE(request_key, $k), observed_at = clock_timestamp()
  WHERE id = $attempt_id AND claim_token = $token AND observed_usage IS NULL AND billed = FALSE;
 ```
 
@@ -234,7 +252,7 @@ UPDATE execution_attempts SET observed_usage = $u, provider_request_id = $r, obs
 
 ## 5. 実行シーケンスと正典 SQL
 
-記号：`$L` は延長幅（秒）、`$C` は絶対上限（秒）、`$e` は保持している epoch。
+記号：`$L` は延長幅（秒、整数。`AGENTSTACK_STRATA_LEASE_SECONDS`）、`$C` は絶対上限（秒、小数可。`AGENTSTACK_STRATA_ATTEMPT_DEADLINE_MS / 1000.0`）、`$e` は保持している epoch、`$auto` は `AGENTSTACK_STRATA_AUTO_RECLAIM` の値。設定キーと単位は §8 で定義する。
 
 ### 5.1 正常系：claim → heartbeat → commit
 
@@ -244,7 +262,7 @@ sequenceDiagram
   participant DB as Postgres
   participant P as Provider
   D->>DB: claim txn（advisory lock → INSERT turn epoch=1 → INSERT attempt）
-  D->>P: chat（Idempotency-Key={session_id}:{turn}、AbortController）
+  D->>P: chat（Idempotency-Key={session_id}:{turn}:{input_digest}、AbortController）
   loop 毎 H 秒（fetch の await と並行）
     D->>DB: heartbeat UPDATE（0 行なら abort）
   end
@@ -252,11 +270,32 @@ sequenceDiagram
   D->>DB: commit txn（advisory lock → fence FOR UPDATE → heartbeat 停止 → 書き込み → attempt 終了）
 ```
 
-**claim（新規 turn）。** 候補の選定は既存のクエリを次のように修正する。
-- `open_turn` の FILTER を `t.state NOT IN ('completed','abandoned')` に変える。
-- `HAVING` の終端集合に `'abandoned'` を加える。
+**候補の選定（既存クエリの置き換え。Tier0）。** 既存の `open_turn`／`open_state` の FILTER と `HAVING` を次に置き換え、JS 側の過期判定（`Date.now()`、:155 付近）は削除する（B1・INV-5）。
 
-候補の選定後、同じ txn で次を実行する。
+```sql
+SELECT se.id AS session_id, COALESCE(MAX(t.turn), 0) + 1 AS next_turn,
+       MAX(t.turn)  FILTER (WHERE t.state NOT IN ('completed', 'abandoned')) AS open_turn,
+       MAX(t.state) FILTER (WHERE t.state NOT IN ('completed', 'abandoned')) AS open_state
+  FROM sessions se JOIN agent_slots sl ON sl.slot_number = se.slot_number
+  LEFT JOIN strata_turns t ON t.session_id = se.id
+ WHERE se.released_at IS NULL AND se.state = 'running'
+   AND sl.enabled AND sl.provider = 'strata_onprem' AND sl.mode = 'live'
+ GROUP BY se.id
+HAVING COUNT(*) FILTER (WHERE t.state IN ('completed', 'failed', 'superseded', 'abandoned')) < $maxTurns
+   AND COUNT(*) FILTER (WHERE t.state = 'in_doubt') = 0                      -- in_doubt の session は候補にしない
+   AND COUNT(*) FILTER (WHERE t.state = 'in_progress' AND NOT (             -- in_progress は「自動 reclaim できる」ときだけ候補
+         $auto = 'read' AND t.effect_class = 'read'
+         AND t.lease_until < clock_timestamp() AND t.reclaim_count < $turn_cap)) = 0
+   AND (COUNT(*) FILTER (WHERE t.state = 'in_progress') = 0
+        OR COALESCE(SUM(t.reclaim_count), 0) < $session_cap)
+ ORDER BY MIN(se.started_at)
+ LIMIT 1;
+```
+
+- 進めない session（in_doubt が残る、lease が有効な in_progress、cap に達した in_progress、`$auto='off'` や external_write の過期 in_progress）は候補から外れる。そのため `LIMIT 1` で同じ session が毎 tick 選ばれて他の live session が止まることはない（FI-E02a／E02b の assert）。cap 到達や off による過期 in_progress は、Tier1 以降は sweeper（§5.3）が in_doubt に倒す。Tier0 では in_progress のまま残り、診断クエリ（§14）に過期として現れる。
+- `open_state` に応じて分岐する：`in_progress` → 自動 reclaim（§5.2）、`failed`／`superseded` → retry claim（§5.5 末尾）、NULL → 新規 turn。
+
+**claim（新規 turn）。** 候補の選定後、同じ txn で次を実行する。
 
 ```sql
 SELECT pg_advisory_xact_lock(hashtextextended($1, 0));   -- commit と直列化（B4 の上限評価を安全にする）
@@ -269,6 +308,13 @@ ON CONFLICT (session_id, turn) DO NOTHING RETURNING lease_epoch;
 INSERT INTO execution_attempts (session_id, unit_kind, unit_ref, attempt_seq, claim_token, worker_id, effect_class, transition_actor)
 VALUES ($1, 'strata_turn', $id, 1, $token, $worker, $class, 'auto') RETURNING id;
 ```
+
+**claim 直後の slot live 再確認。** 既存コード（:185〜196）は不一致のとき `reason='slot_not_live_at_claim'` を UPDATE して COMMIT するが、新設計ではこれを **throw → ROLLBACK** に変える（新規・reclaim・retry のすべての claim 経路で同じ）。turn の INSERT／epoch の加算／attempt の INSERT はすべて巻き戻り、Provider を呼んでいない in_progress turn と開いた attempt が残らない（残すと `$auto='off'` では in_doubt → 人間対応という無用な経路に入る）。不一致の記録は、ROLLBACK 後に別 txn で `session_events` `runtime_claim_aborted_slot_not_live` を 1 件書くだけにする。
+
+**Provider への Idempotency-Key。** `{session_id}:{turn}:{input_digest}` とする。`input_digest` は、Provider に送る要求本文（`model` と `buildTranscript` が返す `messages` を、キー順を固定した JSON に正規化したもの）の sha256 の先頭 16 桁（hex）。
+- 自動 reclaim では入力が同一なのでキーも同一になり、冪等対応の Provider は前回の結果を返せる。
+- 「failed → question → 人間の回答 → 同じ turn の retry」では、回答が `messages` に加わるのでキーが変わる。古い応答キャッシュが返る誤りや、同一キー・別本文による 409／422 を起こさない。
+- 送ったキーは attempt の `request_key` に記録する（勝者は commit で、敗者は §4.4 の観測書き込みで）。この規則を CX-01 の合格条件に含める。
 
 **heartbeat。** driver 内の独立タイマーで実行する。各回の前に JS 側で kill switch を確認する。
 
@@ -287,7 +333,11 @@ RETURNING t.lease_until;
 - DB エラー
 - kill switch が発動中
 
-DB には何も書かない。attempt は勝者か sweeper が閉じる。commit 側の fence が成功したらタイマーを止め、実行中だった heartbeat の結果は無視する。
+DB には何も書かない。attempt は勝者か sweeper が閉じる。
+
+**heartbeat タイマーの停止。** 次の 2 か所で止める。
+- commit 側の fence が成功した時点（実行中だった heartbeat の結果は無視する）。
+- `strataTick` の `finally`（必ず実行）。commit／failTurn が fence 以外の理由（lock／statement timeout、接続断、例外）で失敗した場合も、ここでタイマーが止まる。止まった後は延長されないので、lease は最長 L 秒で過期し、reclaim か sweeper の判定に入る（C まで延長され続けることはない）。
 
 **commit fence と settle。** 既存の commit txn の token 再確認（:385）を、次の述語に**置き換える**。
 
@@ -359,9 +409,10 @@ UPDATE strata_turns SET state = 'in_doubt', reason = $reason, updated_at = clock
 RETURNING effect_class;          -- epoch は上げない（状態の変化そのものが fence になる）
 UPDATE execution_attempts SET ended_at = clock_timestamp(), end_state = 'in_doubt', end_reason = $reason, end_actor = 'system'
  WHERE unit_kind = 'strata_turn' AND unit_ref = $id AND attempt_seq = $e AND ended_at IS NULL;
-UPDATE sessions SET state = CASE WHEN $class = 'external_write' THEN 'unknown' ELSE 'suspended' END,
+UPDATE sessions SET state = CASE WHEN $class = 'external_write' OR state = 'unknown' THEN 'unknown' ELSE 'suspended' END,
        version = version + 1, last_synced_at = clock_timestamp()
- WHERE id = $1 AND state = 'running' AND released_at IS NULL;
+ WHERE id = $1 AND released_at IS NULL
+   AND state NOT IN ('cancel_requested', 'cancelled', 'completed', 'failed');   -- running 以外（waiting_* 等）も対象
 -- audit 'strata_turn_in_doubt'、session_events 'runtime_turn_in_doubt'、alarm
 ```
 
@@ -375,7 +426,24 @@ slot が halt 中（`sl.enabled=false`）の過期行は sweeper の対象外で
 
 question interaction は出さない。in_doubt の解消は、すべて §5.5 の ops コマンドという単一の人間ゲートを通す。
 
-**既存の reconcile API との共存。** reconcile route は session を `unknown → running` に戻す。その戻しには「当該 session に `in_doubt` の turn または intent が残っていない」ことを条件に加える（Tier1）。
+sweeper は session が `running` 以外（稼働上限警告で `waiting_approval`、question で `waiting_input` など）でも遷移させる。開いている interaction はそのまま残り、人間の回答・判断は記録・適用されるが、session の state は G-RUN により `unknown`／`suspended` に留まる。resume 後に driver と `enforceUsageLimits` が状態を再評価する（上限超過なら警告が再度出る）。
+
+**共通述語 G-RUN（INV-9。Tier1）。** session の state を `unknown`／`suspended` から動かす UPDATE には、すべて次の断片を付ける。断片は 1 か所（domain の共通関数）で定義し、各経路はそれを呼ぶ。
+
+```sql
+-- G-RUN：in_doubt が残る間は unknown／suspended から動かさない（取消系への遷移だけは人間の判断として許す）
+AND (sessions.state NOT IN ('unknown', 'suspended') OR $target IN ('cancel_requested', 'cancelled')
+     OR (NOT EXISTS (SELECT 1 FROM strata_turns   x WHERE x.session_id = sessions.id AND x.state = 'in_doubt')
+         AND NOT EXISTS (SELECT 1 FROM effect_intents y WHERE y.session_id = sessions.id AND y.state = 'in_doubt')))
+```
+
+適用する経路（漏れなく）は次のとおり。
+- `worker/process.ts` の `processOne` の汎用分岐（:150 付近。answer／budget／介入の反映で `nextSessionState` を書く UPDATE）
+- 同じく `toolOutcome` 分岐（:121 付近）
+- 既存の reconcile route（`src/app/api/v1/tool-calls/[id]/reconcile/route.ts:27`。`unknown → running`）
+- `ops session resume`、`ops turn resume`（§5.5）
+
+G-RUN で 0 行になった場合も command は通常どおり完了させ（人間の判断は適用済み）、`session_events` に「in_doubt 残存のため state を保留」を 1 件書く。取消された session に残った in_doubt の turn は、`ops turn abandon` で閉じる（診断クエリに現れる）。
 
 ### 5.4 ゾンビ commit の拒否（F6・F7）
 
@@ -403,8 +471,9 @@ UPDATE strata_turns SET state = 'abandoned', lease_epoch = lease_epoch + 1, reas
 RETURNING lease_epoch - 1 AS old_epoch, lease_epoch AS new_epoch;
 -- 開いている attempt があれば end_state='abandoned'、end_actor='human'
 -- sessions: running|unknown|suspended|waiting_input → 'suspended'
--- audit 'strata_turn_abandoned'：domain 関数が必ず発行（actor_id=実行した人間、actor_role='operator'、
---   details に old/new epoch・理由・lease 経過秒・issued_by='system'）
+-- audit 'strata_turn_abandoned'：ops の domain 関数が必ず発行する
+--   actor_id=実行した人間の ID、actor_role='approver'、details.actor='human'、details.via='ops_domain_fn'、
+--   details に old/new epoch・理由・lease 経過秒（主体の表記規則は §14）
 ```
 
 - abandoned は終端状態で、`HAVING` に数える。次の turn は新しい番号で始まる。
@@ -419,6 +488,7 @@ UPDATE strata_turns SET state = 'superseded', lease_epoch = lease_epoch + 1, rea
  WHERE session_id = $1 AND turn = $2 AND state = 'in_doubt' RETURNING lease_epoch;
 UPDATE sessions SET state = 'running', version = version + 1
  WHERE id = $1 AND state IN ('unknown', 'suspended') AND released_at IS NULL
+   -- G-RUN（§5.3）を $target='running' で展開した形
    AND NOT EXISTS (SELECT 1 FROM strata_turns WHERE session_id = $1 AND state = 'in_doubt')
    AND NOT EXISTS (SELECT 1 FROM effect_intents WHERE session_id = $1 AND state = 'in_doubt');
 -- audit 'strata_turn_resumed'（attest の有無・理由・old/new epoch）
@@ -560,9 +630,9 @@ stateDiagram-v2
 **slot。** 状態は `enabled=true`（halt_reason が NULL）と `enabled=false`（halt_reason が ops_halt／circuit_breaker／in_doubt_dwell）の 2 つ。halt は自動でも手動でも起こり得るが、unhalt は人間だけが行う。
 
 **session（既存の値を流用する）。**
-- `running` から sweeper によって、external_write なら `unknown`、read なら `suspended` へ移る。
+- 取消・終了以外の状態（`running`、`waiting_*` など）から sweeper によって、external_write なら `unknown`、read なら `suspended` へ移る（既に `unknown` なら `unknown` のまま）。
 - abandon によって `suspended` へ移る。
-- `unknown`／`suspended` から `running` へは、`ops turn resume`、`ops session resume`、または reconcile で戻す。いずれも in_doubt が 0 件であることを条件とする。
+- `unknown`／`suspended` から他の状態へは、in_doubt が 0 件のときだけ動かせる（G-RUN、INV-9）。`running` へ戻す経路は `ops turn resume`、`ops session resume`、reconcile、および worker の answer／budget 反映。取消系への遷移は G-RUN の対象外。
 
 ## 7. reclaim 方針 — 暫定（ユーザー確認待ち）— PO 推奨を適用（U1=B）
 
@@ -585,20 +655,33 @@ U1 の答えにかかわらず変わらない部分（PO が確定）：
 
 ## 8. lease の寸法、heartbeat、timeout の初期値
 
-**式。** `C ≥ 4 × provider_timeout + 30s`、`H ≤ L/4`。起動時に次を検証し、違反したら throw する（0、負の値、等号の境界を単体テストで確認する）。
-- `timeoutMs < C×1000`
-- `3H ≤ L`
-- `0 < L ≤ 3600`
-- `tick_deadline ≥ C + 30s`
+**設定キーと単位。**
 
-既存の `timeout < lease` 検証は `timeout < C` に置き換える。
+| 記号 | キー | 単位 | 既定（chat turn） |
+|---|---|---|---|
+| provider_timeout | `AGENTSTACK_STRATA_TIMEOUT_MS`（既存） | ms | 30000 |
+| H | `AGENTSTACK_STRATA_HEARTBEAT_MS`（新） | ms | 10000 |
+| L | `AGENTSTACK_STRATA_LEASE_SECONDS`（既存。意味を「延長幅」に変更） | s（整数。`strata_turns.lease_seconds` に保存） | 40（現行 120 から変更） |
+| C | `AGENTSTACK_STRATA_ATTEMPT_DEADLINE_MS`（新） | ms | 150000 |
+| tick_deadline | `AGENTSTACK_STRATA_TICK_DEADLINE_MS`（新。§10 の watchdog） | ms | 180000 |
+
+**式（設計式と起動時検証は同一）。** 起動時に次のすべてを検証し、違反したら throw する（0、負の値、等号の境界を単体テストで確認する）。
+1. `0 < L×1000 ≤ 3600000`（`strata_turns_lease_seconds_check` と一致）
+2. `0 < H` かつ `4H ≤ L×1000`（heartbeat が 1 回の延長幅の中で 4 回試みられる）
+3. `L×1000 ≤ C`（違反すると claim の INSERT が `strata_turns_deadline_check` に毎 tick 違反するため、起動時に拒否する）
+4. `C ≥ 4 × provider_timeout + 30000`
+5. `tick_deadline ≥ C + 30000`
+
+既存の `timeout < lease` 検証は、上の 4 に置き換える（4 は `timeout < C` を含む）。
+
+**縮退寸法の例外（drill 専用）。** 偽バックエンドの drill は寸法を縮めて決定性と実行時間を確保するため、式 4 を満たさない（下表の drill 行：4×1s+30s=34s > 6s）。`AGENTSTACK_ENABLE_TEST_HOOKS=1`（§9。live では起動不能）のときに限り、式 4 を `provider_timeout < C` に緩める。式 1〜3・5 は drill でも緩めない。
 
 | クラス・用途 | provider_timeout | H（heartbeat） | L（延長幅） | C（絶対上限） | warn | alarm |
 |---|---|---|---|---|---|---|
 | **Limited preview の chat turn（read）** | 30s（現行どおり） | 10s | 40s（既定の 120s から変更） | 150s | heartbeat の遅れ > 2H（20s） | lease 過期 |
 | 長い read（将来） | 120s | 15s | 60s | 510s | > 30s | lease 過期 |
 | external_write の intent | Tool 定義ごと | 10s | 40s | Tool 定義ごと（式を満たすこと） | > 20s | 過期で即 in_doubt |
-| drill（偽バックエンド） | 1s | 0.5s | 2s | 6s | — | — |
+| drill（偽バックエンド。縮退寸法の例外） | 1s | 0.5s（500ms） | 2s | 6s | — | — |
 
 | 上限・閾値（Limited preview の初期値） | 値 |
 |---|---|
@@ -625,7 +708,8 @@ U1 の答えにかかわらず変わらない部分（PO が確定）：
 **結論。** outbox は lease 化しない。今は存在しない「processing の残骸 → 奪取 → 二重処理」という経路を新たに作ってしまうためである。ハングは整合性の問題ではなく**可用性の問題**であり、lease では解決しない。design.md §7（2026-11-27）の「lease 導入はこのケースも同時に解消する」は誤りとして訂正する。
 
 **対処の中身。**
-- **worker 用の DB プール**（API 用とは別の値）に次を設定する：`statement_timeout=15s`、`lock_timeout=5s`（advisory lock の待ちにも効く）、`idle_in_transaction_session_timeout=30s`。既存の drill のハング（4s）は上限内に収まる。上限を超えるハングを扱う drill は、上限を明示した専用設定で実行する。
+- **worker 用の DB プール**（API 用とは別の値）に次を設定する：`statement_timeout=15s`、`lock_timeout=5s`（advisory lock の待ちにも効く）、`idle_in_transaction_session_timeout=30s`。
+- **migration は timeout の対象外とする。** worker と strata driver は現在、同じプールで `ensureDatabase`（migration の advisory lock と DDL）を実行している（`src/server/db.ts:10`・`:58`、`worker/index.ts:7`、`worker/strata-runtime.ts:589`）。このまま timeout を掛けると、API と同時に起動したとき migration lock の待ちが 5s を超えて起動に失敗し得る。そこで `ensureDatabase` は timeout を設定しないプール外の専用接続（`pg.Client`）で実行し、完了して接続を閉じた後に timeout 付きの worker プールを作る（timeout は プールの `options`／`connect` 時の `SET` で付け、migration 用接続には付けない）。既存の drill のハング（4s）は上限内に収まる。上限を超えるハングを扱う drill は、上限を明示した専用設定で実行する。
 - **watchdog（2 層構成）。**
   1. **プロセス内**：tick ごとの deadline timer を置き、超過したら `process.exit(非 0)` する。値は outbox 専用 worker が 60s、strata driver（outbox と同じプロセス）が `C+30s=180s`。async の停滞だけを検知でき、event loop の同期ブロックは検知できない。
   2. **プロセス外**：worker が tick ごとに `last_tick_at` をファイルに書く。コンテナの `HEALTHCHECK` がそれを判定し、オーケストレーターの restart 方針が再起動する。素の Docker Compose は unhealthy なコンテナを自動では再起動しないので、その構成では人間の対応（runbook §7）になる。これは残余リスク R-02 として扱う。
@@ -639,16 +723,20 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 
 - [ ] B1：過期判定を DB 時計だけにする（JS の `Date.now()` 判定を削除）＋ FI-C01／C01b
 - [ ] B2：commit、settle、failTurn の fence を epoch ＋ lease の有効性へ置き換える（§5.1）＋ FI-E01
-- [ ] B4：`maxTurns` の迂回を修正する（turn／session の cap、HAVING に abandoned を追加、`enforceTurnLimit` も同じ）＋ FI-E02
+- [ ] B4：`maxTurns` の迂回を修正する（turn／session の cap、候補クエリの置き換え §5.1、HAVING に abandoned を追加、`enforceTurnLimit` も同じ、`AGENTSTACK_STRATA_AUTO_RECLAIM` の設定解析）＋ FI-E02a（Tier0 部分：cap 到達で reclaim UPDATE が 0 行、session が候補から外れ他 session が進む、HAVING が abandoned を数える）。in_doubt への遷移と breaker を含む全体（FI-E02b）は Tier1 で検証する
 - [ ] B5：テストフックの env gate とフォールト注入 API の拒否（§9）＋ FI-G01
 - [ ] B8：worker プールの timeout 群（§10）＋ FI-T01
 - [ ] B6：P12 の実装 Issue を**起票済み**であること（4h、`approval_ttl_minutes`、期限の判定を DB 時計に）。実装の完了は「実外部 Tool の live 化」の前提
 - [ ] migration 010 の Tier0 部分（§4.1 の列と CHECK）と、runtimeConfig／lease_seconds の境界の単体テスト
 - [ ] FI-L09、FI-L10 が緑
+- [ ] U1〜U3 のユーザー確認の状況を記録していること。PH9 入口は暫定値のままでよいが、**Limited preview の入口では確認完了が必須**（下記）
 
-**Limited preview（chat の live）の入口**＝Tier1 の全部が緑であること、加えて次の 2 点。
+本チェックリストが PH9 入口条件の正である。design.md §7（2026-12-01 の項）は本節を要約して参照する。
+
+**Limited preview（chat の live）の入口**＝Tier1 の全部が緑であること、加えて次の 3 点。
 - runbook §7〜§9 の実ファイルへの反映
 - ops コマンドの実装
+- [ ] **U1〜U3 のユーザー確認完了**（暫定値のまま Limited preview に進まない。回答が PO 推奨と異なる場合は、§7・§16 の切替で反映し、影響する drill を再実行してから進む）
 
 **実外部 Tool の live の入口**＝Tier2 の全部が緑であること、加えて次の 3 点。
 - #61 revoked
@@ -664,12 +752,14 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 
 **red-first の扱い。** main に skip を置くことも、CI を常時赤にすることも禁止する。実装 PR の中で「先に赤の commit（CI ログを PR 本文に引用）→ 修正の commit で緑」の順に示し、緑になってからマージする。
 
-**着地順（順序依存）。** FI-T01 → FI-C01 → FI-E01 → FI-I01〜03 → FI-I04／05 → FI-E02。FI-G01 は独立。
+**着地順（順序依存。Tier の順に並べる）。** Tier0：FI-T01 → FI-C01 → FI-E01 ‖ FI-G01（G01 は独立に並行可）→ FI-E02a。Tier1：FI-L01／L02 → FI-L07 → FI-L11 → FI-A01／A02 → FI-I04／05 → FI-E02b（sweeper・breaker・ops が揃ってから）。Tier2：FI-I01 → FI-I02 → FI-I03。
+
+**FI-E02 の 2 段化。** QA の FI-E02 は、Tier0 で検証できる部分（E02a）と、Tier1 の sweeper／breaker／ops が無いと緑にできない部分（E02b）に分ける。drill の本数（23 本）は変えない。
 
 | Tier | 段階の条件 | drill（配置） |
 |---|---|---|
-| **0** | PH9 入口前（前提バグの修正と同じ PR） | FI-T01、FI-C01(+b)、FI-E01（lease-fencing-check）。FI-G01（test:kill の軽量版）。FI-L09（workflow-check）。FI-L10（strata S13）。runtimeConfig と lease_seconds の CHECK 境界（単体） |
-| **1** | chat の Limited preview の前 | FI-L01、L02、L05、L06、L11（strata S10〜S15）。FI-L04、L07、E02、A01、A02（lease-fencing-check）。FI-L08（kill-switch-check）。FI-I04、I05（lease-fencing-check、§7 の両設定）。FI-L03'（全 drill 共通の assert） |
+| **0** | PH9 入口前（前提バグの修正と同じ PR） | FI-T01、FI-C01(+b)、FI-E01、FI-E02a（lease-fencing-check）。FI-G01（test:kill の軽量版）。FI-L09（workflow-check）。FI-L10（strata S13）。runtimeConfig と lease_seconds の CHECK 境界（単体） |
+| **1** | chat の Limited preview の前 | FI-L01、L02、L05、L06、L11（strata S10〜S15）。FI-L04、L07、E02b、A01、A02（lease-fencing-check）。FI-L08（kill-switch-check）。FI-I04、I05（lease-fencing-check、§7 の両設定）。FI-L03'（全 drill 共通の assert） |
 | **2** | 実外部 Tool の live の前 | FI-I01 → I02 → I03（execution-intent-check）。FI-L09b、L09c（workflow-check）。FI-L09d（単体、P12 の実装後） |
 | **3** | G3・人間立会い・実終端 | CX-01〜CX-09。Tier1 の reclaim／fence 系（FI-L01、L02、E01、I04、I05）を実終端で再実施 |
 
@@ -678,7 +768,8 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 | FI-T01 | advisory lock を握ったまま A がハング → B は timeout で有界にエラーとなり、A を kill した後に B が完了。他の session の進捗が 0 にならない | B が無期限に待ち、CI が凍る |
 | FI-C01／C01b | JS 時計では未過期・DB 時計では過期となる crafted 行で、判定が DB 側だけで行われる（誤奪取 0）。renew の失敗で即停止 | 誤奪取が 1 件以上 |
 | FI-E01 | 第 2 driver を起動しないまま、ゾンビが commit を試みる → 台帳の増分 0、`runtime_commit_rejected` 1 件 | ゾンビの commit が成功 |
-| FI-E02 | reclaim を強制し続けても `reclaim_count` は 2 で止まり、in_doubt になって、それ以後の Provider 呼び出しの増分は 0。breaker は人間の解除コマンドでだけ戻る | 無限に reclaim |
+| FI-E02a（Tier0） | `$auto='read'` で reclaim を強制し続けても `reclaim_count` は 2 で止まり（reclaim UPDATE が 0 行）、それ以後の Provider 呼び出しの増分は 0。その session は候補から外れ、同じ slot の他の live session の turn が進む。crafted の abandoned 行が HAVING と `enforceTurnLimit` の両方で数えられる | 無限に reclaim／他 session が停止 |
+| FI-E02b（Tier1） | E02a の続きで、cap に達した turn が sweeper により in_doubt になる（`reason='reclaim_cap_turn'`）。`waiting_approval` の session でも `suspended` に倒れ、answer／budget の反映後も G-RUN により running に戻らない（INV-9）。breaker は人間の解除コマンドでだけ戻る | in_doubt のまま running に戻る／breaker が自動復帰 |
 | FI-G01 | テストフックの env と `ENABLE_TEST_HOOKS` 無しの組み合わせで起動を拒否する。API の faultInjection は 400 で、副作用 0 | 本番でフックに到達できる |
 | FI-L01／L02 | 古い epoch での commit が拒否される（第 2 driver を実起動）。settle は 1 件だけ | 二重 commit |
 | FI-L04 | ハングを診断クエリで検知でき、watchdog または §7 の手順で退避できる | 検知不能 |
@@ -690,7 +781,7 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 | FI-L09d | 期限は既定 240 分で、定義版で上書きできる（単体） | — |
 | FI-L10 | Provider が無応答 → failed／`provider_timeout`、question 1 件、呼び出し 1 回（自動再試行しない） | 自動再試行 |
 | FI-L11 | 2 本の driver が同時に reclaim → reclaim event 1 件、呼び出し 1 回 | reclaim storm |
-| FI-A01／A02 | abandon で epoch+1、system 由来の監査、それ以後の commit の拒否、slot は止まらない。すべての遷移に監査行が対応する | 遅着の commit が成功／監査漏れ |
+| FI-A01／A02 | abandon で epoch+1、ops domain 関数が発行した人間主体の監査（`actor_role='approver'`、`details.actor='human'`、`details.via='ops_domain_fn'`）、それ以後の commit の拒否、slot は止まらない。すべての遷移に監査行が対応する | 遅着の commit が成功／監査漏れ |
 | FI-I01 | intent の作成中に crash → 原子性、dispatch の増分 0 | 半端な状態が残る |
 | FI-I02 | 再 dispatch しても冪等キーが完全に一致し、epoch だけが +1 | キーが変わる |
 | FI-I03 | dispatch 直後に kill → in_doubt のまま。自動 applied は 0、`reconciled_by` は人間だけ | 自動で閉じる |
@@ -699,7 +790,7 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 
 | CX（G3・実終端） | 内容 |
 |---|---|
-| CX-01 | Provider が冪等キー（`{session_id}:{turn}`）に対応しているか |
+| CX-01 | Provider が冪等キー（`{session_id}:{turn}:{input_digest}`、§5.1）に対応しているか。合格条件：同一入力の再送で同一キー・同一結果、人間の回答を経た retry でキーが変わり新しい応答が返る、`request_key` が attempt に記録される |
 | CX-02 | latency の p99（§8 の再設定の根拠）と時計の skew |
 | CX-03 | 429 などで reclaim storm が起きないか |
 | CX-04 | finish_reason と usage の形 |
@@ -710,7 +801,7 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 | **CX-09** | Provider 側にサーバーサイドの Tool や副作用が無いこと（read 宣言の前提、U1-B の ON 条件） |
 
 **新しい script 2 本と CI。**
-- `scripts/lease-fencing-check.ts`（FI-T01、C01(b)、E01、E02、A01／A02、L07、L04、I04、I05）
+- `scripts/lease-fencing-check.ts`（FI-T01、C01(b)、E01、E02a、E02b、A01／A02、L07、L04、I04、I05）
 - `scripts/execution-intent-check.ts`（FI-I01〜I05 の intent 側）
 
 それぞれ独立した DB を使い、子プロセスは `fault-injection-child.ts` の方式を流用する。CI の増分は各 +2〜3 分で、`timeout-minutes: 30` の内側に収める。
@@ -741,24 +832,35 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 - `ops slot halt|unhalt`
 - `ops intent reconcile|redispatch`
 
-どれも Approver 権限を要し、理由の入力を必須とし、監査は関数が出す。breaker の解除前に、原因（Provider 障害、クラスの誤宣言など）を記録する。
+どれも Approver 権限を要し、理由の入力を必須とし、監査は ops の domain 関数が出す（`actor_role='approver'`、`details.actor='human'`、`details.via='ops_domain_fn'`）。breaker の解除前に、原因（Provider 障害、クラスの誤宣言など）を記録する。
 
-**§9 question の再投入。** 現行 §6 の「失効 question からの復帰」の手書き SQL を、`ops question reissue <interaction> --reason` に置き換える。expires_at だけを延長し、version は上げず、監査（`strata_interaction_reissued`）は system が出す。コマンドが実装されるまでは §6 を残し、「非推奨・監査漏れの危険」と注記する。
+**§9 question の再投入。** 現行 §6 の「失効 question からの復帰」の手書き SQL を、`ops question reissue <interaction> --reason` に置き換える。expires_at だけを延長し、version は上げず、監査（`strata_interaction_reissued`）は ops の domain 関数が、実行した人間を主体として出す（`actor_role='approver'`、`details.actor='human'`、`details.via='ops_domain_fn'`）。コマンドが実装されるまでは §6 を残し、「非推奨・監査漏れの危険」と注記する。
 
 ## 14. 可観測性の最小セット（D13）
 
-**audit_events（必須の action）。** すべてに `details` として old_epoch、new_epoch、`claim_token` の sha256 先頭 12 桁、lease の経過秒、attempt_seq、actor（auto／human／system）、理由を持たせる。session_events（人間向け）も現行どおり併記する。
+**audit_events（必須の action）。** すべてに `details` として old_epoch、new_epoch、`claim_token` の sha256 先頭 12 桁、lease の経過秒、attempt_seq、理由を持たせる。session_events（人間向け）も現行どおり併記する。
 
-| action | 主体 |
-|---|---|
-| `strata_turn_reclaimed` | auto |
-| `strata_turn_in_doubt` | system |
-| `strata_turn_abandoned`、`strata_turn_resumed` | human |
-| `strata_reclaim_cap_reached` | system |
-| `slot_circuit_breaker_tripped`、`slot_halted`、`slot_unhalted` | system／human |
-| `effect_intent_in_doubt`、`effect_intent_reconciled`、`effect_intent_redispatched` | system／human |
-| `strata_interaction_reissued` | human |
-| `test_hooks_enabled` | system |
+**主体の表記規則（3 つの軸を区別する）。**
+
+| 軸 | 列 | 値 |
+|---|---|---|
+| 遷移の主体 | `details.actor` | `auto`（driver の自動処理）／`system`（sweeper・breaker・起動処理）／`human`（人間の操作） |
+| 記録者のロール | `audit_events.actor_role`／`actor_id` | 自動・system は既存どおり `actor_role='system'`、`actor_id='worker'`。人間は `actor_role='approver'`（ops は Approver 権限、§13）、`actor_id`＝人間の ID |
+| 発行経路 | `details.via` | `driver`／`sweeper`／`ops_domain_fn`（ops の domain 関数。管理 API と CLI はこれを呼ぶ）／`startup` |
+
+| action | `details.actor` | `actor_role` | `details.via` |
+|---|---|---|---|
+| `strata_turn_reclaimed` | auto | system | driver |
+| `strata_turn_in_doubt`、`strata_reclaim_cap_reached` | system | system | sweeper |
+| `strata_turn_abandoned`、`strata_turn_resumed` | human | approver | ops_domain_fn |
+| `slot_circuit_breaker_tripped` | system | system | sweeper |
+| `slot_halted`、`slot_unhalted` | human | approver | ops_domain_fn |
+| `effect_intent_in_doubt` | system | system | sweeper |
+| `effect_intent_reconciled`、`effect_intent_redispatched` | human | approver | ops_domain_fn |
+| `strata_interaction_reissued` | human | approver | ops_domain_fn |
+| `test_hooks_enabled` | system | system | startup |
+
+dwell 上限による halt（§5.7）は `slot_halted` を `details.actor='system'`、`actor_role='system'`、`details.via='sweeper'`、`halt_reason='in_doubt_dwell'` で記録する。
 
 **診断クエリ（health が 200 を返してもハングを見抜くため、DB 側から監視する）。**
 
@@ -825,11 +927,34 @@ alarm は発生から 5 分以内に届けることを目標にする。G3 の�
 ## 17. 別 Issue にするもの
 
 1. **P12 の承認期限の実装**：`agent_definition_versions.approval_ttl_minutes`（既定 240）を追加する。`tool_approvals.expires_at` と interaction の期限を別の列にする。期限の判定を DB 時計で行う。FI-L09d を加える。PH9 入口で「起票済み」であることが条件、実外部 Tool の live 化で「完了」が条件。
-2. **#36 の実装 Tier0**：§11 の B1、B2、B4、B5、B8、migration 010 の §4.1、FI-T01、C01、E01、G01。
-3. **#36 の実装 Tier1**：heartbeat、sweeper、自動 reclaim の設定、cap と breaker、`execution_attempts`、`agent_slots` の halt、ops コマンド（abandon／resume／halt／unhalt／question reissue）、reconcile route の条件追加、health と診断。
+2. **#36 の実装 Tier0**：§11 の B1、B2、B4、B5、B8、migration 010 の §4.1、候補クエリの置き換え（§5.1）、claim 直後の slot 再確認の ROLLBACK 化、`AGENTSTACK_STRATA_AUTO_RECLAIM` の設定解析（既定 off）、§8 の起動時検証、migration 用接続の分離（§10）、FI-T01、C01、E01、G01、E02a。
+3. **#36 の実装 Tier1**：heartbeat（`strataTick` の finally での停止を含む）、sweeper、G-RUN の全経路への適用（§5.3）、cap と breaker、`execution_attempts`、`agent_slots` の halt、ops コマンド（abandon／resume／halt／unhalt／question reissue）、reconcile route の条件追加、health と診断。
 4. **#36 の実装 Tier2**：`effect_intents`、`tool_definitions.external_idempotency`、`tool_calls` の `executing`（B7 の正規化）、txn A／B、intent の sweeper、reconcile と redispatch の拡張。
 5. **#61 revoked**：実外部 Tool を live にするための前提ゲート（chat の preview の前提にはしない）。
 6. **watchdog**：プロセス内の tick deadline、プロセス外の `last_tick_at` と HEALTHCHECK、restart 方針。
 7. **runbook の実ファイル更新**：§7〜§9 の反映、§6 を非推奨と注記。
 8. **g3-evidence.md の更新**：「mock の緑は G3 の証拠ではない」を示す境界の 2 行と、CX-09 の行を追加する。
-9. **design.md §7（2026-11-27 Issue #11 の項）の訂正**：「lease 導入はこのケースも同時に解消する」を訂正する。本 PR では新しい §7 の項から参照するだけにとどめる。
+（旧 9 の「design.md §7（2026-11-27 Issue #11 の項）の訂正」は、本 PR で対応済みのため別 Issue にしない。該当文の末尾に「→ 2026-12-01 の項で訂正」の注記を付け、2026-12-01 の項に訂正内容を記載した。）
+
+## 18. 不変条件 × SQL 述語 × drill の対照表（実装ゲートの機械判定用）
+
+実装 PR の CTO／QA ゲートでは、各行について「述語が正典の位置にあること」と「drill が緑で、ミューテーション（述語を外す）で赤になること」を確認する。列「正典の位置」は本書の節を指す。
+
+| INV | 守るための SQL 述語・制約（要旨） | 正典の位置 | drill（Tier） |
+|---|---|---|---|
+| INV-1 fence 後にだけ書く | `SELECT 1 FROM strata_turns WHERE session_id=$1 AND turn=$2 AND state='in_progress' AND lease_epoch=$e AND lease_until > clock_timestamp() FOR UPDATE`（advisory lock の後）。settle／interaction_id 更新は `lease_epoch=$e` 付き | §5.1 | FI-E01（0）、FI-L01／L02（1）、FI-A01（1） |
+| INV-1 の例外（観測書き込み） | `UPDATE execution_attempts … WHERE id=$attempt_id AND claim_token=$token AND observed_usage IS NULL AND billed=FALSE` | §4.4 | FI-L05（1） |
+| INV-1（intent） | `… FROM effect_intents WHERE tool_call_id=$tc AND state='dispatched' AND current_epoch=$e AND lease_until > clock_timestamp() FOR UPDATE` | §5.6 txn B | FI-I02、I03（2） |
+| INV-2 processing=0 | `SELECT count(*) FROM outbox WHERE status='processing'` = 0 | §3 | FI-L03'（全 drill） |
+| INV-3 billed と usage の一致 | §14 の INV-3 違反クエリが 0 行。commit で `billed = EXISTS (usage_records WHERE attempt_id=…)` | §5.1、§14 | FI-L05（1） |
+| INV-4 in_doubt を閉じるのは人間 | `CHECK (state <> 'not_applied' OR reconciled_by IS NOT NULL)`。in_doubt からの遷移 SQL は ops の domain 関数にだけ存在する | §4.3、§5.5、§5.6 | FI-I03（2）、FI-A02（1） |
+| INV-5 DB 時計だけ | 候補クエリ・reclaim・sweeper の `lease_until < clock_timestamp()`。JS の `Date.now()` 判定が無いこと | §5.1、§5.2、§5.3 | FI-C01／C01b（0） |
+| INV-6 reclaim の有界性 | `reclaim_count < $turn_cap AND (SELECT COALESCE(SUM(reclaim_count),0) …) < $session_cap`（reclaim UPDATE と候補クエリの両方） | §5.1、§5.2 | FI-E02a（0）、FI-E02b（1）、FI-L11（1） |
+| INV-7 external_write は自動 reclaim しない | reclaim UPDATE の `effect_class='read'`、列既定 `'external_write'` | §4.1、§5.2 | FI-I04／I05（1） |
+| INV-8 kill switch 中は状態不変 | sweeper と reclaim を kill switch 発動中に呼ばない（JS 側の検査）。heartbeat も発動中は abort | §5.1、§5.3 | FI-L08（1） |
+| INV-9 in_doubt が残る間は戻らない | 候補クエリの `COUNT(*) FILTER (WHERE t.state='in_doubt') = 0`、G-RUN 断片（全経路） | §5.1、§5.3 | FI-E02b（1） |
+| 補：試行は単位ごとに同時 1 本 | `UNIQUE INDEX execution_attempts_one_open … WHERE ended_at IS NULL` | §4.4 | FI-L11（1）、FI-L05（1） |
+| 補：冪等キーは epoch で変わらない | `CHECK (idempotency_key = tool_call_id)` | §4.3 | FI-I02（2） |
+| 補：承認の消費 | `ta.expires_at > clock_timestamp() AND ta.consumed_at IS NULL AND ta.action_digest = $recomputed_digest` | §5.6 txn A | FI-L09／L09b／L09c（0／2） |
+| 補：halt 中は enabled に戻らない | `CHECK (halt_reason IS NULL OR NOT enabled)` | §4.2 | FI-E02b（1） |
+| 補：lease は絶対上限を越えない | `CHECK (lease_until <= attempt_deadline)`、heartbeat の `LEAST(…, attempt_deadline)`、起動時検証 3（`L ≤ C`） | §4.1、§5.1、§8 | 単体（§8 の起動時検証と CHECK の境界。Tier0） |

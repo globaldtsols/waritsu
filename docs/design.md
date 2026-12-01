@@ -468,7 +468,7 @@ CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、�
 
 **判断提案（CTO 模擬協議）：現行モック構成では lease／fencing トークンは追加不要。** 根拠は (1) 副作用が単一トランザクションで原子性を持つためクラッシュ＝完全ロールバックで二重適用が起こり得ない、(2) 予約解放は終了根拠（`released_at`）の記録と連動し、kill 後も予約が維持されて枠の二重割当がない、(3) reprocess は pending 行の再 claim のみで、`Idempotency-Key`・`commands` 状態・セッション別ロックが二重作用を防ぐ。
 
-**残るギャップ（実 runtime 接続前に別途必要）：** 実行が長時間化し外部系への非トランザクショナルな副作用を伴う場合（AT07 の実 runtime 系・AT28 後続）、トランザクションロールバックでは外部作用を消せないため、実行レベルの lease（実行中クレームの期限付き化・奪取）と fencing token（遅延着信の拒否）が必要になる。これは PH9／PH10（実 runtime 接続・契約試験）の設計課題として Issue 化し、G3 の障害注入試験計画に含める。なおハング（kill ではなくクラッシュしない停止）はロック保持のまま他ワーカーを待つ挙動で、現行は可用性の制限事項。lease 導入はこのケースも同時に解消する。
+**残るギャップ（実 runtime 接続前に別途必要）：** 実行が長時間化し外部系への非トランザクショナルな副作用を伴う場合（AT07 の実 runtime 系・AT28 後続）、トランザクションロールバックでは外部作用を消せないため、実行レベルの lease（実行中クレームの期限付き化・奪取）と fencing token（遅延着信の拒否）が必要になる。これは PH9／PH10（実 runtime 接続・契約試験）の設計課題として Issue 化し、G3 の障害注入試験計画に含める。なおハング（kill ではなくクラッシュしない停止）はロック保持のまま他ワーカーを待つ挙動で、現行は可用性の制限事項。lease 導入はこのケースも同時に解消する。→ 2026-12-01 の項で訂正（ハングは可用性の問題であり、lease では解消しない）。
 
 ### 2026-11-27: PH8 利用量台帳と稼働時間上限の強制点設計（Issue #12・P13・AT33）
 
@@ -533,7 +533,7 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 
 **保証の境界。** DB 台帳は exactly-once、外部作用は at-least-once に冪等キーと `in_doubt` の照合を組み合わせる。外部系に対する exactly-once は主張しない。
 
-**fence。** `strata_turns` に `lease_epoch`（DB で採番。claim／reclaim／abandon／resume のたびに +1）、`heartbeat_at`、`lease_until`、`attempt_deadline`、`effect_class` を加える。commit／settle／failTurn／Tool 提案の書き込みは、advisory lock の下で `state='in_progress' AND lease_epoch=$e AND lease_until > clock_timestamp()` の行を `FOR UPDATE` で取れた場合に限り行う。過期判定は DB 時計だけで行う（二重時計の修正が前提）。`claim_token` は監査用の識別子として残す。
+**fence。** `strata_turns` に `lease_epoch`（DB で採番。claim／reclaim／retry／abandon／resume のたびに +1）、`heartbeat_at`、`lease_until`、`attempt_deadline`、`effect_class` を加える。commit／settle／failTurn／Tool 提案の書き込みは、advisory lock の下で `state='in_progress' AND lease_epoch=$e AND lease_until > clock_timestamp()` の行を `FOR UPDATE` で取れた場合に限り行う。過期判定は DB 時計だけで行う（二重時計の修正が前提）。`claim_token` は監査用の識別子として残す。
 
 **reclaim 方針（U1=B 暫定）。** 外部作用の可能性がある turn（`external_write`。未宣言の既定値）は、lease が過期すると `in_doubt` になり alarm を上げ、人間が ops コマンドで abandon／resume／retry を決める。read クラスの自動 reclaim は設定 `AGENTSTACK_STRATA_AUTO_RECLAIM` で切り替えられるが、既定は `off` とする。CX-09 と G3 実環境の reclaim 訓練に合格するまでは ON にしない。reclaim には turn 2 回・session 4 回の上限を設け、slot の breaker を置く。
 
@@ -541,15 +541,20 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 
 **outbox は lease 化しない（全会一致）。** ハングへの対処は、DB の timeout 群（statement／lock／idle-in-transaction）と 2 層の watchdog で行う。「ハングした worker は可用性の停止である」ことを残余リスクとして明記し、復旧 SLO は設けない（U3=A 暫定）。
 
-**PH9 入口条件。** 次の 4 件を入口条件とする。
-- 二重時計の修正
-- テストフックとフォールト注入の非 live への gate 化
-- `maxTurns` 迂回の修正
-- worker DB プールへの timeout 設定
+**PH9 入口条件（正は設計書 §11 のチェックリスト。本項はその要約）。** 次がすべて main で緑であること。
+- B1 二重時計の修正（FI-C01／C01b）
+- B2 commit／settle／failTurn の fence を epoch ＋ lease 有効性へ置換（FI-E01）
+- B4 `maxTurns` 迂回の修正（FI-E02a。in_doubt と breaker を含む FI-E02b は Tier1）
+- B5 テストフックとフォールト注入の非 live への gate 化（FI-G01）
+- B8 worker DB プールへの timeout 設定（FI-T01。migration 用接続は対象外）
+- B6 P12 実装 Issue の起票
+- migration 010 の Tier0 部分と設定境界の単体テスト、FI-L09／L10
+
+Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマンドの実装に加えて **U1〜U3 のユーザー確認完了**を条件とする（暫定値のまま preview に進まない）。
 
 試験は QA の drill 23 本と契約試験 CX 9 本を Tier 0〜3 に配置し、新しい check script を 2 本追加する。モックが緑であることは G3 の証拠にならない。
 
-**別 Issue に切り出すもの。** P12 の 4 時間化と設定可能化（コードは 1 時間固定）、および revoked（#61）を外部 Tool live のゲートにすることは、別 Issue とする。また、2026-11-27（Issue #11）の項にある「lease 導入はこのケースも同時に解消する」は誤りである。worker のハングは可用性の問題であり、lease では解消しない。本項をもってこの記述を訂正する。
+**別 Issue に切り出すもの。** P12 の 4 時間化と設定可能化（コードは 1 時間固定）、および revoked（#61）を外部 Tool live のゲートにすることは、別 Issue とする。また、2026-11-27（Issue #11）の項にある「lease 導入はこのケースも同時に解消する」は誤りである。worker のハングは可用性の問題であり、lease では解消しない。本項をもってこの記述を訂正し、該当文の末尾に訂正の注記を付けた（別 Issue にはしない）。
 
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 
