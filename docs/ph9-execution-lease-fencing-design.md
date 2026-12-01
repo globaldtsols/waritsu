@@ -88,7 +88,7 @@
 - **INV-6**：自動 reclaim は有界である（turn ごとに `$turn_cap`、session ごとに `SUM(reclaim_count) < $session_cap`）。
 - **INV-7**：`effect_class='external_write'` の turn と intent は自動 reclaim されない。
 - **INV-8**：kill switch の発動中は reclaim と sweeper による状態変化が 0。
-- **INV-9**：in_doubt の turn または intent が残る session は、`unknown`／`suspended` から `running`（その他の非取消状態）へ戻らない（共通述語 G-RUN、§5.3）。
+- **INV-9**：in_doubt の turn または intent が残る session は、`unknown`／`suspended` から非停止状態（`unknown`、`suspended`、取消系のいずれでもない状態。`running`、`blocked`、`waiting_*`、`completed` など）へ移らない。停止状態の間の移動（`suspended → unknown` など）と取消系への遷移は対象外（共通述語 G-RUN、§5.3）。
 
 INV と SQL 述語と drill の対照は §18 にまとめる（実装ゲートの機械判定用）。
 
@@ -311,9 +311,11 @@ VALUES ($1, 'strata_turn', $id, 1, $token, $worker, $class, 'auto') RETURNING id
 
 **claim 直後の slot live 再確認。** 既存コード（:185〜196）は不一致のとき `reason='slot_not_live_at_claim'` を UPDATE して COMMIT するが、新設計ではこれを **throw → ROLLBACK** に変える（新規・reclaim・retry のすべての claim 経路で同じ）。turn の INSERT／epoch の加算／attempt の INSERT はすべて巻き戻り、Provider を呼んでいない in_progress turn と開いた attempt が残らない（残すと `$auto='off'` では in_doubt → 人間対応という無用な経路に入る）。不一致の記録は、ROLLBACK 後に別 txn で `session_events` `runtime_claim_aborted_slot_not_live` を 1 件書くだけにする。
 
-**Provider への Idempotency-Key。** `{session_id}:{turn}:{input_digest}` とする。`input_digest` は、Provider に送る要求本文（`model` と `buildTranscript` が返す `messages` を、キー順を固定した JSON に正規化したもの）の sha256 の先頭 16 桁（hex）。
-- 自動 reclaim では入力が同一なのでキーも同一になり、冪等対応の Provider は前回の結果を返せる。
-- 「failed → question → 人間の回答 → 同じ turn の retry」では、回答が `messages` に加わるのでキーが変わる。古い応答キャッシュが返る誤りや、同一キー・別本文による 409／422 を起こさない。
+**Provider への Idempotency-Key（Tier1）。** `{session_id}:{turn}:{input_digest}` とする。
+- `input_digest` の対象は、Provider に**実際に送る要求本文の全体**とする。`strataChat` が組み立てる本文（src/contracts/strata-client.ts:63〜66）の `model`、`messages`、`stream`、`tools`（RUNTIME_TOOLS）、`tool_choice` をすべて含め、一部だけを対象にしない。
+- 正規化は RFC 8785（JSON Canonicalization Scheme、JCS）に従う。オブジェクトのキーを再帰的にソートし、空白を入れず、数値と文字列を JCS の規則で直列化し、UTF-8 のバイト列にする。その sha256 の先頭 16 桁（小文字 hex）を `input_digest` とする。正規化と digest の計算は 1 つの関数にまとめ、送信する本文オブジェクトそのものから計算する（digest の対象と送る本文がずれないようにする）。
+- 本文が 1 バイトでも変わればキーも変わるので、「同一キー・別本文」は構成上起こらず、それによる 409／422 も生じない。人間の回答を経た retry（回答が `messages` に加わる）、デプロイによる `tools` 定義の変更、model の変更は、いずれもキーを変える。古い応答キャッシュが返る誤りも起きない。
+- 自動 reclaim では、入力が同一なら同一キーになり得る（冪等対応の Provider は前回の結果を返せる）。ただし `buildTranscript` は tool_calls の現在の状態と結果、届いた回答を読み直すため、reclaim の時点で入力が同一とは限らない。キーが変わっても冪等にならないだけで、扱いは at-least-once（Provider の計算の重複。R-03）にとどまり安全側である。設計はキーの同一性に依存しない。
 - 送ったキーは attempt の `request_key` に記録する（勝者は commit で、敗者は §4.4 の観測書き込みで）。この規則を CX-01 の合格条件に含める。
 
 **heartbeat。** driver 内の独立タイマーで実行する。各回の前に JS 側で kill switch を確認する。
@@ -428,22 +430,37 @@ question interaction は出さない。in_doubt の解消は、すべて §5.5 �
 
 sweeper は session が `running` 以外（稼働上限警告で `waiting_approval`、question で `waiting_input` など）でも遷移させる。開いている interaction はそのまま残り、人間の回答・判断は記録・適用されるが、session の state は G-RUN により `unknown`／`suspended` に留まる。resume 後に driver と `enforceUsageLimits` が状態を再評価する（上限超過なら警告が再度出る）。
 
-**共通述語 G-RUN（INV-9。Tier1）。** session の state を `unknown`／`suspended` から動かす UPDATE には、すべて次の断片を付ける。断片は 1 か所（domain の共通関数）で定義し、各経路はそれを呼ぶ。
+**共通述語 G-RUN（INV-9。Tier1）。** 対象は、session の state を `unknown`／`suspended` から**非停止状態**（`unknown`、`suspended`、`cancel_requested`、`cancelled` のいずれでもない状態。`running`、`blocked`、`waiting_input`、`waiting_approval`、`completed` など）へ移す UPDATE である。これらにはすべて次の断片を付ける。断片は 1 か所（domain の共通関数）で定義し、各経路はそれを呼ぶ。
+
+次は G-RUN の**対象外**で、断片を付けない。
+- 遷移先が `unknown`／`suspended` の UPDATE（停止状態の間の移動）。本節の sweeper の CASE による `suspended → unknown`、§5.6 の intent sweeper による `→ unknown`、§5.5 の abandon による `→ suspended` がこれにあたる。
+- 取消系（`cancel_requested`、`cancelled`）への遷移。人間の取消の判断を in_doubt で止めない（下記「取消と in_doubt の残存」）。
+
+断片自身も `$target` が停止状態または取消系なら素通しにするので、対象外の経路が誤って共通関数を呼んでも正当な遷移は止まらない。
 
 ```sql
--- G-RUN：in_doubt が残る間は unknown／suspended から動かさない（取消系への遷移だけは人間の判断として許す）
-AND (sessions.state NOT IN ('unknown', 'suspended') OR $target IN ('cancel_requested', 'cancelled')
+-- G-RUN：in_doubt が残る間は unknown／suspended から非停止状態へ動かさない
+--   （遷移先が停止状態＝unknown／suspended のもの、取消系への遷移は対象外）
+AND (sessions.state NOT IN ('unknown', 'suspended')
+     OR $target IN ('unknown', 'suspended', 'cancel_requested', 'cancelled')
      OR (NOT EXISTS (SELECT 1 FROM strata_turns   x WHERE x.session_id = sessions.id AND x.state = 'in_doubt')
          AND NOT EXISTS (SELECT 1 FROM effect_intents y WHERE y.session_id = sessions.id AND y.state = 'in_doubt')))
 ```
 
-適用する経路（漏れなく）は次のとおり。
-- `worker/process.ts` の `processOne` の汎用分岐（:150 付近。answer／budget／介入の反映で `nextSessionState` を書く UPDATE）
-- 同じく `toolOutcome` 分岐（:121 付近）
-- 既存の reconcile route（`src/app/api/v1/tool-calls/[id]/reconcile/route.ts:27`。`unknown → running`）
-- `ops session resume`、`ops turn resume`（§5.5）
+適用する経路（非停止状態へ移す経路。漏れなく）と、ミューテーションで赤になる assert（§18.1）は次のとおり。
+- `worker/process.ts` の `processOne` の汎用分岐（:150 付近。answer／budget／介入の反映で `nextSessionState` を書く UPDATE）→ FI-E02b-1
+- 同じく `toolOutcome` 分岐（:121 付近）→ FI-E02b-2
+- 既存の reconcile route（`src/app/api/v1/tool-calls/[id]/reconcile/route.ts:27`。`unknown → running`）→ FI-E02b-3
+- `ops session resume`（§5.5）→ FI-E02b-4
+- `ops turn resume`（§5.5。turn を閉じた後の session の UPDATE）→ FI-I03-2（Tier2。in_doubt の intent が残る状態でしか区別できないため）
 
-G-RUN で 0 行になった場合も command は通常どおり完了させ（人間の判断は適用済み）、`session_events` に「in_doubt 残存のため state を保留」を 1 件書く。取消された session に残った in_doubt の turn は、`ops turn abandon` で閉じる（診断クエリに現れる）。
+Tier1 の時点では `effect_intents` がまだ無いので、断片の intent 側の `NOT EXISTS` は Tier2 の migration と同じ PR で共通関数に加える（共通関数が 1 か所なので、各経路の変更は要らない）。
+
+G-RUN で 0 行になった場合も command は通常どおり完了させ（人間の判断は適用済み）、`session_events` に「in_doubt 残存のため state を保留」を 1 件書く。
+
+**取消と in_doubt の残存（意図した挙動・要注意）。** complete API（取消）は、in_doubt の strata turn や intent が残っていても受け付ける。G-RUN は取消系を対象外とし、完了保留の `hasUnreconciledTool`（`worker/process.ts:303`）は `tool_calls.state='outcome_unknown'` しか見ないためである。取消が完了すると session は解放されて slot も空くが、in_doubt の turn／intent は閉じないまま残る（sweeper は `released_at IS NULL` しか見ない）。人間の取消を in_doubt で止めないための意図した挙動だが、external_write の in_doubt では、外部作用の適否が未確定のまま slot が次の session に使われる。そのため次の 2 つを必須にする。
+- §14 の診断クエリ「解放済み・取消済み session に残る in_doubt」と、その alarm で目立つ形で出す。
+- runbook §8（§13）の手順で、照合のうえ `ops intent reconcile` または `ops turn abandon` で閉じる。
 
 ### 5.4 ゾンビ commit の拒否（F6・F7）
 
@@ -488,7 +505,7 @@ UPDATE strata_turns SET state = 'superseded', lease_epoch = lease_epoch + 1, rea
  WHERE session_id = $1 AND turn = $2 AND state = 'in_doubt' RETURNING lease_epoch;
 UPDATE sessions SET state = 'running', version = version + 1
  WHERE id = $1 AND state IN ('unknown', 'suspended') AND released_at IS NULL
-   -- G-RUN（§5.3）を $target='running' で展開した形
+   -- G-RUN（§5.3）を $target='running' で展開した形（intent 側の NOT EXISTS は Tier2 から）
    AND NOT EXISTS (SELECT 1 FROM strata_turns WHERE session_id = $1 AND state = 'in_doubt')
    AND NOT EXISTS (SELECT 1 FROM effect_intents WHERE session_id = $1 AND state = 'in_doubt');
 -- audit 'strata_turn_resumed'（attest の有無・理由・old/new epoch）
@@ -632,7 +649,7 @@ stateDiagram-v2
 **session（既存の値を流用する）。**
 - 取消・終了以外の状態（`running`、`waiting_*` など）から sweeper によって、external_write なら `unknown`、read なら `suspended` へ移る（既に `unknown` なら `unknown` のまま）。
 - abandon によって `suspended` へ移る。
-- `unknown`／`suspended` から他の状態へは、in_doubt が 0 件のときだけ動かせる（G-RUN、INV-9）。`running` へ戻す経路は `ops turn resume`、`ops session resume`、reconcile、および worker の answer／budget 反映。取消系への遷移は G-RUN の対象外。
+- `unknown`／`suspended` から非停止状態へは、in_doubt が 0 件のときだけ動かせる（G-RUN、INV-9）。停止状態の間の移動（sweeper の `suspended → unknown`、abandon の `→ suspended`）は G-RUN の対象外。`running` へ戻す経路は `ops turn resume`、`ops session resume`、reconcile、および worker の answer／budget 反映。取消系への遷移は G-RUN の対象外。
 
 ## 7. reclaim 方針 — 暫定（ユーザー確認待ち）— PO 推奨を適用（U1=B）
 
@@ -754,7 +771,15 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 
 **着地順（順序依存。Tier の順に並べる）。** Tier0：FI-T01 → FI-C01 → FI-E01 ‖ FI-G01（G01 は独立に並行可）→ FI-E02a。Tier1：FI-L01／L02 → FI-L07 → FI-L11 → FI-A01／A02 → FI-I04／05 → FI-E02b（sweeper・breaker・ops が揃ってから）。Tier2：FI-I01 → FI-I02 → FI-I03。
 
-**FI-E02 の 2 段化。** QA の FI-E02 は、Tier0 で検証できる部分（E02a）と、Tier1 の sweeper／breaker／ops が無いと緑にできない部分（E02b）に分ける。drill の本数（23 本）は変えない。
+**FI-E02 の 2 段化。** QA の FI-E02 は、Tier0 で検証できる部分（E02a）と、Tier1 の sweeper／breaker／ops が無いと緑にできない部分（E02b）に分ける。下記の数え方では、E02a と E02b を合わせて 1 本（FI-E02）と数える。
+
+**drill の本数の数え方。** 下表の個別 ID は 28 ある。QA 定義の「drill 23 本」は、次の 5 つを除いて数えたものである。
+- FI-E02a と FI-E02b は 2 段で 1 本（FI-E02）
+- FI-C01b は FI-C01 に、FI-A02 は FI-A01 に付属
+- FI-L09d は単体テスト（drill ではない）
+- FI-L03' は全 drill に共通の assert
+
+23 本の内訳：FI-T01、C01、E01、E02、G01、L01、L02、L04、L05、L06、L07、L08、L09、L09b、L09c、L10、L11、A01、I01、I02、I03、I04、I05。QA 交叉レビューの内訳「既存 11 本＋新規 12 本」は、既存の FI-L03 を共通 assert の FI-L03' に置き換えたため、正しくは「既存 10 本＋新規 13 本」である（合計の 23 本は変わらない）。実装ゲートの機械照合は、個別 ID 28 本（と §18.1 の sub-assert）のすべてについて行う。
 
 | Tier | 段階の条件 | drill（配置） |
 |---|---|---|
@@ -763,13 +788,19 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 | **2** | 実外部 Tool の live の前 | FI-I01 → I02 → I03（execution-intent-check）。FI-L09b、L09c（workflow-check）。FI-L09d（単体、P12 の実装後） |
 | **3** | G3・人間立会い・実終端 | CX-01〜CX-09。Tier1 の reclaim／fence 系（FI-L01、L02、E01、I04、I05）を実終端で再実施 |
 
+**Tier0 実装 PR の意味同一性の照合範囲。** 本書の正典 SQL（§5.1、§5.2）は、Tier1 の `execution_attempts` があることを前提に書いてある。Tier0 の実装 PR（§17-2）は、次の部分集合について正典と意味が同一であることを照合する。CTO ゲートは、除外した部分を Tier0 の指摘対象にしない。
+- **一致を要する（Tier0）**：§4.1 の列・CHECK・index・既存行の移行。候補クエリ（§5.1）の全文。claim の advisory lock と `INSERT strata_turns`（`lease_epoch`、`heartbeat_at`、`lease_until`、`attempt_deadline`、`effect_class` の明示的な宣言）。claim 直後の slot 再確認の throw → ROLLBACK。commit／settle／failTurn の fence 述語（advisory lock → `lease_epoch = $e AND lease_until > clock_timestamp()` の `FOR UPDATE`）と、書き込みをすべてその後に置く順序（INV-1）。`interaction_id` 更新の epoch 条件。reclaim UPDATE（§5.2）の WHERE 句と SET 句、`$auto` の既定 off。`runtime_commit_rejected` と `runtime_turn_reclaimed` の session_events。
+- **照合から除く（Tier1 以降で照合）**：`execution_attempts` の INSERT／UPDATE のすべて（claim、commit、reclaim の手順 1・2、§4.4 の観測書き込み）、`usage_records.attempt_id`、`billed`、`request_key` と Idempotency-Key の送出、heartbeat（§5.1）、sweeper と G-RUN（§5.3）、`agent_slots` の halt と breaker、§14 の audit_events。
+- Tier0 には heartbeat が無いので、lease は claim 時の L 秒で固定になる。Provider の応答が L を超えると commit は fence に敗れて ROLLBACK される（fail-closed。初期値は L＝40s、timeout＝30s なので通常は起きない）。
+- 除いた部分は、Tier1 の PR で正典の全文と照合する。
+
 | ID | 検証内容（主な assert） | fence を外すと |
 |---|---|---|
 | FI-T01 | advisory lock を握ったまま A がハング → B は timeout で有界にエラーとなり、A を kill した後に B が完了。他の session の進捗が 0 にならない | B が無期限に待ち、CI が凍る |
 | FI-C01／C01b | JS 時計では未過期・DB 時計では過期となる crafted 行で、判定が DB 側だけで行われる（誤奪取 0）。renew の失敗で即停止 | 誤奪取が 1 件以上 |
 | FI-E01 | 第 2 driver を起動しないまま、ゾンビが commit を試みる → 台帳の増分 0、`runtime_commit_rejected` 1 件 | ゾンビの commit が成功 |
-| FI-E02a（Tier0） | `$auto='read'` で reclaim を強制し続けても `reclaim_count` は 2 で止まり（reclaim UPDATE が 0 行）、それ以後の Provider 呼び出しの増分は 0。その session は候補から外れ、同じ slot の他の live session の turn が進む。crafted の abandoned 行が HAVING と `enforceTurnLimit` の両方で数えられる | 無限に reclaim／他 session が停止 |
-| FI-E02b（Tier1） | E02a の続きで、cap に達した turn が sweeper により in_doubt になる（`reason='reclaim_cap_turn'`）。`waiting_approval` の session でも `suspended` に倒れ、answer／budget の反映後も G-RUN により running に戻らない（INV-9）。breaker は人間の解除コマンドでだけ戻る | in_doubt のまま running に戻る／breaker が自動復帰 |
+| FI-E02a（Tier0） | `$auto='read'` で reclaim を強制し続けても `reclaim_count` は 2 で止まり（reclaim UPDATE が 0 行）、それ以後の Provider 呼び出しの増分は 0。その session は候補から外れ、同じ slot の他の live session の turn が進む。crafted の abandoned 行が HAVING と `enforceTurnLimit` の両方で数えられる。sub-assert：-1 候補からの除外と他 session の進行、-2 reclaim 関数の直接呼びで 0 行、-3 HAVING と `enforceTurnLimit` を別々に（§18.1） | 無限に reclaim／他 session が停止 |
+| FI-E02b（Tier1） | E02a の続きで、cap に達した turn が sweeper により in_doubt になる（`reason='reclaim_cap_turn'`）。`waiting_approval` の session でも `suspended` に倒れ、answer／budget の反映後も G-RUN により running に戻らない（INV-9）。breaker は人間の解除コマンドでだけ戻る。sub-assert -1〜-4、-6 は G-RUN の経路ごと・候補クエリの in_doubt 条件（§18.1） | in_doubt のまま running に戻る／breaker が自動復帰 |
 | FI-G01 | テストフックの env と `ENABLE_TEST_HOOKS` 無しの組み合わせで起動を拒否する。API の faultInjection は 400 で、副作用 0 | 本番でフックに到達できる |
 | FI-L01／L02 | 古い epoch での commit が拒否される（第 2 driver を実起動）。settle は 1 件だけ | 二重 commit |
 | FI-L04 | ハングを診断クエリで検知でき、watchdog または §7 の手順で退避できる | 検知不能 |
@@ -784,13 +815,13 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 | FI-A01／A02 | abandon で epoch+1、ops domain 関数が発行した人間主体の監査（`actor_role='approver'`、`details.actor='human'`、`details.via='ops_domain_fn'`）、それ以後の commit の拒否、slot は止まらない。すべての遷移に監査行が対応する | 遅着の commit が成功／監査漏れ |
 | FI-I01 | intent の作成中に crash → 原子性、dispatch の増分 0 | 半端な状態が残る |
 | FI-I02 | 再 dispatch しても冪等キーが完全に一致し、epoch だけが +1 | キーが変わる |
-| FI-I03 | dispatch 直後に kill → in_doubt のまま。自動 applied は 0、`reconciled_by` は人間だけ | 自動で閉じる |
-| FI-I04／I05 | external_write は奪取されず in_doubt になる。read は（ON のとき）奪取が維持される | クラスが無視される |
+| FI-I03 | dispatch 直後に kill → in_doubt のまま。自動 applied と自動 redispatch は 0、`reconciled_by` は人間だけ。sub-assert -2：in_doubt の intent が残る間は、`ops turn resume` の後も session が `suspended` のまま（G-RUN、§18.1） | 自動で閉じる／intent を残したまま running に戻る |
+| FI-I04／I05 | external_write は奪取されず in_doubt になる。read は（ON のとき）奪取が維持される。sub-assert（I04）：-1 過期した external_write の session があっても同じ slot の他 session が進む、-2 過期した external_write の crafted 行に reclaim 関数を直接呼ぶと 0 行（§18.1） | クラスが無視される |
 | FI-L03' | `outbox.status='processing'` は常に 0（INV-2） | — |
 
 | CX（G3・実終端） | 内容 |
 |---|---|
-| CX-01 | Provider が冪等キー（`{session_id}:{turn}:{input_digest}`、§5.1）に対応しているか。合格条件：同一入力の再送で同一キー・同一結果、人間の回答を経た retry でキーが変わり新しい応答が返る、`request_key` が attempt に記録される |
+| CX-01 | Provider が冪等キー（`{session_id}:{turn}:{input_digest}`、§5.1）に対応しているか。合格条件：同一の本文（JCS で正規化した後）の再送で同一キー・同一結果が返る。人間の回答を経た retry や `tools` 定義の変更ではキーが変わり、新しい応答が返る。`request_key` が attempt に記録される。自動 reclaim でのキーの同一は合格条件にしない（入力が変われば変わり得る。§5.1） |
 | CX-02 | latency の p99（§8 の再設定の根拠）と時計の skew |
 | CX-03 | 429 などで reclaim storm が起きないか |
 | CX-04 | finish_reason と usage の形 |
@@ -802,7 +833,7 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 
 **新しい script 2 本と CI。**
 - `scripts/lease-fencing-check.ts`（FI-T01、C01(b)、E01、E02a、E02b、A01／A02、L07、L04、I04、I05）
-- `scripts/execution-intent-check.ts`（FI-I01〜I05 の intent 側）
+- `scripts/execution-intent-check.ts`（FI-I01〜I03。intent が自動 reclaim されないこと＝INV-7 の intent 側は FI-I03 で確かめる。FI-I04／I05 は turn 側だけで、lease-fencing-check が担う）
 
 それぞれ独立した DB を使い、子プロセスは `fault-injection-child.ts` の方式を流用する。CI の増分は各 +2〜3 分で、`timeout-minutes: 30` の内側に収める。
 
@@ -831,6 +862,12 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 - `ops session resume`
 - `ops slot halt|unhalt`
 - `ops intent reconcile|redispatch`
+
+**取消・解放済み session に残る in_doubt（最初に確認する）。** 取消は in_doubt が残っていても受け付けられ、slot は次の session に使われ得る（§5.3「取消と in_doubt の残存」）。§14 の診断クエリ「解放済み・取消済み session に残る in_doubt」が 1 件以上なら、dwell の alarm を待たずに処理する。
+1. 行の `session_id` で対象を特定する（slot 番号で探さない。slot は既に別の session が使っている可能性がある）。
+2. intent（external_write）は、外部系で receipt や状態を照合し、`ops intent reconcile <tool_call> --outcome applied|not_applied --reason` で閉じる。外部作用の有無を確かめられない間は閉じない。
+3. turn は `ops turn abandon <session> <turn> --reason` で閉じる。
+4. 照合の結果（外部作用があったか）を、取消した利用者に伝える。
 
 どれも Approver 権限を要し、理由の入力を必須とし、監査は ops の domain 関数が出す（`actor_role='approver'`、`details.actor='human'`、`details.via='ops_domain_fn'`）。breaker の解除前に、原因（Provider 障害、クラスの誤宣言など）を記録する。
 
@@ -873,6 +910,14 @@ SELECT count(*), max(clock_timestamp() - updated_at) FROM strata_turns WHERE sta
 SELECT count(*) FILTER (WHERE observed_usage IS NOT NULL) AS unbilled_observed,
        count(*) FILTER (WHERE observed_usage IS NULL)     AS spend_unknown
   FROM execution_attempts WHERE billed = FALSE AND unit_kind = 'strata_turn' AND ended_at IS NOT NULL;
+-- 解放済み・取消済みの session に残る in_doubt（0 件が正常。1 件以上で alarm、runbook §8）
+SELECT 'turn' AS kind, t.session_id, t.turn::text AS ref, se.state, se.released_at
+  FROM strata_turns t JOIN sessions se ON se.id = t.session_id
+ WHERE t.state = 'in_doubt' AND (se.released_at IS NOT NULL OR se.state IN ('cancel_requested', 'cancelled'))
+UNION ALL
+SELECT 'intent', y.session_id, y.tool_call_id, se.state, se.released_at
+  FROM effect_intents y JOIN sessions se ON se.id = y.session_id
+ WHERE y.state = 'in_doubt' AND (se.released_at IS NOT NULL OR se.state IN ('cancel_requested', 'cancelled'));
 -- INV-3 の違反（0 件でなければならない）
 SELECT u.id FROM usage_records u LEFT JOIN execution_attempts a ON a.id = u.attempt_id
  WHERE u.source = 'strata_runtime' AND u.metric LIKE 'tokens_%' AND u.occurred_at > '<010 適用時刻>'
@@ -889,13 +934,14 @@ in_doubt で receipt が NULL のものは、「支出 0」ではなく「**支�
 - `breakerSlots`
 - `watchdogRestarts`
 
-**alarm。** 起点は次の 6 つ。24/7 の paging は必須にしない — 暫定（ユーザー確認待ち）— PO 推奨を適用（U3=A）。
+**alarm。** 起点は次の 7 つ。24/7 の paging は必須にしない — 暫定（ユーザー確認待ち）— PO 推奨を適用（U3=A）。
 - heartbeat の遅れ > 2H
 - lease の過期
 - in_doubt の発生
 - cap への到達
 - breaker の作動
 - dwell 4h
+- 解放済み・取消済み session に残る in_doubt（発生した時点で通知する。dwell を待たない）
 
 alarm は発生から 5 分以内に届けることを目標にする。G3 のときに、通知が実際に人間に届くことを確認する。
 
@@ -928,7 +974,7 @@ alarm は発生から 5 分以内に届けることを目標にする。G3 の�
 
 1. **P12 の承認期限の実装**：`agent_definition_versions.approval_ttl_minutes`（既定 240）を追加する。`tool_approvals.expires_at` と interaction の期限を別の列にする。期限の判定を DB 時計で行う。FI-L09d を加える。PH9 入口で「起票済み」であることが条件、実外部 Tool の live 化で「完了」が条件。
 2. **#36 の実装 Tier0**：§11 の B1、B2、B4、B5、B8、migration 010 の §4.1、候補クエリの置き換え（§5.1）、claim 直後の slot 再確認の ROLLBACK 化、`AGENTSTACK_STRATA_AUTO_RECLAIM` の設定解析（既定 off）、§8 の起動時検証、migration 用接続の分離（§10）、FI-T01、C01、E01、G01、E02a。
-3. **#36 の実装 Tier1**：heartbeat（`strataTick` の finally での停止を含む）、sweeper、G-RUN の全経路への適用（§5.3）、cap と breaker、`execution_attempts`、`agent_slots` の halt、ops コマンド（abandon／resume／halt／unhalt／question reissue）、reconcile route の条件追加、health と診断。
+3. **#36 の実装 Tier1**：heartbeat（`strataTick` の finally での停止を含む）、sweeper、G-RUN の非停止状態へ移す全経路への適用（§5.3。intent 側の述語は Tier2）、cap と breaker、`execution_attempts`、`agent_slots` の halt、ops コマンド（abandon／resume／halt／unhalt／question reissue）、reconcile route の条件追加、health と診断。
 4. **#36 の実装 Tier2**：`effect_intents`、`tool_definitions.external_idempotency`、`tool_calls` の `executing`（B7 の正規化）、txn A／B、intent の sweeper、reconcile と redispatch の拡張。
 5. **#61 revoked**：実外部 Tool を live にするための前提ゲート（chat の preview の前提にはしない）。
 6. **watchdog**：プロセス内の tick deadline、プロセス外の `last_tick_at` と HEALTHCHECK、restart 方針。
@@ -949,12 +995,33 @@ alarm は発生から 5 分以内に届けることを目標にする。G3 の�
 | INV-3 billed と usage の一致 | §14 の INV-3 違反クエリが 0 行。commit で `billed = EXISTS (usage_records WHERE attempt_id=…)` | §5.1、§14 | FI-L05（1） |
 | INV-4 in_doubt を閉じるのは人間 | `CHECK (state <> 'not_applied' OR reconciled_by IS NOT NULL)`。in_doubt からの遷移 SQL は ops の domain 関数にだけ存在する | §4.3、§5.5、§5.6 | FI-I03（2）、FI-A02（1） |
 | INV-5 DB 時計だけ | 候補クエリ・reclaim・sweeper の `lease_until < clock_timestamp()`。JS の `Date.now()` 判定が無いこと | §5.1、§5.2、§5.3 | FI-C01／C01b（0） |
-| INV-6 reclaim の有界性 | `reclaim_count < $turn_cap AND (SELECT COALESCE(SUM(reclaim_count),0) …) < $session_cap`（reclaim UPDATE と候補クエリの両方） | §5.1、§5.2 | FI-E02a（0）、FI-E02b（1）、FI-L11（1） |
-| INV-7 external_write は自動 reclaim しない | reclaim UPDATE の `effect_class='read'`、列既定 `'external_write'` | §4.1、§5.2 | FI-I04／I05（1） |
+| INV-6 reclaim の有界性 | `reclaim_count < $turn_cap AND (SELECT COALESCE(SUM(reclaim_count),0) …) < $session_cap`（reclaim UPDATE と候補クエリの両方） | §5.1、§5.2 | FI-E02a-1〜3（0）、FI-E02b（1）、FI-L11（1）。位置ごとは §18.1 |
+| INV-7 external_write は自動 reclaim しない | 候補クエリと reclaim UPDATE の `effect_class='read'`、列既定 `'external_write'`、intent には自動 redispatch の経路が無いこと | §4.1、§5.1、§5.2、§5.6 | FI-I04-1／-2、I05（1）、FI-I03（2）。位置ごとは §18.1 |
 | INV-8 kill switch 中は状態不変 | sweeper と reclaim を kill switch 発動中に呼ばない（JS 側の検査）。heartbeat も発動中は abort | §5.1、§5.3 | FI-L08（1） |
-| INV-9 in_doubt が残る間は戻らない | 候補クエリの `COUNT(*) FILTER (WHERE t.state='in_doubt') = 0`、G-RUN 断片（全経路） | §5.1、§5.3 | FI-E02b（1） |
+| INV-9 in_doubt が残る間は戻らない | 候補クエリの `COUNT(*) FILTER (WHERE t.state='in_doubt') = 0`、G-RUN 断片（非停止状態へ移す 5 経路。停止状態の間の移動と取消系は対象外） | §5.1、§5.3 | FI-E02b-1〜4、-6（1）、FI-I03-2（2）。位置ごとは §18.1 |
 | 補：試行は単位ごとに同時 1 本 | `UNIQUE INDEX execution_attempts_one_open … WHERE ended_at IS NULL` | §4.4 | FI-L11（1）、FI-L05（1） |
 | 補：冪等キーは epoch で変わらない | `CHECK (idempotency_key = tool_call_id)` | §4.3 | FI-I02（2） |
 | 補：承認の消費 | `ta.expires_at > clock_timestamp() AND ta.consumed_at IS NULL AND ta.action_digest = $recomputed_digest` | §5.6 txn A | FI-L09／L09b／L09c（0／2） |
 | 補：halt 中は enabled に戻らない | `CHECK (halt_reason IS NULL OR NOT enabled)` | §4.2 | FI-E02b（1） |
 | 補：lease は絶対上限を越えない | `CHECK (lease_until <= attempt_deadline)`、heartbeat の `LEAST(…, attempt_deadline)`、起動時検証 3（`L ≤ C`） | §4.1、§5.1、§8 | 単体（§8 の起動時検証と CHECK の境界。Tier0） |
+
+### 18.1 多層防御のミューテーション対応表
+
+同じ不変条件を複数の位置で守っている述語は、1 か所だけ外しても既存の drill が緑のままになり得る。実装ゲートでは次の表の「外す位置」を **1 か所ずつ** 外し（同時に複数は外さない）、「赤になる assert」が実際に赤になることを確認する。表に無い位置を足した PR は、同じ形式で行を足す。
+
+| 不変条件 | 外す位置 | 赤になる assert（drill、Tier） | 赤になる理由・注記 |
+|---|---|---|---|
+| INV-6 | 候補クエリの in_progress 条件の `reclaim_count < $turn_cap`、および `SUM(reclaim_count) < $session_cap` | FI-E02a-1（0）：cap に達した session が候補から外れ、同じ slot の他 session の turn が進む | 候補に残ると `LIMIT 1` で毎 tick 選ばれ、reclaim UPDATE が 0 行で null を返すので、他 session が進まない |
+| INV-6 | reclaim UPDATE（§5.2）の `reclaim_count < $turn_cap` と session 累計の副問い合わせ | FI-E02a-2（0）：cap に達した crafted 行に、候補クエリを通さず reclaim 関数を直接呼ぶ → 0 行、epoch 不変、Provider 呼び出し 0 | 通常の tick では候補クエリが先に除外するので、reclaim UPDATE の cap には届かない。直接呼びでだけ検出できる |
+| INV-6 | 候補クエリ HAVING の `'abandoned'`、`enforceTurnLimit` の `'abandoned'`（2 か所） | FI-E02a-3（0）：crafted の abandoned 行を含めて `maxTurns` に達した session が候補にならないこと、`enforceTurnLimit` が上限到達と判定すること、を別々の assert にする | 1 つの assert で両方を見ると、片方を外しても緑のままになる |
+| INV-1／INV-6 | reclaim UPDATE の `state = 'in_progress' AND lease_until < clock_timestamp()`（行ロック後の再評価） | FI-L11（1）：2 本の driver が同じ候補を同時に選んでも、reclaim event は 1 件、Provider 呼び出しは 1 回 | 先に reclaim した側が `lease_until` を未来にするので、後の側は再評価で 0 行になる。FI-L11 は cap の除去を検出しない（後の側は cap に届く前に 0 行になる）。cap は FI-E02a-2 が担う |
+| INV-7 | 候補クエリの in_progress 条件の `t.effect_class = 'read'` | FI-I04-1（1）：過期した external_write の turn を持つ session があっても、同じ slot の他 session の turn が進む | 候補に残ると、reclaim UPDATE が 0 行で他 session が止まる。in_doubt への遷移（sweeper）だけを見る assert では検出できない |
+| INV-7 | reclaim UPDATE の `effect_class = 'read'` | FI-I04-2（1）：過期した external_write の crafted 行に reclaim 関数を直接呼ぶ → 0 行、epoch 不変 | 候補クエリが先に除外するので、直接呼びでだけ検出できる |
+| INV-7（intent） | intent の sweeper（§5.6）が `in_doubt` 以外へ倒す、または自動で再 dispatch する変更 | FI-I03（2）：自動 applied と自動 redispatch が 0 | intent には自動 reclaim の経路そのものを置かない |
+| INV-9 | 候補クエリの `COUNT(*) FILTER (WHERE t.state = 'in_doubt') = 0` | FI-E02b-6（1）：in_doubt の turn を持つ `running` の crafted session があっても、同じ slot の他 session の turn が進む | 毎 tick 選ばれて retry UPDATE が 0 行になり、他 session が止まる |
+| INV-9（G-RUN） | `processOne` の汎用分岐 | FI-E02b-1（1）：`waiting_approval` で sweeper により `suspended` になった session に answer／budget を反映しても `suspended` のまま | 現行の E02b の本体 |
+| INV-9（G-RUN） | `toolOutcome` 分岐 | FI-E02b-2（1）：in_doubt の turn が残る `unknown` の session に Tool の結果が届いても `unknown` のまま | — |
+| INV-9（G-RUN） | reconcile route | FI-E02b-3（1）：in_doubt の turn が残る session の `outcome_unknown` の tool_call を reconcile すると、tool_call 側の照合は記録されるが、session は `unknown` のまま | route は既存の check script と同じ呼び方で叩く（domain 関数だけを呼ぶと、route からの呼び出し漏れを検出できない） |
+| INV-9（G-RUN） | `ops session resume` | FI-E02b-4（1）：in_doubt が残る session の resume は 0 行で、`session_events` に保留が 1 件書かれる | — |
+| INV-9（G-RUN） | `ops turn resume` の後の session の UPDATE | FI-I03-2（2）：in_doubt の intent が残る session で turn を resume しても `suspended` のまま | Tier1 では turn を閉じれば in_doubt が 0 件になるので区別できない。intent が入る Tier2 で検出する |
+| INV-9（G-RUN） | 共通関数の `$target` 素通し（停止状態・取消系） | 単体（1）：in_doubt が残る session について、共通関数に `$target` = `unknown`／`suspended`／`cancelled` を渡すと素通し、`running` を渡すと 0 行 | 対象外の経路は共通関数を呼ばないので、drill では検出できない。経路が誤って呼んだ場合の保険で、単体テストで確認する |

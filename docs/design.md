@@ -541,7 +541,7 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 
 **outbox は lease 化しない（全会一致）。** ハングへの対処は、DB の timeout 群（statement／lock／idle-in-transaction）と 2 層の watchdog で行う。「ハングした worker は可用性の停止である」ことを残余リスクとして明記し、復旧 SLO は設けない（U3=A 暫定）。
 
-**PH9 入口条件（正は設計書 §11 のチェックリスト。本項はその要約）。** 次がすべて main で緑であること。
+**PH9 入口条件（正は設計書 §11 のチェックリスト。本項はその要約）。** 次がすべて満たされていること（試験は main で緑）。
 - B1 二重時計の修正（FI-C01／C01b）
 - B2 commit／settle／failTurn の fence を epoch ＋ lease 有効性へ置換（FI-E01）
 - B4 `maxTurns` 迂回の修正（FI-E02a。in_doubt と breaker を含む FI-E02b は Tier1）
@@ -549,10 +549,11 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 - B8 worker DB プールへの timeout 設定（FI-T01。migration 用接続は対象外）
 - B6 P12 実装 Issue の起票
 - migration 010 の Tier0 部分と設定境界の単体テスト、FI-L09／L10
+- U1〜U3 のユーザー確認状況の記録（PH9 入口は暫定値で可。Limited preview の入口では確認完了が必須）
 
 Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマンドの実装に加えて **U1〜U3 のユーザー確認完了**を条件とする（暫定値のまま preview に進まない）。
 
-試験は QA の drill 23 本と契約試験 CX 9 本を Tier 0〜3 に配置し、新しい check script を 2 本追加する。モックが緑であることは G3 の証拠にならない。
+試験は QA の drill 23 本（数え方と ID の一覧は設計書 §12。個別 ID では 28）と契約試験 CX 9 本を Tier 0〜3 に配置し、新しい check script を 2 本追加する。モックが緑であることは G3 の証拠にならない。
 
 **別 Issue に切り出すもの。** P12 の 4 時間化と設定可能化（コードは 1 時間固定）、および revoked（#61）を外部 Tool live のゲートにすることは、別 Issue とする。また、2026-11-27（Issue #11）の項にある「lease 導入はこのケースも同時に解消する」は誤りである。worker のハングは可用性の問題であり、lease では解消しない。本項をもってこの記述を訂正し、該当文の末尾に訂正の注記を付けた（別 Issue にはしない）。
 
