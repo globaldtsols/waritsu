@@ -34,7 +34,7 @@ node "**Strata（OpenAI 互換）**\n外部テストサービス" as STR #FEF3C7
 ENV ..> ENW : 読み込み
 ENV ..> ENR : 読み込み
 BR --> ENW : HTTP /api/v1\nSSE /api/v1/events
-ENW --> PG : pg（DATABASE_URL）\nマイグレーション自動適用
+ENW --> PG : pg（DATABASE_URL）\n初回接続時にマイグレーション自動適用
 ENR --> PG : outbox claim\n（SKIP LOCKED）
 ENR ..> STR : HTTPS\n契約プローブのみ
 
