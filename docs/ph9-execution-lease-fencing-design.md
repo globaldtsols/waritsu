@@ -32,7 +32,7 @@
   4. Tool 提案（先頭 1 件のみ）、settle、`usage_records`、events
 - 偽バックエンドでの S1〜S9 訓練（`npm run test:runtime:strata`）は緑。ただし G3 の証拠ではない（[g3-evidence.md](g3-evidence.md)）。
 
-**検証済みの欠陥（本設計の前提修正。PH9 入口条件 §11 に含める）。**
+**検証済みの欠陥（本設計の前提修正。うち Tier0 相当は §11 に含める。B3 は INV-8・FI-L08 と runbook、B7 は §4.3 と §17 で扱う）。**
 
 | # | 事実 | 箇所 | 影響 |
 |---|---|---|---|

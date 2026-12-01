@@ -34,7 +34,7 @@
 ### Showstopper 一覧（人間判定が必要）
 
 - **#40**: PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施・人間承認待ち。PH9 保留の解消条件）。2026-12-01: エンジニアリング側準備完了——live runtime driver・障害／drill ハーネス・runbook §6・スキルescalation-engineer-review を実装し fake バックエンドでのリハーサル全項目 green（第17弾）。PR #74 を作成し CTO 3 ラウンド／エスカレーションエンジニア 2 ラウンドのレビューゲートを指摘ゼロで通過、CI green。PO 承認により 2026-12-01 に squash マージ済み（PR #74）。実環境実施（本番エンドポイント＋人間証人＋PO 承認）は引き続き人間承認待ち
-- **#36**: 実行レベル lease／fencing トークンの設計が確定（第21弾 `docs/ph9-execution-lease-fencing-design.md`、CTO レビューゲート 3 ラウンドで指摘ゼロ APPROVE。本 PR で main へ追加）。残 Showstopper＝人間 3 判断点 U1〜U3（ reclaim 方針／double-effect 受容／可用性 SLO。PO 推奨 B/A/A を暫定適用中。Limited preview 入口までに人間承認が必要。合意済みプロセス上の PO 判断であり人間承認ではない）と Tier0〜2 の実装着手
+- **#36**: 実行レベル lease／fencing トークンの設計が確定（第21弾 `docs/ph9-execution-lease-fencing-design.md`、CTO レビューゲート 3 ラウンドで指摘ゼロ APPROVE。本 PR で main へ追加）。残 Showstopper＝人間 3 判断点 U1〜U3（reclaim 方針／double-effect 受容／可用性 SLO。PO 推奨 B/A/A を暫定適用中。Limited preview 入口までに人間承認が必要。合意済みプロセス上の PO 判断であり人間承認ではない）と Tier0〜2 の実装着手
 - **#61・#62**: G2 通過判定の保留項（配置は指示書の提案＝CTO・PO 承認待ち）＋AT30〜AT32
 - **P13**: 判断値は 2026-11-30 に PO 承認済み（design.md §7 同日項）、承認値の実装（#68）の実装部は同日反映済み。残阻塞＝2026-12-11 稼働条件実測の結果確認のみ（通過をもって PH8 完了扱い保留解消）。#69（費用面）は後続で解消条件外
 - **#48**: IdP グループ→ロール→LLM 利用許可マッピング（PH10 入口条件）
@@ -1011,9 +1011,9 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 ### 実施
 
-- 専門家 4 エージェント（CTO アーキテクト／エスカレーションエンジニア／データ整合性／QA）が個別立場書＋相互レビューで議論し、PO エージェントが決定記録（セッション成果物）を統合。PO がリスク大と判断した 3 論点（U1: 実行中の reclaim 方針、U2: Provider 二重適用＝double-effect の受容、U3: 可用性 SLO）を人間へ起票したが、応答が得られなかったため PO 推奨値を暫定適用し文書中に「暫定（ユーザー確認待ち）」と明示（U1=B 再キュー上限＋回路遮断、U2=A冪等キー設計で二重適用を限定受容、U3=A 可用性 SLO は課さない）。この協議・PO 決定はエージェント間のプロセスであり**人間の承認ではない**。U1〜U3 の人間承認は Limited preview 入口条件とした。
-- `docs/ph9-execution-lease-fencing-design.md` を新設: 失敗モデル F1〜F11・不変条件 INV-1〜9（§2・§3）、設計 DDL＝effect_intents／execution_attempts・lease 拡張・G-RUN Predicate（§4）、claim／実行／reclaim／cancel の時系列と正準 SQL（§5）、状態機械（§6）、サイジングとタイムアウト定数（§8）、drill 28 本×Tier0/1/2 の着地計画（§12）、runbook・可観測性／アラーム（§13・§14）、INV×SQL×drill 相互参照表と mutation 表（§18・§18.1）。
-- `docs/design.md`: §7 に 2026-12-01 項を追記（PH9 入口サマリと U1〜U3 暫定記録を含む）、§7 の 2026-11-27 項末尾へ訂正注記を追記（旧判断「lease 導入はハングも同時に解消する」の撤回。ハングは可用性の問題であり lease では解消しない）、§8 P12 行に注記。design.md は技術判断の正本、ph9 文書 §11 が入口チェックリストの正本。
+- 専門家 4 エージェント（CTO アーキテクト／エスカレーションエンジニア／データ整合性／QA）が個別立場書＋相互レビューで議論し、PO エージェントが決定記録（セッション成果物）を統合。PO がリスク大と判断した 3 論点（U1: 実行中の reclaim 方針、U2: Provider 二重適用＝double-effect の受容、U3: 可用性 SLO）について候補 2〜3 を提示して人間へ依頼したが応答が得られなかったため、PO 推奨値を暫定適用し文書中に「暫定（ユーザー確認待ち）」と明示（U1=B: read クラスの自動 reclaim は既定 off、CX-09 と G3 の reclaim 訓練合格後にのみ ON。再キュー上限・回路遮断は U1 の回答にかかわらず PO 確定。U2=A: 冪等キー設計で二重適用を限定受容。U3=A: 可用性 SLO は課さない）。この協議・PO 決定はエージェント間のプロセスであり**人間の承認ではない**。U1〜U3 の人間承認は Limited preview 入口条件とした。
+- `docs/ph9-execution-lease-fencing-design.md` を新設: 失敗モデル F1〜F11・不変条件 INV-1〜9（§2・§3）、設計 DDL＝effect_intents／execution_attempts・lease 拡張・G-RUN Predicate（§4）、claim／実行／reclaim／cancel の時系列と正準 SQL（§5）、状態機械（§6）、reclaim 方針＝U1=B の暫定適用と PO 確定部分の切り分け（§7）、サイジングとタイムアウト定数（§8）、テストフックの非 live gate 化（§9）、outbox を lease 化しない方針とハング対処（§10）、PH9 入口条件チェックリストの正本（§11）、drill 28 本×Tier0/1/2 の着地計画（§12）、runbook・可観測性／アラーム（§13・§14）、残余リスク台帳と U1〜U3 判断待ち状況（§15・§16）、別 Issue 8 件（§17）、INV×SQL×drill 相互参照表と mutation 表（§18・§18.1）。
+- `docs/design.md`: §7 に 2026-12-01 項を追記（PH9 入口サマリと U1〜U3 暫定記録を含む）、§7「2026-11-27: ワーカー強制停止の障害注入検証と lease/fencing 要否判断」の項末尾へ訂正注記を追記（旧判断「lease 導入はハングも同時に解消する」の撤回。ハングは可用性の問題であり lease では解消しない）、§8 P12 行に注記。design.md は技術判断の正本、ph9 文書 §11 が入口チェックリストの正本。
 
 ### 検証結果
 
