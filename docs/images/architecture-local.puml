@@ -22,9 +22,9 @@ actor "<b>運用者・承認者</b>\n（ブラウザ）" as BR
 
 node "**開発者マシン**\n<<device>>" as DEV #F1F5F9 {
   node "**Next.js dev サーバー**\n<<execution environment>>\nNode.js 24\nUI・REST /api/v1/*・SSE" as ENW #DBEAFE
-  node "**モックワーカー**\n<<execution environment>>\nNode.js 24\nCommand/Outbox 処理\nhealth: :3101" as ENR #DBEAFE
+  node "**モックワーカー**\n<<execution environment>>\nNode.js 24\nCommand/Outbox 処理\nhealth: http://127.0.0.1:3101/health" as ENR #DBEAFE
   artifact "**.env.local**\n<<file>>\n設定・シークレット\n（gitignore 済み）" as ENV #F3F4F6
-  node "**Docker Compose**\n<<execution environment>>" as DC #F8FAFC {
+  node "**Docker Compose**\nコンテナオーケストレーション\n（Docker Engine 上）" as DC #F8FAFC {
     database "**PostgreSQL 16.6**\n<<database>>\nコンテナ・ポート 5432\nDB workstack" as PG #DCFCE7
   }
 }
