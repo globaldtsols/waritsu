@@ -535,13 +535,13 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 
 **fence。** `strata_turns` に `lease_epoch`（DB で採番。claim／reclaim／retry／abandon／resume のたびに +1）、`heartbeat_at`、`lease_until`、`attempt_deadline`、`effect_class` を加える。commit／settle／failTurn／Tool 提案の書き込みは、advisory lock の下で `state='in_progress' AND lease_epoch=$e AND lease_until > clock_timestamp()` の行を `FOR UPDATE` で取れた場合に限り行う。過期判定は DB 時計だけで行う（二重時計の修正が前提）。`claim_token` は監査用の識別子として残す。
 
-**reclaim 方針（U1=B 暫定）。** 外部作用の可能性がある turn（`external_write`。未宣言の既定値）は、lease が過期すると `in_doubt` になり alarm を上げ、人間が ops コマンドで abandon／resume／retry を決める。read クラスの自動 reclaim は設定 `AGENTSTACK_STRATA_AUTO_RECLAIM` で切り替えられるが、既定は `off` とする。CX-09 と G3 実環境の reclaim 訓練に合格するまでは ON にしない。reclaim には turn 2 回・session 4 回の上限を設け、slot の breaker を置く。
+**reclaim 方針。** U1=B 暫定＝read クラスの自動 reclaim（設定 `AGENTSTACK_STRATA_AUTO_RECLAIM` で切り替え、既定 `off`。CX-09 と G3 実環境の reclaim 訓練に合格するまでは ON にしない）。external_write の過期→`in_doubt`＋alarm→人間が ops コマンドで abandon／resume／retry を決める手順、reclaim の turn 2 回・session 4 回の上限、slot の breaker は、U1 の回答にかかわらず PO エージェント決定（人間承認前）で固定する。
 
 **外部作用の台帳。** 新表 `effect_intents`（PK は `tool_call_id`。`idempotency_key = tool_call_id` で、epoch は鍵に含めない）と `execution_attempts`（試行ごとの台帳。未課金の使用量を突合する）を追加する。`executions` 表の案は撤回した。live を許可するのは、冪等キーまたは状態照会 API を契約で実証した Tool だけとする（U2=A 暫定）。
 
 **outbox は lease 化しない（全会一致）。** ハングへの対処は、DB の timeout 群（statement／lock／idle-in-transaction）と 2 層の watchdog で行う。「ハングした worker は可用性の停止である」ことを残余リスクとして明記し、復旧 SLO は設けない（U3=A 暫定）。
 
-**PH9 入口条件（正は ph9 文書 §11 のチェックリスト。本項はその要約）。** ここでいう PH9 入口とは実 runtime の live 接続の入口であり、指示書の PH9 状態（「実装・検証完了（完了扱い保留）」）とは別概念。本入口条件を指示書のゲート条件へ反映する否かは CTO 承認事項で未実施。**次がすべて満たされていること（試験は main で緑）。**
+**PH9 入口条件（正は ph9 文書 §11 のチェックリスト。本項はその要約）。** ここでいう PH9 入口とは Strata worker による live turn の常用実行の入口であり、指示書の PH9 状態「実装・検証完了（完了扱い保留）」とは別概念で、指示書 Q02 系の「入口」概念とも同じではない。既存の一発 probe（2026-11-28）や #40 の実環境 drill は本チェックリストの対象外。本入口条件を指示書のゲート条件へ反映するか否かは CTO 承認事項で未実施。**次がすべて満たされていること（試験は main で緑）。**
 - B1 二重時計の修正（FI-C01／C01b）
 - B2 commit／settle／failTurn の fence を epoch ＋ lease 有効性へ置換（FI-E01）
 - B4 `maxTurns` 迂回の修正（FI-E02a。in_doubt と breaker を含む FI-E02b は Tier1）
@@ -550,6 +550,7 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 - B6 P12 実装 Issue の起票
 - migration 010 の Tier0 部分と設定境界の単体テスト、FI-L09／L10
 - U1〜U3 のユーザー確認状況の記録（PH9 入口は暫定値で可。Limited preview の入口では確認完了が必須）
+- Issue #36 設計の意思決定者承認（U1〜U3 を暫定値のまま入口に進む可否を含む。承認前に live turn の常用実行はしない）
 
 Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマンドの実装に加えて **U1〜U3 のユーザー確認完了**を条件とする（暫定値のまま preview に進まない）。
 
