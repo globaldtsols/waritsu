@@ -649,7 +649,7 @@ stateDiagram-v2
 **session（既存の値を流用する）。**
 - 取消・終了以外の状態（`running`、`waiting_*` など）から sweeper によって、external_write なら `unknown`、read なら `suspended` へ移る（既に `unknown` なら `unknown` のまま）。
 - abandon によって `suspended` へ移る。
-- `unknown`／`suspended` から非停止状態へは、in_doubt が 0 件のときだけ動かせる（G-RUN、INV-9）。停止状態の間の移動（sweeper の `suspended → unknown`、abandon の `→ suspended`）は G-RUN の対象外。`running` へ戻す経路は `ops turn resume`、`ops session resume`、reconcile、および worker の answer／budget 反映。取消系への遷移は G-RUN の対象外。
+- `unknown`／`suspended` から非停止状態へは、in_doubt が 0 件のときだけ動かせる（G-RUN、INV-9）。停止状態の間の移動（sweeper の `suspended → unknown`、abandon の `→ suspended`）は G-RUN の対象外。`running` へ戻す経路は §5.3 の 5 経路（`ops turn resume`、`ops session resume`、reconcile、`processOne` 汎用分岐、`toolOutcome` 分岐）。取消系への遷移は G-RUN の対象外。
 
 ## 7. reclaim 方針 — 暫定（ユーザー確認待ち）— PO 推奨を適用（U1=B）
 
@@ -736,7 +736,7 @@ U1 の答えにかかわらず変わらない部分（PO が確定）：
 
 ## 11. PH9 入口条件チェックリスト
 
-PH9 に入る前に、次のすべてが main で緑であり、Issue がクローズしていること。
+PH9 に入る前に、次のすべてが満たされていること（試験は main で緑、起票系項目は Issue 起票済みで可）。
 
 - [ ] B1：過期判定を DB 時計だけにする（JS の `Date.now()` 判定を削除）＋ FI-C01／C01b
 - [ ] B2：commit、settle、failTurn の fence を epoch ＋ lease の有効性へ置き換える（§5.1）＋ FI-E01
@@ -779,7 +779,7 @@ PH9 に入る前に、次のすべてが main で緑であり、Issue がクロ�
 - FI-L09d は単体テスト（drill ではない）
 - FI-L03' は全 drill に共通の assert
 
-23 本の内訳：FI-T01、C01、E01、E02、G01、L01、L02、L04、L05、L06、L07、L08、L09、L09b、L09c、L10、L11、A01、I01、I02、I03、I04、I05。QA 交叉レビューの内訳「既存 11 本＋新規 12 本」は、既存の FI-L03 を共通 assert の FI-L03' に置き換えたため、正しくは「既存 10 本＋新規 13 本」である（合計の 23 本は変わらない）。実装ゲートの機械照合は、個別 ID 28 本（と §18.1 の sub-assert）のすべてについて行う。
+23 本の内訳：FI-T01、C01、E01、E02、G01、L01、L02、L04、L05、L06、L07、L08、L09、L09b、L09c、L10、L11、A01、I01、I02、I03、I04、I05。QA 交叉レビューの内訳「既存 11 本＋新規 12 本」は、既存の FI-L03 を共通 assert の FI-L03' に置き換えたため、正しくは「既存 10 本＋新規 13 本」である（合計の 23 本は変わらない）。実装ゲートの機械照合は、個別 ID 28 本（と §18.1 の sub-assert）のすべてについて行う。sub-assert の採番に FI-E02b-5 の欠番がある（当該 assert は FI-I03-2 へ移したため）。FI-I03-1 は FI-I03 本体の assert を暗黙に指す。照合は §18.1 の一覧を正とする。
 
 | Tier | 段階の条件 | drill（配置） |
 |---|---|---|
