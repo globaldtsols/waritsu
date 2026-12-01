@@ -64,3 +64,81 @@ docker compose up -d --force-recreate app worker
 - [ ] ダッシュボードのセッション一覧が正常表示
 - [ ] 人間承認・回答 API が応答する
 - [ ] usage 台帳に二重計上がないこと（ロールバック中の再処理で発生しうるため確認）
+
+## 6. Strata live ランタイム driver の運用（#40・2026-12-01 追加）
+
+`worker/strata-runtime.ts` は Strata（live 枠）Session の turn を進行する driver。
+**モックのワーカー（worker/index.ts）とは独立起動**で、live 枠（`agent_slots.mode='live' AND provider='strata_onprem'`）のみを対象にする。
+
+### driver の起動
+
+```bash
+# .env.local に AGENTSTACK_STRATA_BASE_URL / AGENTSTACK_STRATA_API_KEY / AGENTSTACK_STRATA_MODEL が必要（未設定なら起動時 throw=fail-closed）
+npm run worker:strata
+# 任意: AGENTSTACK_STRATA_TIMEOUT_MS(既定30000) / AGENTSTACK_STRATA_MAX_TURNS(既定8) / AGENTSTACK_STRATA_LEASE_SECONDS(既定120)
+# 起動時検証: TIMEOUT_MS は LEASE_SECONDS×1000 より小さいこと（違反で throw。応答中の lease 過期による Provider 二重叩き防止）
+```
+
+- turn の台帳は `strata_turns`（migration 009）。Provider 呼び出しは DB トランザクション外、commit は `claim_token` fence 付き（lease takeover で二重 commit しない）。
+- driver は Tool を**提案するだけで承認しない**（HR13）。承認は人間が decisions API 経由でのみ行う。
+- kill switch 発動中は claim 停止・既存 in_progress turn は commit 前に破棄（turn は in_progress のまま残り、lease 過期後他 driver が reclaim）。
+
+### 枠の live/manual への切替え（事前承認・監査必須）
+
+```sql
+-- 対象枠の旧予約が解放済みであることを確認してから
+UPDATE agent_slots SET mode = 'live', provider = 'strata_onprem' WHERE slot_number = 4;  -- 承認済み Strata 割当枠に限る
+INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
+VALUES ('<承認者ID>', 'approver', 'slot_mode_switched', '4',
+        '{"reason": "G3 実ランタイムゲート実施", "approved_by": "<承認者>", "period": "<実施期間>"}'::jsonb);
+```
+
+戻す場合は `mode` を `'mock'`（または `'manual'`）に戻し同様に `slot_mode_switched` を監査する。live 枠は起動 API の枠選択で**モック枠優先**なので、live 転用は明示的な枠指定（当該枠しかない場合）に限定される。
+
+### リハーサル（偽バックエンド・G3 証拠ではない）
+
+```bash
+npm run test:runtime:strata
+```
+
+偽 OpenAI 互換サーバーに対して S1〜S9 を実行（自動承認しない／commit 前 SIGKILL で無 commit→reclaim exactly-once／lease fencing／turn 上限停止／kill switch 追従／並列 tool_calls は先頭のみ提案し残りを破棄／finish_reason 欠落は失敗扱い／応答中の lease takeover は commit 前フェンスで台帳を書かない）。**緑でも G3 の実環境実施に代えられない。**
+
+### 実環境での訓練手順（人間立会い・G3 実施）
+
+1. 上記で live 枠へ切替え（監査付き）。
+2. 実終端の環境変数で `npm run worker:strata` を起動し、テスト Task を 1 件開始。
+3. Tool 提案が自動実行されないこと（ダッシュボードで承認待ち確認）→ 人間承認して実行。このとき勝った driver が提案した turn 番号と承認された Tool・応答本文の対応を 1 件確認する（takeover 後も提案と人間の判断がずれていないことの証跡）。
+4. driver プロセスを `kill -9` → 台帳が commit 前で止まり lease 過期後に reclaim されることを `strata_turns` / `session_events` で確認。
+5. `AGENTSTACK_KILL_SWITCH=1` で driver・起動 API が止まり、解除で再開することを確認。
+6. 実施記録（日時・SHA・run・観察者）を Issue #40 に添付し、残存リスクの PO 承認を取得。
+
+残余リスク注記: 起動時の `timeout < lease` 検証は provider 二重叩きの窗口を**縮小**するだけで消去ではない
+（fetch 完了後の commit 遅延で lease は依然過期しうる）。provider 二重叩きは at-least-once の残余リスク
+として PO 承認説明に明記すること。
+
+### 失効 question からの復帰（operator 手順）
+
+driver が開く question（失敗 turn・turn 上限・終了宣言保留）の有効期限は 72 時間。
+過期すると answers API は 410 を返し、そのままでは session は `waiting_input` から復帰できない
+（完結/取消で捨てるしかなくなる）。週末跨ぎの Provider 障害などでは下記の再投入手順で復帰する。
+
+```sql
+-- 1) 失効した open question を確認
+SELECT id, session_id, title, expires_at FROM interaction_requests
+ WHERE kind = 'question' AND state = 'open' AND expires_at <= NOW();
+
+-- 2) 有効期限だけ延長する（version は上げない: answers API が
+--    expectedVersion == version を照合するため、再回答可能にするのは expires_at のみ）
+UPDATE interaction_requests
+   SET expires_at = NOW() + INTERVAL '3 days'
+ WHERE id = '<上の interaction id>' AND kind = 'question' AND state = 'open';
+
+-- 3) 再投入したことが追跡できるように監査する
+INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
+VALUES ('<operator ID>', 'operator', 'strata_interaction_reissued', '<interaction id>',
+        '{"reason": "<失効復帰の理由>", "reissued_by": "<氏名>", "original_expires_at": "<元の expires_at>"}'::jsonb);
+```
+
+延長後は人間が通常どおり answers API で回答でき、同じ turn の再実行条件（回答の
+`delivered_observed`）が満たされる。question を増やさず期限だけ延ばすため、エスカレーションの
+重複は発生しない。

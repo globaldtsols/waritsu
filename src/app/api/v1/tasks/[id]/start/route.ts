@@ -54,13 +54,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         SELECT s.slot_number, s.provider, s.role, s.mode, d.id AS definition_id, d.model
         FROM agent_slots s
         LEFT JOIN agent_definition_versions d ON d.role = COALESCE($1::text, s.role) AND d.status = 'active'
-        WHERE s.enabled AND s.mode = 'mock' AND ($1::text IS NULL OR s.role = $1 OR NOT EXISTS (
-          SELECT 1 FROM agent_slots m WHERE m.enabled AND m.mode = 'mock' AND m.role = $1
+        WHERE s.enabled AND s.mode IN ('mock','live') AND ($1::text IS NULL OR s.role = $1 OR NOT EXISTS (
+          SELECT 1 FROM agent_slots m WHERE m.enabled AND m.mode IN ('mock','live') AND m.role = $1
         )) AND NOT EXISTS (
           SELECT 1 FROM slot_reservations r
           WHERE r.slot_number = s.slot_number AND r.released_at IS NULL
         )
-        ORDER BY s.slot_number
+        ORDER BY (s.mode = 'mock') DESC, s.slot_number
         LIMIT 1
         FOR UPDATE OF s SKIP LOCKED
       `, [current.assignee_role]);
@@ -72,7 +72,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         const diagnostic = await client.query(
           `SELECT EXISTS (
              SELECT 1 FROM agent_slots m
-             WHERE m.enabled AND m.mode = 'mock' AND NOT EXISTS (
+             WHERE m.enabled AND m.mode IN ('mock','live') AND NOT EXISTS (
                SELECT 1 FROM slot_reservations r WHERE r.slot_number = m.slot_number AND r.released_at IS NULL
              )
            ) AS any_free_mock`,

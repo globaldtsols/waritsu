@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "worker": "node --env-file=.env.local --import tsx worker/index.ts",
+    "worker:strata": "node --env-file=.env.local --import tsx worker/strata-runtime.ts",
     "test": "vitest run",
     "test:integration": "node --env-file=.env.local --import tsx scripts/database-check.ts && node --env-file=.env.local --import tsx scripts/database-check.ts",
     "test:workflow": "node --env-file=.env.local --import tsx scripts/workflow-check.ts",
@@ -18,6 +19,7 @@
     "auth:generate": "node --env-file=.env.local --import tsx scripts/generate-admin-credentials.ts",
     "test:kill": "node --env-file=.env.local --import tsx scripts/kill-switch-check.ts",
     "test:fault": "node --env-file=.env.local --import tsx scripts/fault-injection-check.ts",
+    "test:runtime:strata": "node --env-file=.env.local --import tsx scripts/strata-runtime-check.ts",
     "test:e2e": "node --env-file=.env.local --import tsx scripts/e2e.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"

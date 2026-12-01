@@ -93,6 +93,10 @@ jobs:
       - name: Fault injection check
         run: npm run test:fault
 
+      # Strata live driver のはしご訓練（偽バックエンド）。G3 実証の代替ではないことに注意（#40）。
+      - name: Strata runtime drill
+        run: npm run test:runtime:strata
+
       - name: Usage check
         run: npm run test:usage
 

@@ -20,7 +20,7 @@ export async function processOne(): Promise<boolean> {
     // 人間の判断（budget/permission_decision）は上限超過でも常に処理できなければならない。
     const result = await client.query(`
       SELECT o.command_id, c.session_id, c.interaction_id, c.task_id, c.request_version,
-        c.command_type, c.payload
+        c.command_type, c.payload, sl.mode AS slot_mode
       FROM outbox o
       JOIN commands c ON c.id = o.command_id
       JOIN sessions se ON se.id = c.session_id
@@ -47,6 +47,10 @@ export async function processOne(): Promise<boolean> {
     if (!result.rowCount) return false;
 
     const command = result.rows[0];
+    // PH10/M3: Live（Strata on-prem）枠のセッションは文言・台帳上の証拠を
+    // モックと区別する（mock 経路のバイト互換は維持）。
+    const isLive = command.slot_mode === 'live';
+    const subject = isLive ? 'Strata' : 'モック';
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [command.session_id]);
     await holdTransaction(client, 'AGENTSTACK_WORKER_TEST_HANG_MS');
     const decision = command.payload.decision as string | undefined;
@@ -110,7 +114,7 @@ export async function processOne(): Promise<boolean> {
 
     let completionHeld = false;
     const toolOutcome = command.command_type === 'permission_decision' && command.interaction_id
-      ? await executeApprovedTool(client, command.interaction_id as string, decision)
+      ? await executeApprovedTool(client, command.interaction_id as string, decision, isLive)
       : null;
 
     if (toolOutcome) {
@@ -128,9 +132,9 @@ export async function processOne(): Promise<boolean> {
       );
     } else if (command.command_type === 'complete_session') {
       await client.query(
-        `UPDATE sessions SET state = 'completed', termination_evidence = 'mock_adapter_completed',
+        `UPDATE sessions SET state = 'completed', termination_evidence = $2,
          released_at = NOW(), last_synced_at = NOW(), version = version + 1 WHERE id = $1`,
-        [command.session_id],
+        [command.session_id, isLive ? 'strata_runtime_completed' : 'mock_adapter_completed'],
       );
       await client.query(
         `INSERT INTO usage_records (session_id, metric, quantity, source, evidence)
@@ -161,21 +165,23 @@ export async function processOne(): Promise<boolean> {
     );
     await client.query(
       `INSERT INTO session_events (session_id, event_type, summary)
-       VALUES ($1, 'mock_observed', $2)`,
+       VALUES ($1, $3, $2)`,
       [command.session_id, toolOutcome ? toolOutcome.summary : completionHeld
         ? '結果不明のToolが未照合のため終了せず、照合まで枠を保持'
         : command.command_type === 'answer_question'
-        ? 'モックセッションが回答を受信し、作業を再開'
+        ? `${subject}セッションが回答を受信し、作業を再開`
         : command.command_type === 'start_task'
-          ? '空き枠を予約し、モックTaskを開始'
+          ? `空き枠を予約し、${subject}Taskを開始`
           : command.command_type === 'complete_session'
-            ? 'モック実行の終了を確認し、枠を解放'
-            : `モックセッションが人間の判断を反映し、${nextSessionState === 'running' ? '作業を再開' : '停止状態を維持'}`],
+            ? `${subject}実行の終了を確認し、枠を解放`
+            : `${subject}セッションが人間の判断を反映し、${nextSessionState === 'running' ? '作業を再開' : '停止状態を維持'}`,
+        isLive ? 'runtime_observed' : 'mock_observed'],
     );
     await client.query(
       `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
-       VALUES ('mock-worker', 'system', 'mock_delivery_observed', $1, $2::jsonb)`,
-      [command.command_id, JSON.stringify({ sessionId: command.session_id, state: toolOutcome?.sessionState ?? nextSessionState, toolCallState: toolOutcome?.toolCallState })],
+       VALUES ($3, 'system', $4, $1, $2::jsonb)`,
+      [command.command_id, JSON.stringify({ sessionId: command.session_id, state: toolOutcome?.sessionState ?? nextSessionState, toolCallState: toolOutcome?.toolCallState }),
+        isLive ? 'worker' : 'mock-worker', isLive ? 'runtime_delivery_observed' : 'mock_delivery_observed'],
     );
     return true;
   });
@@ -183,7 +189,8 @@ export async function processOne(): Promise<boolean> {
 
 type ToolOutcome = { sessionState: string; toolCallState: string; commandState: string; summary: string };
 
-async function executeApprovedTool(client: PoolClient, interactionId: string, decision: string | undefined): Promise<ToolOutcome | null> {
+async function executeApprovedTool(client: PoolClient, interactionId: string, decision: string | undefined, live: boolean): Promise<ToolOutcome | null> {
+  const actorLabel = live ? 'Strata実行' : 'モックAI';
   const found = await client.query(
     `SELECT tc.id, tc.tool_name, tc.arguments, tc.action_digest, tc.fault_injection, td.version AS tool_version,
        ta.id AS approval_id, ta.action_digest AS approved_digest, ta.decision, ta.expires_at, ta.consumed_at
@@ -203,7 +210,7 @@ async function executeApprovedTool(client: PoolClient, interactionId: string, de
   };
   if (decision !== 'allow' || call.decision !== 'allow') {
     await finish('rejected', { reason: 'human_denied' });
-    return { sessionState: 'running', toolCallState: 'rejected', commandState: 'delivered_observed', summary: 'Tool実行は拒否されました。モックAIは別案で作業を継続' };
+    return { sessionState: 'running', toolCallState: 'rejected', commandState: 'delivered_observed', summary: `Tool実行は拒否されました。${actorLabel}は別案で作業を継続` };
   }
   const currentDigest = actionDigest(call.tool_name, Number(call.tool_version), call.arguments);
   if (call.consumed_at || new Date(call.expires_at).getTime() <= Date.now()
