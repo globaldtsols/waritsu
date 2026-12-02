@@ -75,18 +75,24 @@ docker compose up -d --force-recreate app worker
 ```bash
 # .env.local に AGENTSTACK_STRATA_BASE_URL / AGENTSTACK_STRATA_API_KEY / AGENTSTACK_STRATA_MODEL が必要（未設定なら起動時 throw=fail-closed）
 npm run worker:strata
-# 任意: AGENTSTACK_STRATA_TIMEOUT_MS(既定30000) / AGENTSTACK_STRATA_MAX_TURNS(既定8) / AGENTSTACK_STRATA_LEASE_SECONDS(既定120)
-# 起動時検証: TIMEOUT_MS は LEASE_SECONDS×1000 より小さいこと（違反で throw。応答中の lease 過期による Provider 二重叩き防止）
+# 任意: AGENTSTACK_STRATA_TIMEOUT_MS(既定30000) / AGENTSTACK_STRATA_MAX_TURNS(既定8) / AGENTSTACK_STRATA_LEASE_SECONDS(既定40)
+#       AGENTSTACK_STRATA_HEARTBEAT_MS(既定10000) / AGENTSTACK_STRATA_ATTEMPT_DEADLINE_MS(既定150000) / AGENTSTACK_STRATA_TICK_DEADLINE_MS(既定180000)
+# 起動時検証（設計 §8 の 5 式、違反で throw。L=LEASE_SECONDS×1000 / T=TIMEOUT_MS / A=ATTEMPT_DEADLINE_MS / K=TICK_DEADLINE_MS）:
+#   0 < L ≤ 3600000 / 4×HEARTBEAT_MS ≤ L / A ≥ L / A ≥ 4×T+30000（test hooks 時のみ T < A に緩和）/ K ≥ A+30000
+# 注意: **T と L の関係は起動検証しない**（heartbeat による lease 延長は Tier1 未実装）。
+#   Provider 応答が lease（既定 40 秒）を超えると、正当な唯一 driver の commit までも fence に
+#   拒否され得る（台帳増分ゼロ・Provider 課金だけ発生）。その場合は runtime_commit_rejected を参照。
 ```
 
-- turn の台帳は `strata_turns`（migration 009）。Provider 呼び出しは DB トランザクション外、commit は `claim_token` fence 付き（lease takeover で二重 commit しない）。
+- turn の台帳は `strata_turns`（migration 009）。Provider 呼び出しは DB トランザクション外、commit は lease fence 付き: advisory lock の下で `state='in_progress' AND lease_epoch 一致 AND lease 有効（DB 時計）` を `FOR UPDATE` で確認（設計 §5.1）。lease takeover で二重 commit しない。`claim_token` は監査専用識別子。
 - driver は Tool を**提案するだけで承認しない**（HR13）。承認は人間が decisions API 経由でのみ行う。
 - kill switch 発動中は claim 停止・既存 in_progress turn は commit 前に破棄（turn は in_progress のまま残る）。
   自動復帰は `AGENTSTACK_STRATA_AUTO_RECLAIM=read` の設定時のみ、read effect の lease 過期分を他 driver が
   reclaim して進む。**既定（off）では自動復帰しない**：driver は該当 turn について
   `session_events.event_type='runtime_lease_expired_awaiting_human'` を 1 件だけ立てて人間判断を待つ
   （自動で再度 Provider を叩かないのが意図）。判断後は下記の診断 SQL で対象を特定し、人間が
-  `abandoned` 化または AUTO_RECLAIM=read での継続を選ぶ。
+  `abandoned` 化または AUTO_RECLAIM=read での継続を選ぶ。`abandoned` 化の ops コマンド（設計 §5.1）は
+  **Tier1 未実装** — 実装までは下記の「暫定 abandon 手順」で監査を残して行う（監査なしの手書き UPDATE は禁止）。
 - driver の `/health`（既定 127.0.0.1:3102、`STRATA_HEALTH_PORT`）は kill switch 発動中は **503** を返す
   （プロセス存活と claim 停止を監視区別できる）。
 
@@ -104,6 +110,31 @@ SELECT t.session_id, t.turn, t.lease_epoch, t.lease_until, t.reclaim_count, t.le
 SELECT session_id, summary FROM session_events
  WHERE event_type = 'runtime_lease_expired_awaiting_human' ORDER BY created_at DESC LIMIT 20;
 ```
+
+### lease 過期 turn の暫定 abandon 手順（ops turn abandon は Tier1 未実装）
+
+設計 §5.1（design.md:538「人間が ops コマンドで abandon／resume／retry を決める手順」）が想定する
+ ops コマンドは**未実装**で、実装は Limited preview の条件にも数えられている（design.md:555）。
+実装までのあいだは下記の暫定手順で **監査を必ず残す**（監査なしの手書き UPDATE は design §13 違反）。
+session を続行しない場合は、あわせて通常の終了（cancel）手順で枠（`slot_reservations`）も解放する。
+
+```sql
+-- 対象は上記診断 SQL で特定し、3 か所のプレースホルダを置換する。
+-- UPDATE が 0 行なら他プロセスが既に状態を変えたことなので COMMIT せず診断をやり直す。
+BEGIN;
+UPDATE strata_turns
+   SET state = 'abandoned', lease_epoch = lease_epoch + 1,
+       reason = 'provisional abandon by <実施者ID>: <理由>', updated_at = NOW()
+ WHERE session_id = '<session ID>' AND turn = <turn 番号> AND state = 'in_progress'
+ RETURNING lease_epoch;
+INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
+VALUES ('<実施者ID>', 'human', 'strata_turn_abandoned', '<session ID>',
+        '{"turn": <turn 番号>, "reason": "<理由>", "provisional": true}'::jsonb);
+COMMIT;
+```
+
+- `lease_epoch + 1` で、古い lease を握ったままの zombie driver の commit を fence が拒否する（設計 §5.1）。
+- action 名 `strata_turn_abandoned` は**本 runbook が暫定定義したラベル**（ops コマンド実装時に正本名へ差し替える）。
 
 ### 枠の live/manual への切替え（事前承認・監査必須）
 

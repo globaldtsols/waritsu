@@ -425,6 +425,14 @@ async function run(query: Query, fake: Fake) {
     assert.equal(await announceLeaseExpiryAwaitingHuman('read'), 1, 'FI-E03: cap 到達 read は自動復帰不可 → ちょうど 1 行');
     assert.equal(await announceCount(s3), 1);
 
+    // s4: release 済み session の孤児 turn は announce しない（人間待ちキューを
+    // dead session のノイズで埋めない・EE R2 minor。enforceTurnLimit と同一基準）。
+    const s4 = await craftSession(1, 88_200);
+    await craftTurn(s4, 1, { effect_class: "'external_write'" });
+    await release(s4);
+    await announceLeaseExpiryAwaitingHuman('off');
+    assert.equal(await announceCount(s4), 0, 'FI-E03: release 済み session の孤児は announce しない');
+
     await release(s1);
     await release(s2);
     await release(s3);

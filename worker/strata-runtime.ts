@@ -189,12 +189,28 @@ async function assertCommitFence(client: PoolClient, claim: ClaimedTurn): Promis
 // fence 拒否時の唯一の台帳書込み（別 txn）。元 txn は ROLLBACK 済みで増分ゼロ。
 // Provider を実際に叩いた後の唯一の痕跡なので、失敗時は 1 回再試行し、最終失敗は
 // console.error で判別可能にする（EE 指摘: 握りつぶしで課金の証跡が消える事故防止）。
-async function recordCommitRejected(claim: ClaimedTurn): Promise<false> {
+// 観測された Provider usage を summary に添える（usage_records には書かない:正当
+// owner が commit 済みケースで二重計上になるため。Tier1 の execution_attempts が
+// 本来の受け皿）。同一 (turn, epoch) の重複行は summary 完全一致 dedup で防ぐ
+// （COMMIT 成功・応答前に接続断 → リトライで 2 行化。件数=実行回数を守らせる・EE R2 minor）。
+async function recordCommitRejected(claim: ClaimedTurn, result?: StrataChatResult): Promise<false> {
   console.error(`Commit fence rejected (session=${claim.sessionId} turn=${claim.turn} epoch=${claim.epoch})`);
+  const usageNote = result?.usage
+    ? `。観測 usage prompt=${result.usage.prompt_tokens ?? '?'}/completion=${result.usage.completion_tokens ?? '?'}（台帳未計上）`
+    : '';
+  const summary =
+    `turn ${claim.turn} epoch ${claim.epoch} の commit を fence で拒否（lease 過期または takeover）。台帳増分ゼロ${usageNote}`;
   const insert = () => withWorkerTransaction(async (client) => {
     await client.query(
-      `INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'runtime_commit_rejected', $2)`,
-      [claim.sessionId, `turn ${claim.turn} の commit を epoch fence で拒否（lease 過期または takeover）。台帳増分ゼロ`],
+      `INSERT INTO session_events (session_id, event_type, summary)
+       SELECT $1, 'runtime_commit_rejected', $2
+        WHERE NOT EXISTS (
+          SELECT 1 FROM session_events e
+           WHERE e.session_id = $1
+             AND e.event_type = 'runtime_commit_rejected'
+             AND e.summary = $2
+        )`,
+      [claim.sessionId, summary],
     );
   });
   try {
@@ -220,10 +236,17 @@ export async function announceLeaseExpiryAwaitingHuman(autoReclaim: RuntimeConfi
       `WITH expired AS (
          SELECT t.session_id,
                 'turn ' || t.turn || ' epoch ' || t.lease_epoch ||
-                ': lease 過期で自動復帰不可（AUTO_RECLAIM=' || $1 || '）。自動継続せず人間判断待ち（runbook-rollback.md の診断 SQL 参照）' AS summary
+                ': lease 過期で自動復帰不可（AUTO_RECLAIM=' || $1 || '）。自動継続せず人間判断待ち（runbook-rollback.md の診断 SQL・暫定 abandon 手順参照。ops abandon コマンドは未実装）' AS summary
            FROM strata_turns t
           WHERE t.state = 'in_progress' AND t.lease_until < clock_timestamp()
             AND NOT ($1 = 'read' AND t.effect_class = 'read' AND t.reclaim_count < $2)
+            -- 人間待ちキューは稼働中 session のものだけ（enforceTurnLimit と同一基準）。
+            -- release 済み session の孤児 turn を announce すると対応キューがノイズで埋まり、
+            -- 本物が押し出される（EE R2 minor-2）。
+            AND EXISTS (
+              SELECT 1 FROM sessions s
+               WHERE s.id = t.session_id AND s.released_at IS NULL AND s.state = 'running'
+            )
        )
        INSERT INTO session_events (session_id, event_type, summary)
        SELECT x.session_id, 'runtime_lease_expired_awaiting_human', x.summary
@@ -735,7 +758,8 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
     if (error instanceof CommitFenceRejected) {
       // fence 失効: commit txn は ROLLBACK 済み（台帳増分ゼロ）。拒否イベントだけを
       // 別 txn に 1 行残し、turn 状態には触れない（FI-E01: in_progress 維持が要件）。
-      return recordCommitRejected(claim);
+      // result は Provider 応答確定済み — 観測 usage を拒否イベントに添える。
+      return recordCommitRejected(claim, result);
     }
     if (error instanceof TurnFailure) return failTurn(claim, cfg, error.reason, error.result);
     throw error;
