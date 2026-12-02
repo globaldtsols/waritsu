@@ -81,7 +81,9 @@ npm run worker:strata
 #   0 < L ≤ 3600000 / 4×HEARTBEAT_MS ≤ L / A ≥ L / A ≥ 4×T+30000（test hooks 時のみ T < A に緩和）/ K ≥ A+30000
 # 注意: **T と L の関係は起動検証しない**（heartbeat による lease 延長は Tier1 未実装）。
 #   Provider 応答が lease（既定 40 秒）を超えると、正当な唯一 driver の commit までも fence に
-#   拒否され得る（台帳増分ゼロ・Provider 課金だけ発生）。その場合は runtime_commit_rejected を参照。
+#   拒否され得る（台帳増分ゼロ・Provider 課金だけ発生）。この fence 拒否の痕跡が
+#   runtime_commit_rejected（fence 専用の監査イベント）。commit txn が DB エラーで死ぬ経路は
+#   別イベント runtime_commit_db_error を参照（下の監視節）。
 ```
 
 - turn の台帳は `strata_turns`（migration 009）。Provider 呼び出しは DB トランザクション外、commit は lease fence 付き: advisory lock の下で `state='in_progress' AND lease_epoch 一致 AND lease 有効（DB 時計）` を `FOR UPDATE` で確認（設計 §5.1）。lease takeover で二重 commit しない。`claim_token` は監査専用識別子。
@@ -93,8 +95,9 @@ npm run worker:strata
   （自動で再度 Provider を叩かないのが意図）。判断後は下記の診断 SQL で対象を特定し、人間が
   `abandoned` 化または AUTO_RECLAIM=read での継続を選ぶ。`abandoned` 化の ops コマンド（設計 §5.1）は
   **Tier1 未実装** — 実装までは下記の「暫定 abandon 手順」で監査を残して行う（監査なしの手書き UPDATE は禁止）。
-- driver の `/health`（既定 127.0.0.1:3102、`STRATA_HEALTH_PORT`）は kill switch 発動中は **503** を返す
-  （プロセス存活と claim 停止を監視区別できる）。
+- driver の `/health`（既定 127.0.0.1:3102、`STRATA_HEALTH_PORT`）と mock worker の `/health`
+  （既定 127.0.0.1:3101、`WORKER_HEALTH_PORT`）は kill switch 発動中は **503** を返す
+  （プロセス存活と claim 停止を監視区別できる。worker 503 は EE R5 で対称化、drill S6c）。
 
 ### driver / ワーカーの停止と監視（EE R4）
 
@@ -111,6 +114,14 @@ npm run worker:strata
 - Postgres 側の `lock_timeout`（5 秒・`55P03`）と `statement_timeout`（15 秒・`57014`）による失敗は
   **有界の通常失敗**で、lease fence の異常でも `runtime_commit_rejected` とは無関係。ここを
   fence 不具合と誤読して監査なしの手書き `strata_turns` UPDATE を走らせないこと（上の暫定手順を使う）。
+- **EE R5: commit txn が DB エラーで死ぬ経路（Provider 応答確定＝課金発生済み）**は
+  `session_events.event_type='runtime_commit_db_error'` がちょうど 1 行残る（error code と
+  「観測 usage …（台帳未計上）」付き・drill FI-C02）。自動再試行はしない（turn は in_progress のまま、
+  loop は backoff を続ける）。運用上の注意: **usage_records に該当 row が無いことを
+  「Provider 未実行」の証拠にしないこと** — commit 前に殺される窓（DB エラー・watchdog exit(1)・
+  SIGKILL）では台帳は空のまま Provider 側だけ課金され得る。課金突合の正は Provider 側の請求であり、
+  この窓を含む請求突合訓練を本番投入前に推奨する（プロセス外からの SIGKILL では
+  runtime_commit_db_error も残らない点に注意）。
 
 ### lease 過期 turn の診断 SQL
 

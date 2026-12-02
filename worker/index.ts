@@ -22,7 +22,9 @@ async function main() {
       return;
     }
     const killed = killSwitchActive();
-    response.writeHead(200, { 'Content-Type': 'application/json' })
+    // EE R5 minor: driver /health と対称に、kill switch 発動中は 503 を返す
+    // （ステータスだけで監視できる降级状態）。body の killSwitch フィールドも据え置き。
+    response.writeHead(killed ? 503 : 200, { 'Content-Type': 'application/json' })
       .end(`{"running":${killed ? '"claiming_halted"' : 'true'},"killSwitch":${killed},"mode":"mock"}`);
   });
   healthServer.listen(Number(process.env.WORKER_HEALTH_PORT ?? 3101), '127.0.0.1');

@@ -57,3 +57,11 @@ export function hookMs(name: string, env: EnvLike = process.env): number {
   const value = Number(env[name] ?? '0');
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
+
+// 文字列値のフック（SQLSTATE コード注入等）。hookMs と同一ゲート:
+// ゲート無効時は必ず undefined（設定済みでも発火しない）。
+export function hookValue(name: string, env: EnvLike = process.env): string | undefined {
+  if (!testHooksEnabled(env)) return undefined;
+  const value = env[name];
+  return value !== undefined && value !== '' ? value : undefined;
+}

@@ -38,7 +38,7 @@ import { strataChat, strataModels, type StrataChatResult, type StrataMessage, ty
 import { proposeToolCallLocked, type ProposalResult } from '../src/domain/tool-proposal';
 import { ApiError, audit, hashPayload } from '../src/server/api';
 import { ensureDatabase, workerQuery, withWorkerTransaction, workerPool } from '../src/server/db';
-import { assertTestHooksAllowed, enabledHookNames, hookMs, testHooksEnabled } from '../src/server/test-hooks';
+import { assertTestHooksAllowed, enabledHookNames, hookMs, hookValue, testHooksEnabled } from '../src/server/test-hooks';
 import { killSwitchActive } from '../src/server/kill-switch';
 import { enforceUsageLimits, processOne } from './process';
 
@@ -186,31 +186,29 @@ async function assertCommitFence(client: PoolClient, claim: ClaimedTurn): Promis
   if (!fenced.rowCount) throw new CommitFenceRejected();
 }
 
-// fence 拒否時の唯一の台帳書込み（別 txn）。元 txn は ROLLBACK 済みで増分ゼロ。
+// commit 失敗時の台帳痕跡（別 txn）の共通ヘルパー。元 txn は ROLLBACK 済みで増分ゼロ。
 // Provider を実際に叩いた後の唯一の痕跡なので、失敗時は 1 回再試行し、最終失敗は
 // console.error で判別可能にする（EE 指摘: 握りつぶしで課金の証跡が消える事故防止）。
-// 観測された Provider usage を summary に添える（usage_records には書かない:正当
-// owner が commit 済みケースで二重計上になるため。Tier1 の execution_attempts が
-// 本来の受け皿）。同一 (turn, epoch) の重複行は summary 完全一致 dedup で防ぐ
+// 同一 (session, event_type, summary) の重複行は dedup で防ぐ
 // （COMMIT 成功・応答前に接続断 → リトライで 2 行化。件数=実行回数を守らせる・EE R2 minor）。
-async function recordCommitRejected(claim: ClaimedTurn, result?: StrataChatResult): Promise<false> {
-  console.error(`Commit fence rejected (session=${claim.sessionId} turn=${claim.turn} epoch=${claim.epoch})`);
-  const usageNote = result?.usage
-    ? `。観測 usage prompt=${result.usage.prompt_tokens ?? '?'}/completion=${result.usage.completion_tokens ?? '?'}（台帳未計上）`
-    : '';
-  const summary =
-    `turn ${claim.turn} epoch ${claim.epoch} の commit を fence で拒否（lease 過期または takeover）。台帳増分ゼロ${usageNote}`;
+async function recordBoundedLedgerEvent(opts: {
+  sessionId: string;
+  eventType: string;
+  summary: string;
+  criticalMessage: string;
+  context: Record<string, unknown>;
+}): Promise<void> {
   const insert = () => withWorkerTransaction(async (client) => {
     await client.query(
       `INSERT INTO session_events (session_id, event_type, summary)
-       SELECT $1, 'runtime_commit_rejected', $2
+       SELECT $1, $2, $3
         WHERE NOT EXISTS (
           SELECT 1 FROM session_events e
            WHERE e.session_id = $1
-             AND e.event_type = 'runtime_commit_rejected'
-             AND e.summary = $2
+             AND e.event_type = $2
+             AND e.summary = $3
         )`,
-      [claim.sessionId, summary],
+      [opts.sessionId, opts.eventType, opts.summary],
     );
   });
   try {
@@ -219,11 +217,49 @@ async function recordCommitRejected(claim: ClaimedTurn, result?: StrataChatResul
     try {
       await insert();
     } catch (error) {
-      console.error('CRITICAL: runtime_commit_rejected の台帳書込みに 2 回失敗（Provider 支出の台帳痕跡が欠落）',
-        { session: claim.sessionId, turn: claim.turn, epoch: claim.epoch, firstError, error });
+      console.error(opts.criticalMessage, { ...opts.context, firstError, error });
     }
   }
+}
+
+// usage_records には書かない: 正当 owner が commit 済みケースで二重計上になるため。
+// Tier1 の execution_attempts が本来の受け皿。
+function usageNoteOf(result?: StrataChatResult): string {
+  return result?.usage
+    ? `。観測 usage prompt=${result.usage.prompt_tokens ?? '?'}/completion=${result.usage.completion_tokens ?? '?'}（台帳未計上）`
+    : '';
+}
+
+async function recordCommitRejected(claim: ClaimedTurn, result?: StrataChatResult): Promise<false> {
+  console.error(`Commit fence rejected (session=${claim.sessionId} turn=${claim.turn} epoch=${claim.epoch})`);
+  await recordBoundedLedgerEvent({
+    sessionId: claim.sessionId,
+    eventType: 'runtime_commit_rejected',
+    summary:
+      `turn ${claim.turn} epoch ${claim.epoch} の commit を fence で拒否（lease 過期または takeover）。台帳増分ゼロ${usageNoteOf(result)}`,
+    criticalMessage: 'CRITICAL: runtime_commit_rejected の台帳書込みに 2 回失敗（Provider 支出の台帳痕跡が欠落）',
+    context: { session: claim.sessionId, turn: claim.turn, epoch: claim.epoch },
+  });
   return false;
+}
+
+// EE R5 major: Provider 応答確定後（課金発生済み）の commit txn が DB エラー
+// （lock_timeout 55P03 / statement_timeout 57014 / Postgres 再起動等）で死ぬと、
+// これまで stderr だけで台帳に痕跡がなかった（watchdog exit(1) も同様）。「Provider を
+// 実行したのに provider_calls が空」を運用側が疑うしかない事故を避けるため、
+// runtime_commit_db_error を有界に 1 行（観測 usage 付き）残してから再 throw する
+// （自動再試行はしない — loop の backoff に委ねる）。code は dedup 安定値。
+async function recordCommitDbError(claim: ClaimedTurn, result: StrataChatResult | undefined, error: unknown): Promise<void> {
+  const code = (error as { code?: string } | undefined)?.code ?? 'unknown';
+  console.error(`Commit txn DB error (session=${claim.sessionId} turn=${claim.turn} epoch=${claim.epoch} code=${code})`);
+  await recordBoundedLedgerEvent({
+    sessionId: claim.sessionId,
+    eventType: 'runtime_commit_db_error',
+    summary:
+      `turn ${claim.turn} epoch ${claim.epoch}: commit txn が DB エラー（code ${code}）で失敗。台帳増分ゼロ${usageNoteOf(result)}`,
+    criticalMessage: 'CRITICAL: runtime_commit_db_error の台帳書込みに 2 回失敗（Provider 支出の台帳痕跡が欠落）',
+    context: { session: claim.sessionId, turn: claim.turn, epoch: claim.epoch, code },
+  });
 }
 
 // EE 指摘 major 対応: AUTO_RECLAIM=off（既定）または cap 到達で自動復帰不能な lease 過期
@@ -604,6 +640,13 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
   try {
     return await withWorkerTransaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [claim.sessionId]);
+      // テスト専用フック: commit txn を SQLSTATE 注入で強制殺却し（lock/statement timeout の模拟）、
+      // 台帳増分ゼロのまま runtime_commit_db_error 痕跡が観測 usage 付きで 1 行残ることを検証する
+      // （EE R5 major・drill FI-C02）。ゲート無しでは必ず undefined（test-hooks.ts 中央ゲート）。
+      const failCommit = hookValue('AGENTSTACK_STRATA_TEST_FAIL_IN_COMMIT');
+      if (failCommit !== undefined) {
+        throw Object.assign(new Error(`test hook: commit txn failed (${failCommit})`), { code: failCommit });
+      }
       // §5.1 commit fence: epoch 一致 + DB 時計で lease 有効を FOR UPDATE で確認する。
       // 失効・takeover 済みは throw → ロールバック → 別 txn に拒否イベント 1 行（FI-E01）。
       await assertCommitFence(client, claim);
@@ -767,6 +810,10 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
       return recordCommitRejected(claim, result);
     }
     if (error instanceof TurnFailure) return failTurn(claim, cfg, error.reason, error.result);
+    // EE R5 major: Provider 応答確定後の commit txn で DB エラー（55P03/57014 等）。
+    // 課金済み支出の台帳痕跡を runtime_commit_db_error に 1 行残してから再 throw
+    // （loop の backoff・watchdog の挙動は変えない。自動再試行もしない）。
+    await recordCommitDbError(claim, result, error);
     throw error;
   }
 }

@@ -385,6 +385,33 @@ async function run(
     }
   }
 
+  // ---------- S6c: kill switch 発動中の mock worker /health も 503（EE R5 minor・driver と対称） ----------
+  // 監視が HTTP ステータスだけで kill switch 停止を検知できることを両プロセスで担保する。
+  {
+    const logFile = `/tmp/strata-worker-${process.pid}.log`;
+    childLogs.push(logFile);
+    const workerChild = spawn(process.execPath, ['--import', 'tsx', 'worker/index.ts'], {
+      env: { ...process.env, DATABASE_URL: testUrl, AGENTSTACK_KILL_SWITCH: '1', WORKER_HEALTH_PORT: '3106' },
+      stdio: ['ignore', fs.openSync(logFile, 'w'), fs.openSync(logFile, 'a')],
+    });
+    children.push(workerChild);
+    const workerExited = new Promise<number | null>((resolve) => workerChild.on('exit', resolve));
+    try {
+      const probeWorker = async () => {
+        try { return await fetch('http://127.0.0.1:3106/health'); } catch { return null; }
+      };
+      await waitFor('killed worker health endpoint up', async () => (await probeWorker()) !== null);
+      const res = await probeWorker();
+      assert.equal(res?.status, 503, 'worker /health must report 503 while kill switch active');
+      const body = await res?.json() as Record<string, unknown>;
+      assert.equal(body.killSwitch, true, 'worker health body exposes killSwitch state');
+      assert.equal(body.running, 'claiming_halted', 'worker health body reports claiming halted');
+    } finally {
+      workerChild.kill('SIGTERM');
+      await workerExited;
+    }
+  }
+
   // ---------- S7: 同一応答に並列 tool_calls（先頭のみ提案・残り破棄・409 ループ禁止） ----------
   {
     const sessionId = await newLiveSession('Strata drill S7');
