@@ -197,6 +197,7 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
 
   // HR13（Issue #61 / AT28）: 承認済み・実行前の Tool 実行を取り消しできる。
   // 上限検証は完了済みなので、以降の取り消し検証が続行できるよう上限を持ち上げる。
+  // 12 = 使用済 4 + 以降の想定 5（revocable/denied/期限切れ取り消し/期限切れ/FI-L09 後続）+ 余力 3。超過時 409 に注意。
   await query('UPDATE agent_definition_versions SET max_tool_calls = 12 WHERE id = (SELECT agent_definition_version_id FROM sessions WHERE id = $1)', [sessionId]);
 
   const consumedApproval = await one('SELECT id FROM tool_approvals WHERE tool_call_id = $1', [proposal.body.toolCallId]);
@@ -272,15 +273,21 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal(expiredRevocable.status, 201);
   assert.equal((await call(routes.interactionDecision, expiredRevocable.body.interactionId, { expectedVersion: 1, decision: 'allow' })).status, 202);
   const expiredApprovalId = (await one('SELECT id FROM tool_approvals WHERE tool_call_id = $1', [expiredRevocable.body.toolCallId])).id;
+  // 承認者は MOCK_AUTH_ENABLED=true のフォールバック解決に依存（mock auth を切った環境では Cookie 必須で 403 になる）。
   await query("UPDATE tool_approvals SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1", [expiredApprovalId]);
   const expiredRevokeEventsBefore = (await one("SELECT COUNT(*)::int AS n FROM session_events WHERE session_id = $1 AND event_type = 'approval_revoked'", [sessionId])).n;
   const expiredRevoke = await call(routes.revoke, expiredApprovalId, { reason: '期限切れの実行前承認を取り消す' }, randomUUID());
   assert.equal(expiredRevoke.status, 200, '期限切れ承認は 409 されず revoked 台帳化できる');
   assert.equal(expiredRevoke.body.state, 'revoked');
-  assert.equal((await one('SELECT consumed_at FROM tool_approvals WHERE id = $1', [expiredApprovalId])).consumed_at, null, '期限切れ取り消し経路は消費しない');
   assert.notEqual((await one('SELECT revoked_at FROM tool_approvals WHERE id = $1', [expiredApprovalId])).revoked_at, null, 'revoked 台帳（revoked_at）が残る');
   assert.equal((await one("SELECT COUNT(*)::int AS n FROM session_events WHERE session_id = $1 AND event_type = 'approval_revoked'", [sessionId])).n, expiredRevokeEventsBefore + 1, '期限切れ取り消しも session_events に 1 件残る');
   await drain(); // キュー内の allow を revoked として決済しておく（FI-L09 節の状態と交差させない）
+  // drain 後の決済結果をこのブロック自体で検証する（失敗を FI-L09 の同名アサートに帰属させない）。
+  const expiredRevokedCall = await one('SELECT state, result FROM tool_calls WHERE id = $1', [expiredRevocable.body.toolCallId]);
+  assert.equal(expiredRevokedCall.state, 'rejected', '期限切れ取り消し後の tool_call は rejected で決済される');
+  assert.equal(expiredRevokedCall.result.reason, 'approval_revoked');
+  assert.equal((await one('SELECT consumed_at FROM tool_approvals WHERE id = $1', [expiredApprovalId])).consumed_at, null, '期限切れ取り消し経路は drain 後も消費しない');
+  assert.equal((await one("SELECT COUNT(*)::int AS n FROM commands WHERE interaction_id = $1 AND state = 'failed'", [expiredRevocable.body.interactionId])).n, 1, 'キューの allow は failed で決済');
 
   // FI-L09（Issue #36 / §12）: 承認有効期限切れの消費試行は失敗で確定する。
   // Tool を実行せず、consumed を残さず、自動再提案・自動再送もしない（sleep 不使用：expires_at を書く）。
