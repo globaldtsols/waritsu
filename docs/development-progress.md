@@ -1092,3 +1092,11 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 - CTO→QA→エスカレーション→PMO のレビューゲートを指摘ゼロになるまで反復し、通過後に PR 作成（レビュー明細は PR 本文が正本）。**#36 は Tier0 実装ではクローズしない**（設計の意思決定者承認＝U1〜U3 と Tier1〜2 が残るため PR 本文は "Relates to #36"）。PR は作成のみでマージしない（マージは人間の承認ゲート）。#40 実環境実施・Limited preview 立会い等の人間承認ゲートはそのまま残る（エージェントは代行しない）。マージ記録は `pr-workflow` 慣例どおり PR マージ後に後弾で追記（PR 番号の予測記入はしない）。
 - 同一依頼の carry として **#62**（AT29 標準 UI 非依存の正式受け入れスクリプト `npm run test:acceptance`・CI 組み込み）も本ブランチに含む（コミット `b146447`）。main の第22弾（PR #79）は #61 のみで、#62 の日付記録は本節をもって代える。
+
+### 第23弾追記：エスカレーションエンジニア・レビュー R1 対応（2026-12-02）
+
+- R1 判定 REQUEST_CHANGES（major 2・minor 5）。対応:
+  - **major-1（AUTO_RECLAIM=off 既定で lease 過期 turn が暗黙滞留する）**: driver の主 loop に `announceLeaseExpiryAwaitingHuman` を追加。自動復帰不可の lease 過期 turn を `session_events.event_type='runtime_lease_expired_awaiting_human'` として dedup（turn+epoch+mode の summary 完全一致）で 1 行だけ立てる。`lease-fencing-check.ts` に **FI-E03** として dedup・mode/effect 適否（external_write は常・read は off または cap 到達時のみ）をテスト化。runbook-rollback.md の「lease 過期後他 driver が reclaim」表現を既定 off では自動復帰しないへ是正し、診断 SQL（滞留 turn 一覧・人間待ちイベント一覧）を追記。
+  - **major-2（ドキュメントの時期の誇張）**: 開発指示書 G2 行・#61/#62 詳細行と r0-approval-support.md の AT29 行を rebase 後の実態に是正（#61＝PR #79 で 2026-12-02 マージ・クローズ済み／#62＝ブランチ実装済みで CI 常時検証は PR マージ後、AT29 は「部分成立」へ）。
+  - **minor**: `recordCommitRejected` の失敗握りつぶし → 1 回リトライ＋stderr。drill が正典 SQL の写しを持っていた件 → `LEASE_CANDIDATE_SQL`／`LEASE_RECLAIM_SQL`・cap 定数を driver から export して drill が import（写し退化防止）。AT29 の Optional Integrations 手维护 env リスト → `AGENTSTACK_STRATA_*` prefix 走査＋test hooks off アサート。driver `/health` は kill switch 発動中 **503** を返すよう是正（S6b で drill 化）。lease 保有者診断のため `strata_turns.lease_owner`（migration `012_execution_lease_owner.sql`・診断専用列）を追加し全 claim 経路で記入。
+- 検証: typecheck・unit 61・test:integration（マイグレーション 012 含む 2 連打）・test:workflow・test:acceptance・test:lease（FI-E03 含む）・test:runtime:strata（S6b 含む）green。

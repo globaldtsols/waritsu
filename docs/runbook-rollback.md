@@ -81,7 +81,29 @@ npm run worker:strata
 
 - turn の台帳は `strata_turns`（migration 009）。Provider 呼び出しは DB トランザクション外、commit は `claim_token` fence 付き（lease takeover で二重 commit しない）。
 - driver は Tool を**提案するだけで承認しない**（HR13）。承認は人間が decisions API 経由でのみ行う。
-- kill switch 発動中は claim 停止・既存 in_progress turn は commit 前に破棄（turn は in_progress のまま残り、lease 過期後他 driver が reclaim）。
+- kill switch 発動中は claim 停止・既存 in_progress turn は commit 前に破棄（turn は in_progress のまま残る）。
+  自動復帰は `AGENTSTACK_STRATA_AUTO_RECLAIM=read` の設定時のみ、read effect の lease 過期分を他 driver が
+  reclaim して進む。**既定（off）では自動復帰しない**：driver は該当 turn について
+  `session_events.event_type='runtime_lease_expired_awaiting_human'` を 1 件だけ立てて人間判断を待つ
+  （自動で再度 Provider を叩かないのが意図）。判断後は下記の診断 SQL で対象を特定し、人間が
+  `abandoned` 化または AUTO_RECLAIM=read での継続を選ぶ。
+- driver の `/health`（既定 127.0.0.1:3102、`STRATA_HEALTH_PORT`）は kill switch 発動中は **503** を返す
+  （プロセス存活と claim 停止を監視区別できる）。
+
+### lease 過期 turn の診断 SQL
+
+```sql
+-- 自動復帰不可で滞留中の turn（人間待ちイベントの対応対象）。lease_owner は最後に lease を
+-- 握った driver プロセス識別子（host:pid:uuid・診断専用）。
+SELECT t.session_id, t.turn, t.lease_epoch, t.lease_until, t.reclaim_count, t.lease_owner,
+       t.effect_class
+  FROM strata_turns t
+ WHERE t.state = 'in_progress' AND t.lease_until < clock_timestamp()
+ ORDER BY t.lease_until;
+
+SELECT session_id, summary FROM session_events
+ WHERE event_type = 'runtime_lease_expired_awaiting_human' ORDER BY created_at DESC LIMIT 20;
+```
 
 ### 枠の live/manual への切替え（事前承認・監査必須）
 

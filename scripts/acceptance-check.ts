@@ -12,14 +12,9 @@ import { Client } from 'pg';
 
 type Handler = (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>;
 
-// ローカルランタイムが接続し得る Optional Integration の環境変数すべて。
-const OPTIONAL_INTEGRATION_ENV_KEYS = [
-  'AGENTSTACK_STRATA_API_KEY',
-  'AGENTSTACK_STRATA_BASE_URL',
-  'AGENTSTACK_STRATA_DRIVER_MAIN',
-  'AGENTSTACK_STRATA_MODEL',
-  'AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS',
-] as const;
+// ローカルランタイムが接続し得る Optional Integration の環境変数は prefix で走査する
+// （手维护リストだと新設変数の漏れが恒真になる・EE 指摘 minor）。
+const OPTIONAL_INTEGRATION_ENV_PREFIXES = ['AGENTSTACK_STRATA_'] as const;
 
 async function main() {
   const sourceUrl = process.env.DATABASE_URL;
@@ -99,9 +94,12 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   };
 
   // ---- 0. Optional Integrations がすべて無効であることの受入条件 ----
-  for (const key of OPTIONAL_INTEGRATION_ENV_KEYS) {
-    assert.equal(process.env[key], undefined, `${key} must stay unset: AT29 runs with all Optional Integrations disabled`);
-  }
+  const leakedIntegrationKeys = Object.keys(process.env).filter((key) =>
+    OPTIONAL_INTEGRATION_ENV_PREFIXES.some((prefix) => key.startsWith(prefix)));
+  assert.deepEqual(leakedIntegrationKeys, [],
+    'AT29 runs with all Optional Integrations disabled (no AGENTSTACK_STRATA_* env may be set)');
+  assert.notEqual(process.env.AGENTSTACK_ENABLE_TEST_HOOKS, '1',
+    'AT29 must not run with test hooks enabled');
   const dash0 = await dashboard();
   assert.equal(dash0.status, 200);
   assert.equal(dash0.body.mode, 'mock', 'the Local Runtime runs in mock mode with no external integration configured');

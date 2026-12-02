@@ -144,6 +144,19 @@ async function run(
     (await query(`SELECT metric, quantity::int AS quantity FROM usage_records WHERE session_id = $1 AND source = 'strata_runtime' ORDER BY metric, quantity`, [sessionId]))
       .rows as Array<{ metric: string; quantity: number }>;
 
+  // driver 子プロセス実走用（S3 SIGKILL drill と S6b kill switch health drill で共有）。
+  function spawnChild(env: Record<string, string>) {
+    const logFile = `/tmp/strata-child-${process.pid}-${children.length}.log`; // EE 指摘 #6: pid で run 単位
+    childLogs.push(logFile);
+    const child = spawn(process.execPath, ['--import', 'tsx', 'worker/strata-runtime.ts'], {
+      env: { ...process.env, AGENTSTACK_STRATA_DRIVER_MAIN: 'true', DATABASE_URL: testUrl, ...env },
+      stdio: ['ignore', fs.openSync(logFile, 'w'), fs.openSync(logFile, 'a')],
+    });
+    children.push(child);
+    const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
+    return { child, exited };
+  }
+
   // ---------- S1: メインフロー（提案→自動承認しない→人間承認→実行→完了・usage） ----------
   {
     const sessionId = await newLiveSession('Strata drill S1');
@@ -256,17 +269,6 @@ async function run(
     const sessionId = await newLiveSession('Strata drill S3');
     fake.reset([{ kind: 'text', content: 'drill 応答（commit 前に殺される）', usage: { prompt_tokens: 999, completion_tokens: 999 } }]);
     const before = fake.stats().chatRequests;
-    function spawnChild(env: Record<string, string>) {
-      const logFile = `/tmp/strata-child-${process.pid}-${children.length}.log`; // EE 指摘 #6: pid で run 単位
-      childLogs.push(logFile);
-      const child = spawn(process.execPath, ['--import', 'tsx', 'worker/strata-runtime.ts'], {
-        env: { ...process.env, AGENTSTACK_STRATA_DRIVER_MAIN: 'true', DATABASE_URL: testUrl, ...env },
-        stdio: ['ignore', fs.openSync(logFile, 'w'), fs.openSync(logFile, 'a')],
-      });
-      children.push(child);
-      const exited = new Promise<number | null>((resolve) => child.on('exit', resolve));
-      return { child, exited };
-    }
     // timeout < lease×1000 は driver 起動時検証（EE 指摘 #2）。応答後ハングは fetch 時間外なので 1.5s で成立。
     // §8 式2: 4H ≤ L×1000（L=2s）なので heartbeat は 500ms に縮小。
     const child1 = spawnChild({ AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS: '4000', AGENTSTACK_STRATA_LEASE_SECONDS: '2', AGENTSTACK_STRATA_HEARTBEAT_MS: '500', AGENTSTACK_STRATA_TIMEOUT_MS: '1500', STRATA_HEALTH_PORT: '3103' });
@@ -362,6 +364,25 @@ async function run(
     assert.equal(await strataTick(cfg), true, 'tick resumes after release');
     await drain();
     assert.equal((await one('SELECT termination_evidence FROM sessions WHERE id = $1', [sessionId])).termination_evidence, 'strata_runtime_completed');
+  }
+
+  // ---------- S6b: kill switch 発動中の driver /health は 503（EE minor・監視可能） ----------
+  // プロセス存活 ≠ claim 進行。監視が kill switch 停止を検知できる health にする。
+  {
+    const killed = spawnChild({ AGENTSTACK_KILL_SWITCH: '1', STRATA_HEALTH_PORT: '3105' });
+    try {
+      const probe = async () => {
+        try { return await fetch('http://127.0.0.1:3105/health'); } catch { return null; }
+      };
+      await waitFor('killed driver health endpoint up', async () => (await probe()) !== null);
+      const res = await probe();
+      assert.equal(res?.status, 503, 'driver /health must report 503 while kill switch active');
+      const body = await res?.json() as Record<string, unknown>;
+      assert.equal(body.killSwitch, true, 'health body exposes killSwitch state');
+    } finally {
+      killed.child.kill('SIGTERM');
+      await killed.exited;
+    }
   }
 
   // ---------- S7: 同一応答に並列 tool_calls（先頭のみ提案・残り破棄・409 ループ禁止） ----------

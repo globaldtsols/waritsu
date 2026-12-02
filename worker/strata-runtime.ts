@@ -4,7 +4,8 @@
 //  - turn は「2 段 claim」: (1) turn 行に lease + claim_token を付けて取得 →
 //    (2) Provider 呼び出し → (3) token fence 付き commit。Provider 呼び出しを DB
 //    トランザクション（session advisory lock）内に置かない（長時間ロックで worker を
-//    止めないため）。lease 過期の in_progress は in_doubt 扱いで再クレーム可。
+//    止めないため）。lease 過期の in_progress は AUTO_RECLAIM=read 時かつ read effect
+//    のみ自動再クレーム。それ以外は人間判断待ち（runtime_lease_expired_awaiting_human）。
 //  - Tool は必ず人間の承認を経由（proposeToolCallLocked 経由）。driver は
 //    decisions を絶対に自動承認しない。1 turn あたり提案は 1 件のみ: 同一応答に
 //    並列 tool_calls が含まれても先頭のみ提案し、残りは台帳化せず events に記録。
@@ -22,13 +23,16 @@
 //  - turn 失敗時は session を waiting_input にして自動進行を止める。同じ turn を
 //    再実行できるが、人間が質問に回答するまで claim されない（自動再試行しない）。
 //  - kill switch: claim 前・commit 前にチェック。commit 前の結果は破棄し turn は
-//    in_progress のまま（lease 過期後 reclaim）。台帳は commit 時のみ（exactly-once）。
+//    in_progress のまま。自動復帰は AUTO_RECLAIM=read の read effect 過期分のみで、
+//    既定 off では復旧しない（runtime_lease_expired_awaiting_human を立てて人間待ち）。
+//    台帳は commit 時のみ（exactly-once）。
 //  - usage は観測値のみ台帳化（Provider が usage を返さない場合は行を作らない）。
 //
 // live 枠の outbox 処理（承認済み Tool 実行・終了コマンド）も本 driver が
 // processOne() を呼んで前進させる（worker/index.ts は mock 枠担当のまま）。
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
 import type { PoolClient } from 'pg';
 import { strataChat, strataModels, type StrataChatResult, type StrataMessage, type StrataToolSpec } from '../src/contracts/strata-client';
 import { proposeToolCallLocked, type ProposalResult } from '../src/domain/tool-proposal';
@@ -183,21 +187,97 @@ async function assertCommitFence(client: PoolClient, claim: ClaimedTurn): Promis
 }
 
 // fence 拒否時の唯一の台帳書込み（別 txn）。元 txn は ROLLBACK 済みで増分ゼロ。
+// Provider を実際に叩いた後の唯一の痕跡なので、失敗時は 1 回再試行し、最終失敗は
+// console.error で判別可能にする（EE 指摘: 握りつぶしで課金の証跡が消える事故防止）。
 async function recordCommitRejected(claim: ClaimedTurn): Promise<false> {
-  console.log(`Commit fence rejected (session=${claim.sessionId} turn=${claim.turn} epoch=${claim.epoch})`);
-  await withWorkerTransaction(async (client) => {
+  console.error(`Commit fence rejected (session=${claim.sessionId} turn=${claim.turn} epoch=${claim.epoch})`);
+  const insert = () => withWorkerTransaction(async (client) => {
     await client.query(
       `INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'runtime_commit_rejected', $2)`,
       [claim.sessionId, `turn ${claim.turn} の commit を epoch fence で拒否（lease 過期または takeover）。台帳増分ゼロ`],
     );
-  }).catch(() => undefined);
+  });
+  try {
+    await insert();
+  } catch (firstError) {
+    try {
+      await insert();
+    } catch (error) {
+      console.error('CRITICAL: runtime_commit_rejected の台帳書込みに 2 回失敗（Provider 支出の台帳痕跡が欠落）',
+        { session: claim.sessionId, turn: claim.turn, epoch: claim.epoch, firstError, error });
+    }
+  }
   return false;
+}
+
+// EE 指摘 major 対応: AUTO_RECLAIM=off（既定）または cap 到達で自動復帰不能な lease 過期
+// in_progress は、session が無言のまま停止する（fail-closed 自体は仕様）。fail-closed を
+// 維持したまま「沈黙」だけ消すため、(turn, epoch) あたり 1 回 session_events に公告する。
+// summary 重複排除で再実行安全（同一 tick 連続呼び出し・driver 複数でも 1 行に収束）。
+export async function announceLeaseExpiryAwaitingHuman(autoReclaim: RuntimeConfig['autoReclaim']): Promise<number> {
+  return withWorkerTransaction(async (client) => {
+    const result = await client.query(
+      `WITH expired AS (
+         SELECT t.session_id,
+                'turn ' || t.turn || ' epoch ' || t.lease_epoch ||
+                ': lease 過期で自動復帰不可（AUTO_RECLAIM=' || $1 || '）。自動継続せず人間判断待ち（runbook-rollback.md の診断 SQL 参照）' AS summary
+           FROM strata_turns t
+          WHERE t.state = 'in_progress' AND t.lease_until < clock_timestamp()
+            AND NOT ($1 = 'read' AND t.effect_class = 'read' AND t.reclaim_count < $2)
+       )
+       INSERT INTO session_events (session_id, event_type, summary)
+       SELECT x.session_id, 'runtime_lease_expired_awaiting_human', x.summary
+         FROM expired x
+        WHERE NOT EXISTS (
+          SELECT 1 FROM session_events e
+           WHERE e.session_id = x.session_id
+             AND e.event_type = 'runtime_lease_expired_awaiting_human'
+             AND e.summary = x.summary
+        )`,
+      [autoReclaim, RECLAIM_CAP_TURN],
+    );
+    return result.rowCount ?? 0;
+  });
 }
 
 // stage 1: クレーム（設計 §5.1/§5.2）。候補選定はロックなしの純集計クエリ、lease の
 // 実行時刻判定は DB 時計のみ（INV-5）。Provider 呼び出しはどの txn にも入れない。
-const RECLAIM_CAP_TURN = 2;    // 1 turn の reclaim 上限（§5.2。drill の FI-E02a と同値）
-const RECLAIM_CAP_SESSION = 4; // 1 session の reclaim 合計上限（§5.2）
+export const RECLAIM_CAP_TURN = 2;    // 1 turn の reclaim 上限（§5.2。drill の FI-E02a と同値）
+export const RECLAIM_CAP_SESSION = 4; // 1 session の reclaim 合計上限（§5.2）
+
+// lease を握っている主体（診断用・EE 指摘 minor）。クラッシュプロセスの特定に使う。
+export const LEASE_OWNER = `${hostname()}:${process.pid}:${randomUUID()}`;
+
+// §5.1 候補クエリの正典テキスト。drill（lease-fencing-check.ts）が ground truth として
+// 同一文を実行する（写しによる退行見逃し防止・EE 指摘 minor）。claimTurn は末尾に
+// LIMIT 1 を付して使う。$1=maxTurns $2=autoReclaim $3=RECLAIM_CAP_TURN $4=RECLAIM_CAP_SESSION
+export const LEASE_CANDIDATE_SQL = `SELECT se.id AS session_id, COALESCE(MAX(t.turn), 0) + 1 AS next_turn,
+        MAX(t.turn)  FILTER (WHERE t.state NOT IN ('completed', 'abandoned')) AS open_turn,
+        MAX(t.state) FILTER (WHERE t.state NOT IN ('completed', 'abandoned')) AS open_state
+   FROM sessions se JOIN agent_slots sl ON sl.slot_number = se.slot_number
+   LEFT JOIN strata_turns t ON t.session_id = se.id
+  WHERE se.released_at IS NULL AND se.state = 'running'
+    AND sl.enabled AND sl.provider = 'strata_onprem' AND sl.mode = 'live'
+  GROUP BY se.id
+ HAVING COUNT(*) FILTER (WHERE t.state IN ('completed', 'failed', 'superseded', 'abandoned')) < $1
+    AND COUNT(*) FILTER (WHERE t.state = 'in_doubt') = 0
+    AND COUNT(*) FILTER (WHERE t.state = 'in_progress' AND NOT (
+          $2 = 'read' AND t.effect_class = 'read'
+          AND t.lease_until < clock_timestamp() AND t.reclaim_count < $3)) = 0
+    AND (COUNT(*) FILTER (WHERE t.state = 'in_progress') = 0
+         OR COALESCE(SUM(t.reclaim_count), 0) < $4)
+  ORDER BY MIN(se.started_at)`;
+
+// §5.2 reclaim UPDATE の正典テキスト（drill の FI-E02a sub-2 が同一文を直接実行する）。
+// $1=session $2=turn $3=token $4=leaseSecs $5=deadlineSecs $6=capTurn $7=capSession $8=leaseOwner
+export const LEASE_RECLAIM_SQL = `UPDATE strata_turns SET lease_epoch = lease_epoch + 1, claim_token = $3, claimed_at = clock_timestamp(),
+        heartbeat_at = clock_timestamp(), lease_until = clock_timestamp() + make_interval(secs => $4::double precision),
+        attempt_deadline = clock_timestamp() + make_interval(secs => $5), reclaim_count = reclaim_count + 1,
+        lease_owner = $8, updated_at = clock_timestamp()
+  WHERE session_id = $1 AND turn = $2 AND state = 'in_progress' AND effect_class = 'read'
+    AND lease_until < clock_timestamp() AND reclaim_count < $6
+    AND (SELECT COALESCE(SUM(reclaim_count), 0) FROM strata_turns WHERE session_id = $1) < $7
+  RETURNING lease_epoch`;
 
 class SlotNotLiveAbort extends Error {
   constructor(readonly sessionId: string, readonly turn: number) {
@@ -207,23 +287,7 @@ class SlotNotLiveAbort extends Error {
 
 async function claimTurn(cfg: RuntimeConfig): Promise<ClaimedTurn | null> {
   const candidate = await workerQuery(
-    `SELECT se.id AS session_id, COALESCE(MAX(t.turn), 0) + 1 AS next_turn,
-            MAX(t.turn)  FILTER (WHERE t.state NOT IN ('completed', 'abandoned')) AS open_turn,
-            MAX(t.state) FILTER (WHERE t.state NOT IN ('completed', 'abandoned')) AS open_state
-       FROM sessions se JOIN agent_slots sl ON sl.slot_number = se.slot_number
-       LEFT JOIN strata_turns t ON t.session_id = se.id
-      WHERE se.released_at IS NULL AND se.state = 'running'
-        AND sl.enabled AND sl.provider = 'strata_onprem' AND sl.mode = 'live'
-      GROUP BY se.id
-     HAVING COUNT(*) FILTER (WHERE t.state IN ('completed', 'failed', 'superseded', 'abandoned')) < $1
-        AND COUNT(*) FILTER (WHERE t.state = 'in_doubt') = 0
-        AND COUNT(*) FILTER (WHERE t.state = 'in_progress' AND NOT (
-              $2 = 'read' AND t.effect_class = 'read'
-              AND t.lease_until < clock_timestamp() AND t.reclaim_count < $3)) = 0
-        AND (COUNT(*) FILTER (WHERE t.state = 'in_progress') = 0
-             OR COALESCE(SUM(t.reclaim_count), 0) < $4)
-      ORDER BY MIN(se.started_at)
-      LIMIT 1`,
+    `${LEASE_CANDIDATE_SQL} LIMIT 1`,
     [cfg.maxTurns, cfg.autoReclaim, RECLAIM_CAP_TURN, RECLAIM_CAP_SESSION],
   );
   if (!candidate.rowCount) return null;
@@ -258,12 +322,12 @@ async function claimTurn(cfg: RuntimeConfig): Promise<ClaimedTurn | null> {
       if (branch === 'new') {
         const inserted = await client.query(
           `INSERT INTO strata_turns (id, session_id, turn, state, claim_token, lease_epoch, claimed_at, lease_seconds,
-                                     heartbeat_at, lease_until, attempt_deadline, effect_class, model)
+                                     heartbeat_at, lease_until, attempt_deadline, effect_class, model, lease_owner)
            VALUES ($6, $1, $2, 'in_progress', $3, 1, clock_timestamp(), $4,
                    clock_timestamp(), clock_timestamp() + make_interval(secs => $8::double precision),
-                   clock_timestamp() + make_interval(secs => $5), 'read', $7)
+                   clock_timestamp() + make_interval(secs => $5), 'read', $7, $9)
            ON CONFLICT (session_id, turn) DO NOTHING RETURNING lease_epoch`,
-          [sessionId, targetTurn, token, leaseSecs, deadlineSecs, `${sessionId}:${targetTurn}`, cfg.model, leaseSecs],
+          [sessionId, targetTurn, token, leaseSecs, deadlineSecs, `${sessionId}:${targetTurn}`, cfg.model, leaseSecs, LEASE_OWNER],
         );
         if (!inserted.rowCount) return null; // 競合: 別 driver が先に作成（次 tick でやり直し）
         epoch = Number(inserted.rows[0].lease_epoch);
@@ -271,15 +335,8 @@ async function claimTurn(cfg: RuntimeConfig): Promise<ClaimedTurn | null> {
         // §5.2: read effect の lease 過期分のみ reclaim 可（DB 時計判定）。0 行は競合
         // takeover — リトライせず Provider を二度叩かない（FI-C01b）。
         const reclaimed = await client.query(
-          `UPDATE strata_turns SET lease_epoch = lease_epoch + 1, claim_token = $3, claimed_at = clock_timestamp(),
-                  heartbeat_at = clock_timestamp(), lease_until = clock_timestamp() + make_interval(secs => $4::double precision),
-                  attempt_deadline = clock_timestamp() + make_interval(secs => $5), reclaim_count = reclaim_count + 1,
-                  updated_at = clock_timestamp()
-            WHERE session_id = $1 AND turn = $2 AND state = 'in_progress' AND effect_class = 'read'
-              AND lease_until < clock_timestamp() AND reclaim_count < $6
-              AND (SELECT COALESCE(SUM(reclaim_count), 0) FROM strata_turns WHERE session_id = $1) < $7
-            RETURNING lease_epoch`,
-          [sessionId, targetTurn, token, leaseSecs, deadlineSecs, RECLAIM_CAP_TURN, RECLAIM_CAP_SESSION],
+          LEASE_RECLAIM_SQL,
+          [sessionId, targetTurn, token, leaseSecs, deadlineSecs, RECLAIM_CAP_TURN, RECLAIM_CAP_SESSION, LEASE_OWNER],
         );
         if (!reclaimed.rowCount) return null;
         epoch = Number(reclaimed.rows[0].lease_epoch);
@@ -293,10 +350,10 @@ async function claimTurn(cfg: RuntimeConfig): Promise<ClaimedTurn | null> {
         const retried = await client.query(
           `UPDATE strata_turns SET state = 'in_progress', lease_epoch = lease_epoch + 1, claim_token = $3, claimed_at = clock_timestamp(),
                   heartbeat_at = clock_timestamp(), lease_until = clock_timestamp() + make_interval(secs => $4::double precision),
-                  attempt_deadline = clock_timestamp() + make_interval(secs => $5), updated_at = clock_timestamp()
+                  attempt_deadline = clock_timestamp() + make_interval(secs => $5), lease_owner = $6, updated_at = clock_timestamp()
             WHERE session_id = $1 AND turn = $2 AND state IN ('failed', 'superseded')
             RETURNING lease_epoch`,
-          [sessionId, targetTurn, token, leaseSecs, deadlineSecs],
+          [sessionId, targetTurn, token, leaseSecs, deadlineSecs, LEASE_OWNER],
         );
         if (!retried.rowCount) return null;
         epoch = Number(retried.rows[0].lease_epoch);
@@ -513,7 +570,8 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
   if (hangMs > 0) await new Promise((resolve) => setTimeout(resolve, hangMs));
   if (killSwitchActive()) {
     console.log(`Kill switch active: discard uncommitted turn (session=${claim.sessionId} turn=${claim.turn})`);
-    return false; // turn は in_progress のまま → lease 過期後 reclaim
+    return false; // turn は in_progress のまま。AUTO_RECLAIM=read なら lease 過期後 reclaim、
+                  // off なら自動復帰しない → 主 loop の announce で人間判断待ちイベント記録
   }
   try {
     return await withWorkerTransaction(async (client) => {
@@ -744,7 +802,8 @@ async function main() {
       return;
     }
     const killed = killSwitchActive();
-    response.writeHead(200, { 'Content-Type': 'application/json' })
+    // kill switch 発動中は claim 停止状態 → 503（存活だが稼働不可を区別できる health にする）
+    response.writeHead(killed ? 503 : 200, { 'Content-Type': 'application/json' })
       .end(`{"running":${killed ? '"claiming_halted"' : 'true'},"killSwitch":${killed},"mode":"strata_runtime"}`);
   });
   healthServer.listen(Number(process.env.STRATA_HEALTH_PORT ?? 3102), '127.0.0.1');
@@ -762,6 +821,10 @@ async function main() {
       process.exit(1);
     }, cfg.tickDeadlineMs);
     try {
+      // lease 過期・自動復帰不可の turn を人間判断待ちイベントとして記録（EE major-1）。
+      // dedup 済みでなければ 1 行追加のみ。失敗しても claim 処理は止めない。
+      await announceLeaseExpiryAwaitingHuman(cfg.autoReclaim)
+        .catch((error) => console.error('lease expiry announce failed', error));
       if (killSwitchActive()) {
         if (!wasKilled) console.log('Kill switch active: strata claiming halted');
         wasKilled = true;

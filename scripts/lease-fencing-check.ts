@@ -8,6 +8,8 @@
 //   FI-E01b  : Provider 失敗経路（failTurn）も同じフェンス → failed 確定・interaction 作成ともにしない
 //   FI-E02a  : reclaim cap（turn 2 / session 4）到達で候補からも reclaim SQL も 0 行（INV-6）。
 //              abandoned の terminal 計上は候補クエリと enforceTurnLimit の別 assert（-3）
+//   FI-E03   : lease 過期で自動復帰不可の turn を runtime_lease_expired_awaiting_human で
+//              可視化（dedup・mode/effect 適否。EE major-1）
 //   CHECK    : §4.1 の strata_turns CHECK 境界（lease_seconds/lease_cols/deadline/epoch/effect_class）
 // FI-G01 の test hooks ゲート起動拒否は test:kill、FI-L09 は test:workflow、FI-L10 は test:runtime:strata が担う。
 // ⚠️ 偽バックエンドでの訓練であり、G3 実証の証拠ではない。
@@ -67,7 +69,7 @@ async function main() {
   try {
     await db.ensureDatabase();
     await run(db.query as Query, fake);
-    console.log('Lease fencing checks passed (FI-T01, FI-C01/C01a/C01b, FI-E01/E01b, FI-E02a, CHECK境界): claim 直列化と有界 lock、DB 時計だけ、commit・failTurn 双方の fence、reclaim cap、abandoned terminal を確認。');
+    console.log('Lease fencing checks passed (FI-T01, FI-C01/C01a/C01b, FI-E01/E01b, FI-E02a, FI-E03, CHECK境界): claim 直列化と有界 lock、DB 時計だけ、commit・failTurn 双方の fence、reclaim cap、abandoned terminal、lease 過期人間待ち announce を確認。');
   } finally {
     await fake.close().catch(() => undefined);
     await Promise.all([db.pool.end().catch(() => undefined), db.workerPool?.end().catch(() => undefined)]);
@@ -79,7 +81,8 @@ async function main() {
 }
 
 async function run(query: Query, fake: Fake) {
-  const { runtimeConfig, strataTick, enforceTurnLimit } = await import('../worker/strata-runtime');
+  const { runtimeConfig, strataTick, enforceTurnLimit, announceLeaseExpiryAwaitingHuman,
+    LEASE_CANDIDATE_SQL, LEASE_RECLAIM_SQL, RECLAIM_CAP_TURN, RECLAIM_CAP_SESSION } = await import('../worker/strata-runtime');
   const cfg = runtimeConfig();
   const one = async (text: string, values?: unknown[]) => (await query(text, values)).rows[0];
   const count = async (text: string, values?: unknown[]) => Number((await one(`SELECT COUNT(*)::int AS n FROM (${text}) q`, values)).n);
@@ -104,26 +107,12 @@ async function run(query: Query, fake: Fake) {
   }
   const release = (id: string) => query('UPDATE sessions SET released_at = NOW() WHERE id = $1', [id]);
 
-  // 正典 §5.1 候補クエリの写し（ground truth。LIMIT を外して全候補を返す）。
+  // 正典 §5.1 候補クエリ（driver から import・写しによる退行見逃し防止）を ground truth として
+  // LIMIT なしで全候補を返す。
   async function candidateRows(): Promise<Array<Record<string, any>>> {
     const result = await query(
-      `SELECT se.id AS session_id, COALESCE(MAX(t.turn), 0) + 1 AS next_turn,
-              MAX(t.turn)  FILTER (WHERE t.state NOT IN ('completed', 'abandoned')) AS open_turn,
-              MAX(t.state) FILTER (WHERE t.state NOT IN ('completed', 'abandoned')) AS open_state
-         FROM sessions se JOIN agent_slots sl ON sl.slot_number = se.slot_number
-         LEFT JOIN strata_turns t ON t.session_id = se.id
-        WHERE se.released_at IS NULL AND se.state = 'running'
-          AND sl.enabled AND sl.provider = 'strata_onprem' AND sl.mode = 'live'
-        GROUP BY se.id
-       HAVING COUNT(*) FILTER (WHERE t.state IN ('completed', 'failed', 'superseded', 'abandoned')) < $1
-          AND COUNT(*) FILTER (WHERE t.state = 'in_doubt') = 0
-          AND COUNT(*) FILTER (WHERE t.state = 'in_progress' AND NOT (
-                $2 = 'read' AND t.effect_class = 'read'
-                AND t.lease_until < clock_timestamp() AND t.reclaim_count < $3)) = 0
-          AND (COUNT(*) FILTER (WHERE t.state = 'in_progress') = 0
-               OR COALESCE(SUM(t.reclaim_count), 0) < $4)
-        ORDER BY MIN(se.started_at)`,
-      [cfg.maxTurns, 'read', 2, 4],
+      LEASE_CANDIDATE_SQL,
+      [cfg.maxTurns, 'read', RECLAIM_CAP_TURN, RECLAIM_CAP_SESSION],
     );
     return result.rows;
   }
@@ -364,17 +353,10 @@ async function run(query: Query, fake: Fake) {
     row = await one('SELECT lease_epoch FROM strata_turns WHERE session_id = $1 AND turn = 1', [session]);
     assert.equal(Number(row.lease_epoch), 3);
 
-    // sub-2: reclaim UPDATE（正典 §5.2）を直接呼んでも 0 行（epoch 不変）。
+    // sub-2: reclaim UPDATE（正典 §5.2 を driver から import）を直接呼んでも 0 行（epoch 不変）。
     const direct = await query(
-      `UPDATE strata_turns SET lease_epoch = lease_epoch + 1, claim_token = 'direct-cap-probe', claimed_at = clock_timestamp(),
-              heartbeat_at = clock_timestamp(), lease_until = clock_timestamp() + make_interval(secs => 2),
-              attempt_deadline = clock_timestamp() + make_interval(secs => 6), reclaim_count = reclaim_count + 1,
-              updated_at = clock_timestamp()
-        WHERE session_id = $1 AND turn = $2 AND state = 'in_progress' AND effect_class = 'read'
-          AND lease_until < clock_timestamp() AND reclaim_count < 2
-          AND (SELECT COALESCE(SUM(reclaim_count), 0) FROM strata_turns WHERE session_id = $1) < 4
-       RETURNING lease_epoch`,
-      [session, 1],
+      LEASE_RECLAIM_SQL,
+      [session, 1, 'direct-cap-probe', 2, 6, RECLAIM_CAP_TURN, RECLAIM_CAP_SESSION, 'drill-direct-probe'],
     );
     assert.equal(direct.rowCount, 0, 'FI-E02a-2: reclaim UPDATE 自身の cap で 0 行');
     assert.equal(Number((await one('SELECT lease_epoch FROM strata_turns WHERE session_id = $1 AND turn = 1', [session])).lease_epoch), 3);
@@ -410,6 +392,42 @@ async function run(query: Query, fake: Fake) {
     await release(session);
     await release(abandoned);
     await release(inDoubt);
+  }
+
+  // ============================================================ FI-E03: lease 過期人間待ち announce
+  // AUTO_RECLAIM=off（既定）で lease 過期 turn が暗黙に滞留するのを、session_events で
+  // 可視化する（EE major-1）。dedup・mode/effect 適否を検証する。
+  {
+    const announceCount = (id: string) =>
+      count(`SELECT 1 FROM session_events WHERE session_id = $1 AND event_type = 'runtime_lease_expired_awaiting_human'`, [id]);
+
+    // s1: 過期 external_write（どの mode でも自動復帰不可）→ 1 行、再実行で dedup。
+    const s1 = await craftSession(1, 86_400);
+    await craftTurn(s1, 1, { effect_class: "'external_write'" });
+    const wroteFirst = await announceLeaseExpiryAwaitingHuman('read');
+    assert.ok(wroteFirst >= 1, 'FI-E03: 過期 external_write を announce（この呼で 1 行以上）');
+    assert.equal(await announceCount(s1), 1, 'FI-E03: s1 の event はちょうど 1 行');
+    assert.equal(await announceLeaseExpiryAwaitingHuman('read'), 0, 'FI-E03: 再実行は dedup で 0 行');
+
+    // s2: 過期 read で reclaim 可（reclaim_count 0）→ read mode では announce しない。
+    const s2 = await craftSession(1, 87_000);
+    await craftTurn(s2, 1);
+    assert.equal(await announceLeaseExpiryAwaitingHuman('read'), 0, 'FI-E03: reclaim 可能な read は read mode で announce しない');
+    assert.equal(await announceCount(s2), 0);
+    // off mode なら read 過期も自動復帰不可 → announce される（summary に mode が入るため dedup は mode ごとに独立）。
+    const wroteOff = await announceLeaseExpiryAwaitingHuman('off');
+    assert.ok(wroteOff >= 1, 'FI-E03: off mode では read 過期も人間待ち');
+    assert.equal(await announceCount(s2), 1, 'FI-E03: s2 は off で 1 行（read では 0 のまま）');
+
+    // s3: cap 到達 read（reclaim_count = cap）→ 自動復帰不可 → read mode で 1 行（この呼の増分はちょうど 1）。
+    const s3 = await craftSession(1, 87_600);
+    await craftTurn(s3, 1, { reclaim_count: String(RECLAIM_CAP_TURN) });
+    assert.equal(await announceLeaseExpiryAwaitingHuman('read'), 1, 'FI-E03: cap 到達 read は自動復帰不可 → ちょうど 1 行');
+    assert.equal(await announceCount(s3), 1);
+
+    await release(s1);
+    await release(s2);
+    await release(s3);
   }
 
   // ============================================================ §4.1 CHECK 境界

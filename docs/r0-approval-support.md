@@ -133,7 +133,7 @@
 | AT | 検証点 | 現環境の状況（2026-11-27） |
 |---|---|---|
 | AT28 | AI 自己承認・actorId 偽装・stale/expired/consumed・Channel 側 Approve 拒否 | **部分**: 冪等キー衝突 409・expectedVersion 409 は統合スクリプトで確認済み（23505→409 のマッピング含む）。AI 自己承認拒否・actorId 偽装的な実装は未（認証が mock のため**現環境では成立させられない**。Q04 の認証実装と PH7/#11 に依存） |
-| AT29 | Optional Integration 無しで UC01/UC02 | **成立（2026-12-01 に明示試験を恒久記録）**: 全 e2e は API+Standard UI のみで完遂。「API 直呼び同一 Governance」も `npm run test:acceptance`（#62・進捗書第22弾）で負例込み（未登録 Tool・キー欠落・stale version・非承認者・replay）を CI 常時検証 |
+| AT29 | Optional Integration 無しで UC01/UC02 | **部分成立（2026-12-02）**: 全 e2e は API+Standard UI のみで完遂。明示試験 `npm run test:acceptance`（#62・進捗書第23弾）は**ブランチで実装済み**で、API 直呼び同一 Governance の負例込み（未登録 Tool・キー欠落・stale version・非承認者・replay）をローカル緑確認。**CI 常時検証は PR マージ後**（マージ・クローズをもって成立に格上げ） |
 | AT30 | Integration 停止・削除での Core 独立性 | **適用不能/未実施**: Optional Integration を未実装（存在しないものに依存しない＝現状は vacuous。実装時に必須検証） |
 | AT31 | Channel 同等 Governance／権限昇格拒否 | AT30 と同じ（未実施）。#11（PH7）で試験設計に組み込む |
 | AT32 | Credential/Subscription 無しで Core 動作・無効化で Safety Gate 維持 | 現行は全 feature が Core 内（vacuous pass 相当）。Integration 実装時に再定義 |
