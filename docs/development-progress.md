@@ -27,15 +27,15 @@
 |---|---|---|
 | G0 | **合格**（2026-11-27。但し書き: Must 全件レビュー未実施） | #63 |
 | G1 | **合格**（2026-11-27。残論点は Issue 管理） | #36（Gate 通過自体は阻塞しない） |
-| G2 | **通過判定 PO・CEO 承認待ち** | #62（保留項としての配置は指示書の提案・CTO・PO 承認待ち）、AT30〜AT32。#61 は 2026-12-02 実装マージ済み（PR #79。保留項からの解除可否は CTO・PO 承認に含まれる） |
-| G3 | **進行中** | #40・#36 |
+| G2 | **通過判定 PO・CEO 承認待ち** | #62（AT29 正式受け入れスクリプトはブランチ実装済み＝第22弾コミット `db5aa90`・レビューゲート待ち。配置は指示書の提案・CTO・PO 承認待ち）、AT30〜AT32。#61 は 2026-12-02 実装マージ済み（PR #79。保留項からの解除可否は CTO・PO 承認に含まれる） |
+| G3 | **進行中** | #40・#36（#36 は 2026-12-02 に Tier0 をブランチ実装済み＝第23弾・レビューゲート待ち。残＝設計の意思決定者承認と Tier1〜2） |
 | G4 | 未着手 | PH10 出口以降 |
 
 ### Showstopper 一覧（人間判定が必要）
 
 - **#40**: PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施・人間承認待ち。PH9 保留の解消条件）。2026-12-01: エンジニアリング側準備完了——live runtime driver・障害／drill ハーネス・runbook §6・スキルescalation-engineer-review を実装し fake バックエンドでのリハーサル全項目 green（第17弾）。PR #74 を作成し CTO 3 ラウンド／エスカレーションエンジニア 2 ラウンドのレビューゲートを指摘ゼロで通過、CI green。PO 承認により 2026-12-01 に squash マージ済み（PR #74）。実環境実施（本番エンドポイント＋人間証人＋PO 承認）は引き続き人間承認待ち
-- **#36**: 実行レベル lease／fencing 設計書が完成し CTO レビューゲート 3 ラウンドで指摘ゼロ APPROVE（第21弾 `docs/ph9-execution-lease-fencing-design.md`。本 PR で main へ追加。中身は**PO エージェントの模擬協議であり、Issue #36 出口条件の設計の意思決定者承認は未了。DR 番号未付与**）。残 Showstopper＝設計の意思決定者承認（人間 3 判断点 U1〜U3 を含む。reclaim 方針／double-effect 受容／可用性 SLO。PO 推奨 B/A/A を暫定適用中。PO 推奨では U1〜U3 のユーザー確認と意思決定者承認は併せて実施してよい。Limited preview 入口までに人間確認が必要）と Tier0〜2 の実装着手
-- **#62**: G2 通過判定の保留項（配置は指示書の提案＝CTO・PO 承認待ち）＋AT30〜AT32。#61 は 2026-12-02 実装・クローズ済み（PR #79・squash `76bc3fc`。G2 保留項からの解除可否は CTO・PO 承認に含まれる）
+- **#36**: 実行レベル lease／fencing 設計書が完成し CTO レビューゲート 3 ラウンドで指摘ゼロ APPROVE（第21弾 `docs/ph9-execution-lease-fencing-design.md`。本 PR で main へ追加。中身は**PO エージェントの模擬協議であり、Issue #36 出口条件の設計の意思決定者承認は未了。DR 番号未付与**）。残 Showstopper＝設計の意思決定者承認（人間 3 判断点 U1〜U3 を含む。reclaim 方針／double-effect 受容／可用性 SLO。PO 推奨 B/A/A を暫定適用中。PO 推奨では U1〜U3 のユーザー確認と意思決定者承認は併せて実施してよい。Limited preview 入口までに人間確認が必要）。2026-12-02: **Tier0 をブランチ実装済み**（red-first・FI-T01/C01/C01b/E01/E02a drill 含む。第23弾。レビューゲート待ち）。残 Showstopper は設計の意思決定者承認のまま。Tier1〜2 は承認後の実装継続事項
+- **#62**: G2 通過判定の保留項（配置は指示書の提案＝CTO・PO 承認待ち）＋AT30〜AT32。AT29 正式受け入れスクリプト（`npm run test:acceptance`）はブランチ実装済み（コミット `db5aa90`。レビューゲート待ち）。#61 は 2026-12-02 実装・クローズ済み（PR #79・squash `76bc3fc`。G2 保留項からの解除可否は CTO・PO 承認に含まれる）
 - **P13**: 判断値は 2026-11-30 に PO 承認済み（design.md §7 同日項）、承認値の実装（#68）の実装部は同日反映済み。残阻塞＝2026-12-11 稼働条件実測の結果確認のみ（通過をもって PH8 完了扱い保留解消）。#69（費用面）は後続で解消条件外
 - **#48**: IdP グループ→ロール→LLM 利用許可マッピング（PH10 入口条件）
 - **#63**: Must 全件の受入条件・検証方法レビューと人間承認（G0 但し書き）
@@ -57,7 +57,7 @@
 - フェーズ: **PH1〜PH7 完了**、**PH8／PH9 は実装・検証完了だが完了扱い保留**（PH8＝P13 は 2026-11-30 PO 承認済みで承認値の実装 #68 は同日実装部反映済み、2026-12-11 稼働条件実測が未了、PH9＝選定 runtime 契約試験実行中＝#40）。**PH10（M3 実ランタイムゲート）進行中（阻塞Issue #40）で入口条件未充足のため準備作業のみ先行**。#40 は G3 出口項目の実環境実施が**人間承認待ち**。IdP 連携（#48）までの過渡措置として管理者アカウント限定ログインを実装済み（第9弾）。→ [フェーズ計画](development-instructions.md)
 - ブランチ: `main` HEAD: squash コミット `76bc3fc`（PR #79＝第22弾＝Issue #61 HR13 承認取り消し（revoked）実装、2026-12-02T07:36:38Z マージ。その直前に squash `69d780e`＝PR #78（第21弾＝Issue #36 実行レベル lease／fencing 設計書）が 2026-12-01T05:43:31Z、さらにその前に squash `646ccbe`＝PR #77（第20弾＝PR #75/#76 マージ記録の追記と現在地追随）が 2026-12-01T02:40:18Z。マージ順序は #77→#78→#79、#76 以前は各弾のマージ記録に記載）。直近のマージ済み PR（マージ 2026-11-27〜12-02 のうち #52〜#79。欠番 #54/#59/#61/#62/#63/#68/#69 は Issue、#55 は削除済みで該当なし）: #52/#53/#56/#57/#58/#60/#64/#65/#66/#67/#70/#71/#72/#73/#74/#75/#76/#77/#78/#79（remote ブランチ削除済み）。
 - 直近の検証（2026-12-02・GitHub Actions）: `origin/main` HEAD `76bc3fc`（PR #79＝第22弾＝#61 実装。typecheck／unit／integration／build／e2e Chromium の単一ジョブ）は PR チェック run `46830775868` GREEN（2026-12-02T07:15:43Z 完了・チェック通過後にマージ）、マージ後 push run `46834075712` GREEN（2026-12-02T07:40:09Z 完了）。機能変更を伴う直近の完全検証＋本番モード実機 10 項目は第9弾に記録。
-- 未クローズの主要論点: **#36**（実行レベル lease／fencing トークン設計。第21弾の設計書を本 PR で main へ追加。PO エージェント決定＝模擬協議で意思決定者承認は未了。残は設計の意思決定者承認（U1〜U3 のユーザー確認を含む）と Tier0〜2 実装着手）、**#40**（PH10 実ランタイムゲート・人間承認待ち）、**#48**（IdP グループ→ロール→LLM 利用許可マッピング）、**#54**（E2E flake）、**#62**（AT29 標準 UI 非依存の正式受け入れテスト記録）、**#63**（Must 全件の受入条件・検証方法レビューと人間承認）、**#68**（P13 承認値の実装: 稼働上限の環境×作業種別条件化・Tool 呼出し回数 5 は 2026-11-30 実装部反映済み＝PR #71 マージ。残は 2026-12-11 稼働条件実測）、**#69**（クラウド LLM 月次予算 既定 10万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面）。旧列挙の #61（HR13 revoked 実装・AT28 補完）は 2026-12-02 クローズ済み（実装 PR #79 マージ・下表）、#59（図の用語是正・graphviz 要否実測・目視確認）は 2026-11-29T15:33:01Z クローズ済み（PO 確認済み・下表）、#5/#17/#25/#8/#11/#12 は 2026-11-27 にクローズ済み（下表）。
+- 未クローズの主要論点: **#36**（実行レベル lease／fencing トークン設計。第21弾の設計書を本 PR で main へ追加。PO エージェント決定＝模擬協議で意思決定者承認は未了。残は設計の意思決定者承認（U1〜U3 のユーザー確認を含む）。Tier0 は 2026-12-02 にブランチ実装済み（第23弾）・レビューゲート待ちで、Tier1〜2 は承認後）、**#40**（PH10 実ランタイムゲート・人間承認待ち）、**#48**（IdP グループ→ロール→LLM 利用許可マッピング）、**#54**（E2E flake）、**#62**（AT29 標準 UI 非依存の正式受け入れテスト記録。恒久スクリプトはブランチ実装済み（コミット `db5aa90`）・レビューゲート待ち）、**#63**（Must 全件の受入条件・検証方法レビューと人間承認）、**#68**（P13 承認値の実装: 稼働上限の環境×作業種別条件化・Tool 呼出し回数 5 は 2026-11-30 実装部反映済み＝PR #71 マージ。残は 2026-12-11 稼働条件実測）、**#69**（クラウド LLM 月次予算 既定 10万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面）。旧列挙の #61（HR13 revoked 実装・AT28 補完）は 2026-12-02 クローズ済み（実装 PR #79 マージ・下表）、#59（図の用語是正・graphviz 要否実測・目視確認）は 2026-11-29T15:33:01Z クローズ済み（PO 確認済み・下表）、#5/#17/#25/#8/#11/#12 は 2026-11-27 にクローズ済み（下表）。
 - スキル（`.github/skills/`。新スキル作成時はここへ登録行を追加する）: **`cto-agent-review/SKILL.md`**（CTO/PMO レビューゲート手順、PR #57）、**`pr-workflow/SKILL.md`**（PR 作成〜マージ・ブランチ削除手順、PR #58）、**`pmo-progress-doc/SKILL.md`**（PMO による進捗書維持手順＝サマリー・整合・レビュー反復、PR #65＝2026-11-30 マージ済み）、**`qa-engineer-review/SKILL.md`**（QA テストレビューゲート手順＝ミューテーション検証標準化、PR #72＝2026-11-30 マージ済み。同 PR で cto-agent-review／pmo-progress-doc／pr-workflow を磨き込み）、**`escalation-engineer-review/SKILL.md`**（エスカレーションエンジニアによる本番障害想定レビューゲート＝障害再現性・フェンシング・データ整合・証跡十分性、PR #74＝2026-12-01 マージ済み）。
 
 
@@ -67,7 +67,7 @@
 
 | Issue | 内容（要約） | 担当フェーズ |
 |---|---|---|
-| #36 | 実 runtime 接続向け実行レベル lease／fencing トークン設計（PH9/PH10・G3）。設計書を第21弾として本 PR で main へ追加（PO エージェント決定＝模擬協議。意思決定者承認は未了）。残＝設計の意思決定者承認（U1〜U3 のユーザー確認を含む）と Tier0〜2 実装着手 | PH9/PH10 |
+| #36 | 実 runtime 接続向け実行レベル lease／fencing トークン設計（PH9/PH10・G3）。設計書を第21弾として本 PR で main へ追加（PO エージェント決定＝模擬協議。意思決定者承認は未了）。残＝設計の意思決定者承認（U1〜U3 のユーザー確認を含む）。Tier0 は 2026-12-02 にブランチ実装済み（第23弾・FI drill 含む）・レビューゲート待ちで、Tier1〜2 は承認後 | PH9/PH10 |
 | #40 | PH10/M3 実ランタイムゲート: G3 出口項目の実環境実施（**人間承認待ち**。エンジニアリング側準備＝live driver・drill・runbook §6 は PR #74＝2026-12-01 マージ済みで手順書は整備済み（実施には本番エンドポイント設定・事前承認・人間立会いが必要）） | PH10（M3） |
 | #48 | IdP グループ→ロール→LLM（provider）利用許可マッピングの設計 | PH10 |
 | #54 | E2E flake: resilience.spec.ts の決策ダイアログ試験が CI で不定期に失敗（PR #49・commit `2194dac` でタイムアウト緩和、未完全解消） | CI 品質 |
@@ -1057,3 +1057,38 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 ### PR #79 マージ記録（新規追記 2026-12-02）
 
 - PR #79 = 第22弾の実装本体（Issue #61・7 ファイル）の squash コミット `76bc3fc9c0a3bc9859ff63831ad2137bd5b33cd5`、マージ 2026-12-02T07:36:38Z。Issue #61 クローズ。専有 remote ブランチ `tinaba-ph10-61-hr13-revocation` は削除済み。本弾（進捗書・README の更新 PR）のマージ記録は `pr-workflow` 慣例どおり第23弾で追記する（PR 番号の予測記入はしない）。
+
+## 第23弾：#36 実行レベル lease／fencing Tier0 実装（red-first）と e2e クリーン再走（2026-12-02）
+
+### 背景・依頼
+
+- 依頼元: tinaba（第22弾と同依頼の継続）。第21弾設計書 `docs/ph9-execution-lease-fencing-design.md` に従い、Tier0〜2 のうち **Tier0 のみ**実装した（設計の意思決定者承認＝人間 3 判断点 U1〜U3 は保留のまま着手可能な範囲。U1=B・`AGENTSTACK_STRATA_AUTO_RECLAIM` 既定 off の PO 推奨 B/A/A 暫定適用は変更しない）。Tier1〜2（heartbeat 更新・execution_attempts・sweeper・Idempotency-Key・agent_slots halt・breaker・ops コマンド・effect_intents・§14 監査）は設計承認後でなければ着手しない。
+
+### 実施
+
+- マイグレーション `db/migrations/011_execution_lease.sql`（新設・`src/server/db.ts` 登録）: 設計 §4.1 どおり `strata_turns` へ lease_epoch／heartbeat_at／lease_until／attempt_deadline／effect_class／reclaim_count を追加、CHECK 6 種の置換（state 語彙に in_doubt・abandoned を追加、lease_seconds 1〜3600、in_progress は lease 3 列必須、lease_until≤attempt_deadline）と partial index `strata_turns_lease_open`。既存行回填（read 宣言）も設計コメントどおり。`effect_class` 既定は fail-closed の external_write で、chat turn の claim が `'read'` を明示宣言。
+- ワーカー改修（`worker/strata-runtime.ts`）:
+  - 起動検証（§8）: `runtimeConfig` にサイジング数式（0<L·1000≤3600000、0<H かつ 4H≤L·1000、L·1000≤C、C≥4·provider_timeout+30000〔テストフックゲート時のみ timeout<C へ緩和〕、tick_deadline≥C+30000）。新規 env `AGENTSTACK_STRATA_HEARTBEAT_MS`（既定 10000）／`_ATTEMPT_DEADLINE_MS`（150000）／`_TICK_DEADLINE_MS`（180000）／`_AUTO_RECLAIM`（off|read・既定 off・不正値は起動時 reject）。lease 既定 40 秒は不変。
+  - 候補クエリ（§5.1 全文）: caps turn 2／session 4（INV-6）、abandoned 終端、in_doubt 除外、`AUTO_RECLAIM=read` のとき read クラスの lease 過期分のみ候補化（判定は DB 時計 `clock_timestamp()` のみ＝INV-5）。
+  - claim: session あたり `pg_advisory_xact_lock` で直列化し、同一 txn 内で epoch+1・lease 列書込み。reclaim/retry は §5.2 の WHERE（lease_until 過期＋reclaim cap）どおり。slot が claim 時点で live でなければ throw→ROLLBACK＋`runtime_claim_aborted_slot_not_live`。
+  - commit／settle／failTurn: lease_epoch＋DB 時計の二重フェンス。フェンス拒否は `CommitFenceRejected` で throw→ROLLBACK（台帳増分 0）とし、別 txn に `runtime_commit_rejected` を 1 行だけ残す（INV-1／INV-3）。turn は in_progress のまま（正当な reclaim 側が確定）。
+  - §9 フックゲート: `src/server/test-hooks.ts`（新設）に集中実装。AGENTSTACK 系テストフック env は `AGENTSTACK_ENABLE_TEST_HOOKS=1` でのみ有効。ゲートなしのフック env は起動 throw、ゲート on でも NODE_ENV=production または非 loopback BASE_URL なら起動拒否、faultInjection API のパラメータはゲートなしで 400。
+  - §10: worker 専用プール（statement_timeout 15s／lock_timeout 5s／idle_in_transaction_session_timeout 30s）を分離、`ensureDatabase` をプール外化。tick 超過検知は in-process watchdog（外部ファイルレベル watchdog は Tier1）。
+- drill・テスト:
+  - `scripts/lease-fencing-check.ts`＋`scripts/lease-fencing-child.ts`（新設・`npm run test:lease`・CI step 追加）: **FI-T01**（claim 中の advisory lock ハング→`lock_timeout`（55P03）で有界失敗・lock 待ち中 Provider 0 回・kill 後 claim txn ロールバック 0 行）、**FI-C01/C01a**（DB 時計で有効な lease は reclaim しない・Provider 0 回。過期 read turn は reclaim され epoch 2・reclaim_count 1・同一 tick で commit・Provider ちょうど 1 回）、**FI-C01b**（候補確定〜claim の割り込み窓で親が reclaim すると reclaim ちょうど 1 回・takeover された側の UPDATE 0 行・二重叩き禁止）、**FI-E01**（lease 過期後の commit fence 拒否→ROLLBACK・台帳／usage 増分 0・`runtime_commit_rejected` 1 件）、**FI-E02a**（reclaim cap turn 2／session 4 到達で候補からも reclaim SQL でも 0 行）、CHECK 境界。drill 次元は timeout 1s／L 2s／C 6s。
+  - 既存スイートへの追加: **FI-G01**（`test:kill`: ゲートなしフック env は起動拒否・faultInjection はゲートなし 400 で台帳書込み 0・ゲート on 起動時のみ監査 1 行）、**FI-L09**（`test:workflow`: 承認有効期限切れの消費試行は失敗確定）、**FI-L10=S13**（`test:runtime:strata`: 応答なし Provider を provider_timeout で失敗確定・質問 1 件・自動再試行なし。S3／S4／S9 を lease 対応へ更新）。
+  - `worker/strata-runtime.test.ts` に単体 14 件追加（config 数式境界・AUTO_RECLAIM 拒否・CHECK 境界）。
+- red-first: red 証拠コミット `23a7ce5`（vitest 12 failed〔例: expected 120 to be 40〕）→ 実装 green コミット `f1478ba`。CI は red を通さない（red はローカルログで証拠化）。
+- P12 前提の起票: 承認有効期限 `approval_ttl_minutes`（既定 240）・DB 時計判定・FI-L09d を **Issue #81** として登記。
+- ローカル Playwright Chromium headless shell の欠損復旧（下記検証結果）。
+
+### 検証結果
+
+- 全 CI 同等スイート green（typecheck・unit 61 件・test:integration・test:workflow〔FI-L09 含む〕・test:acceptance・test:interaction・test:events・test:fault・test:usage・test:contract・test:contract:strata〔未設定につき SKIPPED〕・test:kill〔FI-G01 含む〕・test:runtime:strata〔S1〜S13・FI-L10 含む〕・test:lease〔FI-T01／C01／C01a／C01b／E01／E02a 全 PASS〕）。
+- test:e2e: 第22弾後にローカルで 10 failed が再現したが、原因は Playwright Chromium バイナリ（chromium_headless_shell-1194）のローカルキャッシュ欠損でありコード不退行ではないと特定。復旧後、本弾ツリーで **10 passed（37.7s）** を確認。
+- 設計からの逸脱（意思決定者承認時の確認事項）: (1) Tier0 は heartbeat 更新者を持たないため lease は claim 時 L 秒固定（fail-closed。延長は §5.3 の Tier1）、(2) watchdog は in-process のみ（外部ファイルレベル watchdog は Tier1）、(3) 追加テストフック IN_CLAIM／AFTER_CANDIDATE（§9 ゲート配下）、(4) `AUTO_RECLAIM` 空文字は off とみなす、(5) fence 喪失時は `CommitFenceRejected` で throw し turn は in_progress のまま正当 reclaim に委ねる。
+
+### ゲート判定
+
+- CTO→QA→エスカレーション→PMO のレビューゲートを指摘ゼロになるまで反復し、通過後に PR 作成（レビュー明細は PR 本文が正本）。**#36 は Tier0 実装ではクローズしない**（設計の意思決定者承認＝U1〜U3 と Tier1〜2 が残るため PR 本文は "Relates to #36"）。PR は作成のみでマージしない（マージは人間の承認ゲート）。#40 実環境実施・Limited preview 立会い等の人間承認ゲートはそのまま残る（エージェントは代行しない）。マージ記録は `pr-workflow` 慣例どおり PR マージ後に後弾で追記（PR 番号の予測記入はしない）。
+>>>>>>> b1d043f (docs(progress): 第23弾 #36 Tier0 実装と e2e クリーン再走の記録)
