@@ -136,11 +136,24 @@ type UsageSummary = {
   avgWaitSeconds: number | null;
   activeSeconds: number;
 };
+// HR13（#61）: 承認済み・未実行の承認。実行前に取り消し可能な項目。
+type Approval = {
+  id: string;
+  toolCallId: string;
+  toolName: string;
+  actionDigest: string;
+  interactionId: string;
+  slotNumber: number;
+  roleLabel: string;
+  taskTitle: string | null;
+  expiresAt: string;
+};
 type DashboardData = {
   mode: string;
   identity: string;
   slots: Slot[];
   interactions: Interaction[];
+  approvals: Approval[];
   events: TimelineEvent[];
   audits: AuditEvent[];
   tasks: Task[];
@@ -252,9 +265,12 @@ export function Dashboard() {
   // 選択中の項目はサーバー側データから常に引き直す。失敗時の再取得で expectedVersion 等の陳腐化を防ぐ。
   const activeInteraction = data?.interactions.find((item) => item.id === activeInteractionId) ?? null;
   const activeSlot = data?.slots.find((item) => item.slotNumber === activeSlotNumber) ?? null;
+  const [activeApprovalId, setActiveApprovalId] = useState<string | null>(null);
+  const activeApproval = data?.approvals.find((item) => item.id === activeApprovalId) ?? null;
   const [selectedOption, setSelectedOption] = useState('');
   const [writtenAnswer, setWrittenAnswer] = useState('');
   const [decisionReason, setDecisionReason] = useState('');
+  const [revokeReason, setRevokeReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -436,6 +452,31 @@ export function Dashboard() {
     if (accepted) setActiveInteractionId(null);
   }
 
+  // HR13（#61）: 実行前なら承認を取り消せる。開くときに失敗再試行（pendingIntent）から理由を復元する。
+  function openApprovalRevocation(approval: Approval) {
+    const path = `/api/v1/approvals/${approval.id}/revocations`;
+    const intent = pendingIntent.current;
+    let saved: { reason?: unknown } | null = null;
+    if (intent && intent.path === path) {
+      try {
+        saved = JSON.parse(intent.body) as { reason?: unknown };
+      } catch {
+        saved = null;
+      }
+    }
+    setRevokeReason(typeof saved?.reason === 'string' ? saved.reason : '');
+    setActiveApprovalId(approval.id);
+  }
+
+  async function submitRevoke(approval: Approval) {
+    const accepted = await submitAction(
+      `/api/v1/approvals/${approval.id}/revocations`,
+      { reason: revokeReason },
+      '承認を取り消しました。対象Toolは実行されません。',
+    );
+    if (accepted) setActiveApprovalId(null);
+  }
+
   const activeCount = data?.slots.filter((slot) => slot.session !== null).length ?? 0;
   const pendingCount = data?.interactions.length ?? 0;
   const queuedCount = data?.tasks.filter((task) => task.status === 'queued').length ?? 0;
@@ -517,6 +558,12 @@ export function Dashboard() {
                   {data.interactions.map((interaction) => <InteractionCard key={interaction.id} interaction={interaction} onOpen={openInteraction} />)}
                 </div>
               ) : <div className="empty-state">対応が必要な項目はありません。</div>}
+              {!!data?.approvals.length && (
+                <div className="queue-list" style={{ marginTop: 13 }}>
+                  <p className="section-subtitle">承認済み・実行前の Tool。実行が始まる前なら取り消せます（HR13）。</p>
+                  {data.approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} onOpen={openApprovalRevocation} />)}
+                </div>
+              )}
             </section>
           )}
 
@@ -574,6 +621,14 @@ export function Dashboard() {
         onDecision={submitDecision}
         busy={busy}
       />}
+      {activeApproval && <RevokeDialog
+        approval={activeApproval}
+        reason={revokeReason}
+        onReason={setRevokeReason}
+        onClose={() => setActiveApprovalId(null)}
+        onSubmit={() => { void submitRevoke(activeApproval); }}
+        busy={busy}
+      />}
       {activeSlot && <SessionDialog
         slot={activeSlot}
         events={data?.events.filter((event) => event.sessionId === activeSlot.session?.id) ?? []}
@@ -621,6 +676,56 @@ function InteractionCard({ interaction, onOpen }: { interaction: Interaction; on
         </button>
       </div>
     </article>
+  );
+}
+
+function ApprovalCard({ approval, onOpen }: { approval: Approval; onOpen: (value: Approval) => void }) {
+  return (
+    <article className="queue-item">
+      <div className="queue-icon"><ShieldCheck size={16} /></div>
+      <div className="queue-copy">
+        <div className="queue-title-row"><h3 className="queue-title">{approval.toolName}</h3><span className="kind-label">取り消し可能</span></div>
+        <div className="queue-meta"><span>枠 {String(approval.slotNumber).padStart(2, '0')} · {approval.roleLabel}</span><span>{approval.taskTitle ?? 'タスク未割当'}</span><span>承認 digest {approval.actionDigest.slice(0, 12)}</span></div>
+        <p className="queue-prompt">承認済みですが、まだ実行されていません。実行前に取り消すことができます。</p>
+      </div>
+      <div className="queue-action">
+        <button className="button danger" onClick={() => onOpen(approval)}>取り消す<ChevronRight size={13} /></button>
+      </div>
+    </article>
+  );
+}
+
+function RevokeDialog({ approval, reason, onReason, onClose, onSubmit, busy }: {
+  approval: Approval;
+  reason: string;
+  onReason: (value: string) => void;
+  onClose: () => void;
+  onSubmit: () => void;
+  busy: boolean;
+}) {
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="revoke-dialog-title">
+        <div className="dialog-header"><div><h2 className="dialog-title" id="revoke-dialog-title">承認の取り消し</h2><p className="dialog-subtitle">{approval.toolName} · 承認 digest {approval.actionDigest.slice(0, 12)}</p></div><button className="icon-button" aria-label="閉じる" onClick={onClose}><X size={15} /></button></div>
+        <div className="dialog-body">
+          <p className="dialog-prompt">取り消すと対象の Tool 実行は拒否として記録され、実行されません。取り消しは承認者本人のみ行えます。</p>
+          <div className="detail-list">
+            <div className="detail-row"><span className="detail-label">Tool呼び出し</span><span className="detail-value">{approval.toolCallId}</span></div>
+            <div className="detail-row"><span className="detail-label">対象Task</span><span className="detail-value">{approval.taskTitle ?? '未割当'}</span></div>
+            <div className="detail-row"><span className="detail-label">承認期限</span><span className="detail-value">{formatTime(approval.expiresAt)} · Asia/Tokyo</span></div>
+          </div>
+          <div style={{ marginTop: 17 }}>
+            <label className="field-label" htmlFor="revoke-reason">取り消し理由（必須）</label>
+            <textarea id="revoke-reason" className="textarea" value={reason} onChange={(event) => onReason(event.target.value)} placeholder="取り消しの根拠" maxLength={1000} />
+            <p className="dialog-note">理由は監査イベントに記録されます。実行が始まった後の取り消しは拒否されます。</p>
+          </div>
+        </div>
+        <div className="dialog-footer dialog-footer-spread">
+          <button className="button" onClick={onClose} disabled={busy}>キャンセル</button>
+          <button className="button danger" onClick={onSubmit} disabled={busy || reason.trim() === ''}><X size={13} />取り消しを確定</button>
+        </div>
+      </section>
+    </div>
   );
 }
 

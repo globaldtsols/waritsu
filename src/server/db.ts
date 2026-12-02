@@ -52,6 +52,7 @@ async function initializeDatabase(): Promise<void> {
     { version: '007_child_agent_isolation', file: 'migrations/007_child_agent_isolation.sql' },
     { version: '008_p13_approved_limits', file: 'migrations/008_p13_approved_limits.sql' },
     { version: '009_strata_runtime', file: 'migrations/009_strata_runtime.sql' },
+    { version: '010_hr13_revoked', file: 'migrations/010_hr13_revoked.sql' },
   ];
   const migrationClient = await pool.connect();
   try {

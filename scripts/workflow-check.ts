@@ -21,7 +21,7 @@ async function main() {
   const { pool, query } = await import('../src/server/db');
   try {
     await run(query);
-    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
+    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, approval revocation (HR13), outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -46,6 +46,8 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
     answer: (await import('../src/app/api/v1/interactions/[id]/answers/route')).POST,
     interactionDecision: (await import('../src/app/api/v1/interactions/[id]/decisions/route')).POST,
     reconcile: (await import('../src/app/api/v1/tool-calls/[id]/reconcile/route')).POST,
+    revoke: (await import('../src/app/api/v1/approvals/[id]/revocations/route')).POST,
+    dashboard: (await import('../src/app/api/v1/dashboard/route')).GET,
     defineAgent: (await import('../src/app/api/v1/agent-definitions/route')).POST,
     activate: (await import('../src/app/api/v1/agent-definitions/[id]/activate/route')).POST,
   };
@@ -190,6 +192,70 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
     assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [extra.body.toolCallId])).state, 'succeeded');
   }
   assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: ticketArgs })).status, 409, 'the pinned tool call limit (P13 approved: 5) is enforced');
+
+  // HR13（Issue #61 / AT28）: 承認済み・実行前の Tool 実行を取り消しできる。
+  // 上限検証は完了済みなので、以降の取り消し検証が続行できるよう上限を持ち上げる。
+  await query('UPDATE agent_definition_versions SET max_tool_calls = 12 WHERE id = (SELECT agent_definition_version_id FROM sessions WHERE id = $1)', [sessionId]);
+
+  const consumedApproval = await one('SELECT id FROM tool_approvals WHERE tool_call_id = $1', [proposal.body.toolCallId]);
+  assert.equal((await call(routes.revoke, consumedApproval.id, { reason: '実行済みは取り消せない' })).status, 409, 'consumed approvals cannot be revoked');
+
+  const revocable = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'done', comment: '取り消し確認' } });
+  assert.equal(revocable.status, 201);
+  assert.equal((await call(routes.interactionDecision, revocable.body.interactionId, { expectedVersion: 1, decision: 'allow' })).status, 202);
+  const liveApprovalId = (await one('SELECT id FROM tool_approvals WHERE tool_call_id = $1', [revocable.body.toolCallId])).id;
+  const dashBefore = await (await routes.dashboard(new Request('http://localhost/api/v1/dashboard'))).json();
+  assert.ok(dashBefore.approvals.some((item: { id: string }) => item.id === liveApprovalId), '実行前の承認はダッシュボードに取り消し可能として並ぶ');
+
+  const revokeKey = randomUUID();
+  const revoked = await call(routes.revoke, liveApprovalId, { reason: '方針変更により実行を止める' }, revokeKey);
+  assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
+  assert.equal(revoked.body.state, 'revoked');
+  await drain();
+  const revokedCall = await one('SELECT state, result FROM tool_calls WHERE id = $1', [revocable.body.toolCallId]);
+  assert.equal(revokedCall.state, 'rejected');
+  assert.equal(revokedCall.result.reason, 'approval_revoked');
+  assert.equal((await one("SELECT status FROM mock_tickets WHERE ticket_id = 'DEMO-102'")).status, 'open', '取り消した承認はチケットへ副作用を残さない');
+  assert.equal((await one('SELECT state FROM interaction_requests WHERE id = $1', [revocable.body.interactionId])).state, 'revoked');
+  assert.equal((await one("SELECT COUNT(*)::int AS count FROM commands WHERE interaction_id = $1 AND state = 'failed'", [revocable.body.interactionId])).count, 1, 'キューに残った allow コマンドは failed で終了する');
+  assert.equal((await one('SELECT COUNT(*)::int AS count FROM outbox WHERE status = \'pending\'')).count, 0, '取り消し後に自動再送されない');
+  assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'running', '取り消し後もセッションは待機せず再開する');
+  const revokeAudit = await one("SELECT details FROM audit_events WHERE action = 'approval_revoked' AND target_id = $1", [liveApprovalId]);
+  assert.equal(revokeAudit.details.reason, '方針変更により実行を止める');
+  assert.equal(revokeAudit.details.toolCallId, revocable.body.toolCallId);
+  const dashAfter = await (await routes.dashboard(new Request('http://localhost/api/v1/dashboard'))).json();
+  assert.ok(!dashAfter.approvals.some((item: { id: string }) => item.id === liveApprovalId), '取り消した承認は再消去される');
+
+  const replayRevoke = await call(routes.revoke, liveApprovalId, { reason: '方針変更により実行を止める' }, revokeKey);
+  assert.equal(replayRevoke.status, 200, '同じ Idempotency-Key の再送は Replay として成功');
+  assert.equal(replayRevoke.body.replayed, true);
+  assert.equal((await call(routes.revoke, liveApprovalId, { reason: '別のキーで再取り消し' })).status, 409, '別キーの再取り消しは拒否');
+  assert.equal((await call(routes.revoke, liveApprovalId, {})).status, 422, '取り消しには理由が必須');
+  const noKeyResponse = await routes.revoke(new Request('http://localhost/api/v1/approvals/x/revocations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'キー無し' }),
+  }), { params: Promise.resolve({ id: liveApprovalId }) });
+  assert.equal(noKeyResponse.status, 422, 'Idempotency-Key 無しは拒否');
+  assert.equal((await call(routes.revoke, 'approval-not-found', { reason: '存在しない' })).status, 404, '存在しない承認は 404');
+
+  const denied = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-101', status: 'in_progress', comment: 'deny 検証' } });
+  assert.equal(denied.status, 201);
+  await call(routes.interactionDecision, denied.body.interactionId, { expectedVersion: 1, decision: 'deny', reason: '不要' });
+  await drain();
+  const deniedApproval = await one('SELECT id FROM tool_approvals WHERE tool_call_id = $1', [denied.body.toolCallId]);
+  assert.equal((await call(routes.revoke, deniedApproval.id, { reason: 'deny は取り消せない' })).status, 409, 'deny の承認は取り消せない');
+
+  // 承認者以外の取り消し試行は 403（セッション Cookie はモックフォールバックより優先される）。
+  process.env.AGENTSTACK_SESSION_SECRET = 'workflow-check-session-secret-0123456789ab';
+  const { signSession, SESSION_COOKIE_NAME } = await import('../src/server/auth');
+  const operatorToken = signSession({ id: 'operator-1', role: 'operator' });
+  const operatorResponse = await routes.revoke(new Request('http://localhost/api/v1/approvals/x/revocations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID(), Cookie: `${SESSION_COOKIE_NAME}=${operatorToken}` },
+    body: JSON.stringify({ reason: 'operator では取り消せない' }),
+  }), { params: Promise.resolve({ id: consumedApproval.id }) });
+  assert.equal(operatorResponse.status, 403, '非承認者の取り消しは拒否');
 
   assert.equal((await call(routes.complete, sessionId, {})).status, 202);
   await drain();

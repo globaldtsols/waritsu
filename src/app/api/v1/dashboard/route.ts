@@ -157,6 +157,30 @@ export async function GET(request: Request) {
         authorType: row.author_type,
         createdAt: row.created_at,
       })),
+      // HR13（#61）: 承認済み・未実行（消費済みでも取り消し済みでもない）の承認。取り消し操作の対象。
+      approvals: (await query(`
+        SELECT ta.id, ta.tool_call_id, ta.action_digest, ta.expires_at, ir.id AS interaction_id,
+          tc.tool_name, se.slot_number, sl.label AS role_label, t.title AS task_title
+        FROM tool_approvals ta
+        JOIN tool_calls tc ON tc.id = ta.tool_call_id
+        JOIN interaction_requests ir ON ir.id = ta.interaction_id
+        JOIN sessions se ON se.id = tc.session_id
+        JOIN agent_slots sl ON sl.slot_number = se.slot_number
+        LEFT JOIN tasks t ON t.id = se.task_id
+        WHERE ta.decision = 'allow' AND ta.consumed_at IS NULL AND ta.revoked_at IS NULL
+          AND tc.state = 'approval_pending'
+        ORDER BY ta.created_at DESC
+      `)).rows.map((row) => ({
+        id: row.id,
+        toolCallId: row.tool_call_id,
+        toolName: row.tool_name,
+        actionDigest: row.action_digest,
+        interactionId: row.interaction_id,
+        slotNumber: Number(row.slot_number),
+        roleLabel: row.role_label,
+        taskTitle: row.task_title,
+        expiresAt: row.expires_at,
+      })),
       toolCalls: (await query(`
         SELECT id, session_id, tool_name, arguments, action_digest, state, created_at
         FROM tool_calls
