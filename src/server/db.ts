@@ -67,7 +67,9 @@ export async function withWorkerTransaction<T>(operation: (client: PoolClient) =
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    // EE R6 major: ROLLBACK 自身の例外（ECONNRESET 等）で元の例外をマスクしない。
+    // COMMIT 失敗の元 SQLSTATE（in-doubt の合図）が呼び出し側へ届くことが重要。
+    await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
     client.release();

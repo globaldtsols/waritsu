@@ -116,12 +116,19 @@ npm run worker:strata
   fence 不具合と誤読して監査なしの手書き `strata_turns` UPDATE を走らせないこと（上の暫定手順を使う）。
 - **EE R5: commit txn が DB エラーで死ぬ経路（Provider 応答確定＝課金発生済み）**は
   `session_events.event_type='runtime_commit_db_error'` がちょうど 1 行残る（error code と
-  「観測 usage …（台帳未計上）」付き・drill FI-C02）。自動再試行はしない（turn は in_progress のまま、
-  loop は backoff を続ける）。運用上の注意: **usage_records に該当 row が無いことを
+  「観測 usage …（台帳未計上）」付き・drill FI-C02）。**EE R6 で failTurn txn が死ぬ経路**も
+  `runtime_fail_turn_db_error` として対に痕跡を残す（drill FI-C03）。自動再試行はしない
+  （turn は in_progress のまま、loop は backoff を続ける）。運用上の注意:
+  ① イベントの summary は「**台帳増分未確認**」— COMMIT 応答喪失（サーバ側ではコミット済み）の
+  in-doubt 窓があるため、**必ず診断 SQL（下記）で `strata_turns`/`usage_records` の実状態を確認
+  してから**再実行・abandon を判断すること（確認なしの再実行は Provider 二重課金・Tool 提案
+  二重登録を招き得る）。② code が SQLSTATE 以外（`ECONNRESET` 等や非 DB 注記付き）の場合は
+  Postgres ではなくアプリ/プール側の異常を疑うこと。③ **usage_records に該当 row が無いことを
   「Provider 未実行」の証拠にしないこと** — commit 前に殺される窓（DB エラー・watchdog exit(1)・
-  SIGKILL）では台帳は空のまま Provider 側だけ課金され得る。課金突合の正は Provider 側の請求であり、
-  この窓を含む請求突合訓練を本番投入前に推奨する（プロセス外からの SIGKILL では
-  runtime_commit_db_error も残らない点に注意）。
+  SIGKILL・**kill switch 破棄**）では台帳は空のまま Provider 側だけ課金され得る。kill switch 破棄は
+  台帳痕跡がなく、driver stdout に観測 usage 付きで 1 行出るだけ（EE R6・log rotation で消え得る）。
+  課金突合の正は Provider 側の請求であり、この窓を含む請求突合訓練を本番投入前に推奨する
+  （プロセス外からの SIGKILL では runtime_commit_db_error も残らない点に注意）。
 
 ### lease 過期 turn の診断 SQL
 

@@ -243,21 +243,33 @@ async function recordCommitRejected(claim: ClaimedTurn, result?: StrataChatResul
   return false;
 }
 
-// EE R5 major: Provider 応答確定後（課金発生済み）の commit txn が DB エラー
+// EE R5 major: Provider 応答確定後（課金発生済み）の txn が DB エラー
 // （lock_timeout 55P03 / statement_timeout 57014 / Postgres 再起動等）で死ぬと、
 // これまで stderr だけで台帳に痕跡がなかった（watchdog exit(1) も同様）。「Provider を
-// 実行したのに provider_calls が空」を運用側が疑うしかない事故を避けるため、
-// runtime_commit_db_error を有界に 1 行（観測 usage 付き）残してから再 throw する
-// （自動再試行はしない — loop の backoff に委ねる）。code は dedup 安定値。
-async function recordCommitDbError(claim: ClaimedTurn, result: StrataChatResult | undefined, error: unknown): Promise<void> {
-  const code = (error as { code?: string } | undefined)?.code ?? 'unknown';
-  console.error(`Commit txn DB error (session=${claim.sessionId} turn=${claim.turn} epoch=${claim.epoch} code=${code})`);
+// 実行したのに台帳が空」を運用側が疑うしかない事故を避けるため、有界に 1 行
+// （観測 usage 付き）残してから再 throw する（自動再試行はしない — loop の backoff に委ねる）。
+// EE R6 major: failTurn txn が死ぬ経路も同じ被害型のため phase で両経路をカバーする。
+// EE R6 major: COMMIT は ACK 喪失（in-doubt）であり得るので増分は「未確認」と正直に書く。
+async function recordCommitDbError(
+  claim: ClaimedTurn,
+  result: StrataChatResult | undefined,
+  error: unknown,
+  phase: 'commit' | 'failTurn' = 'commit',
+): Promise<void> {
+  const rawCode = (error as { code?: string } | undefined)?.code;
+  const code = rawCode ?? 'unknown';
+  // EE R6 minor: SQLSTATE は英数字 5 文字。それ以外（ECONNRESET・JS バグ・プール例外）は
+  // DB 由来でない可能性がある。運用が DB だけ疑って実バグを見落とさないよう明記する。
+  const nonDbNote = rawCode !== undefined && /^[0-9A-Za-z]{5}$/.test(rawCode) ? '' : '（code は SQLSTATE 以外 — DB 由来でない可能性あり）';
+  const label = phase === 'commit' ? 'commit txn' : 'failTurn txn';
+  const eventType = phase === 'commit' ? 'runtime_commit_db_error' : 'runtime_fail_turn_db_error';
+  console.error(`${label} DB error (session=${claim.sessionId} turn=${claim.turn} epoch=${claim.epoch} code=${code})`);
   await recordBoundedLedgerEvent({
     sessionId: claim.sessionId,
-    eventType: 'runtime_commit_db_error',
+    eventType,
     summary:
-      `turn ${claim.turn} epoch ${claim.epoch}: commit txn が DB エラー（code ${code}）で失敗。台帳増分ゼロ${usageNoteOf(result)}`,
-    criticalMessage: 'CRITICAL: runtime_commit_db_error の台帳書込みに 2 回失敗（Provider 支出の台帳痕跡が欠落）',
+      `turn ${claim.turn} epoch ${claim.epoch}: ${label} がエラー（code ${code}）で失敗${nonDbNote}。台帳増分未確認（COMMIT 応答喪失の可能性あり — runbook の診断 SQL で strata_turns/usage_records を確認）${usageNoteOf(result)}`,
+    criticalMessage: `CRITICAL: ${eventType} の台帳書込みに 2 回失敗（Provider 支出の台帳痕跡が欠落）`,
     context: { session: claim.sessionId, turn: claim.turn, epoch: claim.epoch, code },
   });
 }
@@ -587,6 +599,13 @@ async function failTurn(claim: ClaimedTurn, cfg: RuntimeConfig, reason: string, 
   try {
     return await withWorkerTransaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [claim.sessionId]);
+      // テスト専用フック: failTurn txn も同様に殺却し（EE R6 major・drill FI-C03）、
+      // runtime_fail_turn_db_error 痕跡が観測 usage 付きで 1 行残ることを検証する。
+      // ゲート無しでは必ず undefined（test-hooks.ts 中央ゲート）。
+      const failFailTurn = hookValue('AGENTSTACK_STRATA_TEST_FAIL_IN_FAILTURN');
+      if (failFailTurn !== undefined) {
+        throw Object.assign(new Error(`test hook: failTurn txn failed (${failFailTurn})`), { code: failFailTurn });
+      }
       // 失敗確定も commit と同じフェンスを通す（§5.1「commit・settle・failTurn」/ 受け入れ b）。
       // lease 失効済み zombie driver の failed settle / usage / Provider 発 interaction 作成を許さない。
       // 拒否はここで吸収して false を返す（strataTick の catch 経路から throw させない）。
@@ -617,6 +636,18 @@ async function failTurn(claim: ClaimedTurn, cfg: RuntimeConfig, reason: string, 
   }
 }
 
+// EE R6 major: failTurn txn が DB エラーで死ぬと commit txn と同じ被害型（Provider 支出
+// 済み・台帳痕跡なし）になる。commit 分支と対に痕跡を台帳へ残してから再 throw する
+// （CommitFenceRejected は failTurn 内で吸収済みなのでここへは DB 系エラーだけ届く）。
+async function failTurnTraced(claim: ClaimedTurn, cfg: RuntimeConfig, reason: string, result?: StrataChatResult): Promise<boolean> {
+  try {
+    return await failTurn(claim, cfg, reason, result);
+  } catch (error) {
+    await recordCommitDbError(claim, result, error, 'failTurn');
+    throw error;
+  }
+}
+
 export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<boolean> {
   if (killSwitchActive()) return false;
   const claim = await claimTurn(cfg);
@@ -626,14 +657,17 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
   try {
     result = await strataChat(cfg, messages, { tools: RUNTIME_TOOLS, toolChoice: 'auto', timeoutMs: cfg.timeoutMs });
   } catch (error) {
-    return failTurn(claim, cfg, classifyError(error));
+    return failTurnTraced(claim, cfg, classifyError(error));
   }
   // テスト専用フック: Provider 応答後・commit 前にハングさせ、強制終了で
   // 台帳が commit されないこと（exactly-once）と再クレーム後の再開を検証する。
   const hangMs = hookMs('AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS');
   if (hangMs > 0) await new Promise((resolve) => setTimeout(resolve, hangMs));
   if (killSwitchActive()) {
-    console.log(`Kill switch active: discard uncommitted turn (session=${claim.sessionId} turn=${claim.turn})`);
+    // EE R6 minor: 破棄結果は台帳痕跡が残らない（stdout だけ・log rotation で消え得る）。
+    // せめて観測 usage を stdout に残し、請求突合の材料lossを減らす。窓は runbook §6 に明記。
+    const note = usageNoteOf(result);
+    console.log(`Kill switch active: discard uncommitted turn (session=${claim.sessionId} turn=${claim.turn})${note ? ` ${note.slice(1)}` : ''} — 台帳痕跡なし（runbook §6 破棄窓）`);
     return false; // turn は in_progress のまま。AUTO_RECLAIM=read なら lease 過期後 reclaim、
                   // off なら自動復帰しない → 主 loop の announce で人間判断待ちイベント記録
   }
@@ -641,8 +675,8 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
     return await withWorkerTransaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [claim.sessionId]);
       // テスト専用フック: commit txn を SQLSTATE 注入で強制殺却し（lock/statement timeout の模拟）、
-      // 台帳増分ゼロのまま runtime_commit_db_error 痕跡が観測 usage 付きで 1 行残ることを検証する
-      // （EE R5 major・drill FI-C02）。ゲート無しでは必ず undefined（test-hooks.ts 中央ゲート）。
+      // 台帳増分未確認のまま runtime_commit_db_error 痕跡が観測 usage 付きで 1 行残ることを
+      // 検証する（EE R5 major・drill FI-C02）。ゲート無しでは必ず undefined（test-hooks.ts 中央ゲート）。
       const failCommit = hookValue('AGENTSTACK_STRATA_TEST_FAIL_IN_COMMIT');
       if (failCommit !== undefined) {
         throw Object.assign(new Error(`test hook: commit txn failed (${failCommit})`), { code: failCommit });
@@ -809,7 +843,7 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
       // result は Provider 応答確定済み — 観測 usage を拒否イベントに添える。
       return recordCommitRejected(claim, result);
     }
-    if (error instanceof TurnFailure) return failTurn(claim, cfg, error.reason, error.result);
+    if (error instanceof TurnFailure) return failTurnTraced(claim, cfg, error.reason, error.result);
     // EE R5 major: Provider 応答確定後の commit txn で DB エラー（55P03/57014 等）。
     // 課金済み支出の台帳痕跡を runtime_commit_db_error に 1 行残してから再 throw
     // （loop の backoff・watchdog の挙動は変えない。自動再試行もしない）。

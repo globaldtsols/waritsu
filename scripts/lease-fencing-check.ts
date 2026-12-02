@@ -69,7 +69,7 @@ async function main() {
   try {
     await db.ensureDatabase();
     await run(db.query as Query, fake);
-    console.log('Lease fencing checks passed (FI-T01, FI-C01/C01a/C01b/C02, FI-E01/E01b, FI-E02a, FI-E03, CHECK境界): claim 直列化と有界 lock、DB 時計だけ、commit・failTurn 双方の fence、commit DB エラーの台帳痕跡、reclaim cap、abandoned terminal、lease 過期人間待ち announce を確認。');
+    console.log('Lease fencing checks passed (FI-T01, FI-C01/C01a/C01b/C02/C03, FI-E01/E01b, FI-E02a, FI-E03, CHECK境界): claim 直列化と有界 lock、DB 時計だけ、commit・failTurn 双方の fence、commit・failTurn DB エラーの台帳痕跡（増分未確認）、reclaim cap、abandoned terminal、lease 過期人間待ち announce を確認。');
   } finally {
     await fake.close().catch(() => undefined);
     await Promise.all([db.pool.end().catch(() => undefined), db.workerPool?.end().catch(() => undefined)]);
@@ -222,8 +222,9 @@ async function run(query: Query, fake: Fake) {
 
   // ============================================================ FI-C02（EE R5 major）
   // Provider を実際に叩いて課金された（usage 観測済み）応答の commit txn が DB エラー
-  // （55P03 注入 = lock/statement timeout の模拟）で死んだとき、台帳増分ゼロのまま
-  // runtime_commit_db_error が観測 usage 付きでちょうど 1 行残ることを検証する。
+  // （55P03 注入 = lock/statement timeout の模拟）で死んだとき、台帳増分は未確認（EE R6:
+  // COMMIT ACK 喪失窓があるので「ゼロ」とは断定しない）のまま runtime_commit_db_error が
+  // 観測 usage 付きでちょうど 1 行残ることを検証する。
   // 再 throw（握りつぶし禁止）と、lease 有効中の自動再実行なし（二重課金なし）も確認。
   {
     const session = await craftSession(1, 10_800);
@@ -241,7 +242,8 @@ async function run(query: Query, fake: Fake) {
     assert.ok(ev, 'FI-C02: runtime_commit_db_error が 1 行残る');
     assert.match(ev.summary, /55P03/, 'FI-C02: error code が summary に残る');
     assert.match(ev.summary, /prompt=321\/completion=65/, 'FI-C02: 観測 usage（台帳未計上）が添えられる');
-    assert.match(ev.summary, /台帳増分ゼロ/);
+    assert.match(ev.summary, /台帳増分未確認/);
+    assert.doesNotMatch(ev.summary, /DB 由来でない可能性/, 'FI-C02: SQLSTATE には非 DB 注記を付けない');
     assert.equal(await count('SELECT 1 FROM usage_records WHERE session_id = $1', [session]), 0, 'FI-C02: usage 台帳の増分ゼロ');
     const row = await one('SELECT state FROM strata_turns WHERE session_id = $1 AND turn = 1', [session]);
     assert.equal(row.state, 'in_progress', 'FI-C02: turn は in_progress のまま（状態に触れない）');
@@ -250,6 +252,42 @@ async function run(query: Query, fake: Fake) {
     assert.equal(
       await count('SELECT 1 FROM session_events WHERE session_id = $1 AND event_type = $2', [session, 'runtime_commit_db_error']),
       1, 'FI-C02: 痕跡イベントは 1 行のまま',
+    );
+    await release(session);
+  }
+
+  // ============================================================ FI-C03（EE R6 major）
+  // 課金された（usage 観測済み）Provider 応答が unknown tool call で TurnFailure となり、
+  // その failTurn txn までも DB エラー（55P03 注入）で死んだ窓。commit 分支と対の
+  // runtime_fail_turn_db_error が観測 usage 付きでちょうど 1 行残り、turn は in_progress の
+  // まま、自動再実行（二重課金）不发生であることを検証する。
+  {
+    const session = await craftSession(1, 10_800);
+    await craftTurn(session, 1);
+    fake.reset([{ kind: 'tool', calls: [{ name: 'no_such_tool', arguments: {} }], usage: { prompt_tokens: 432, completion_tokens: 76 } }]);
+    const before = providerCount();
+    process.env.AGENTSTACK_STRATA_TEST_FAIL_IN_FAILTURN = '55P03';
+    try {
+      await assert.rejects(strataTick(cfg), (error: any) => error?.code === '55P03', 'FI-C03: failTurn txn の DB エラーは再 throw（握りつぶし禁止）');
+    } finally {
+      delete process.env.AGENTSTACK_STRATA_TEST_FAIL_IN_FAILTURN;
+    }
+    assert.equal(providerCount(), before + 1, 'FI-C03: Provider は実行済み（課金発生）');
+    const ev = await one(`SELECT summary FROM session_events WHERE session_id = $1 AND event_type = 'runtime_fail_turn_db_error'`, [session]);
+    assert.ok(ev, 'FI-C03: runtime_fail_turn_db_error が 1 行残る');
+    assert.match(ev.summary, /failTurn txn/);
+    assert.match(ev.summary, /55P03/);
+    assert.match(ev.summary, /prompt=432\/completion=76/, 'FI-C03: 観測 usage（台帳未計上）が添えられる');
+    assert.match(ev.summary, /台帳増分未確認/);
+    assert.equal(await count('SELECT 1 FROM usage_records WHERE session_id = $1', [session]), 0, 'FI-C03: usage は計上されない（failTurn 死ぬ）');
+    assert.equal(await count('SELECT 1 FROM interaction_requests WHERE session_id = $1', [session]), 0, 'FI-C03: failTurn 死のため interaction_requests も作られない');
+    const row = await one('SELECT state FROM strata_turns WHERE session_id = $1 AND turn = 1', [session]);
+    assert.equal(row.state, 'in_progress', 'FI-C03: turn は in_progress のまま（failed に settle されない）');
+    assert.equal(await strataTick(cfg), false, 'FI-C03: lease 有効中は再実行しない（自動再試行なし）');
+    assert.equal(providerCount(), before + 1, 'FI-C03: Provider を再呼び出ししない（二重課金なし）');
+    assert.equal(
+      await count('SELECT 1 FROM session_events WHERE session_id = $1 AND event_type = $2', [session, 'runtime_fail_turn_db_error']),
+      1, 'FI-C03: 痕跡イベントは 1 行のまま',
     );
     await release(session);
   }
