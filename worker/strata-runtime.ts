@@ -239,7 +239,12 @@ export async function announceLeaseExpiryAwaitingHuman(autoReclaim: RuntimeConfi
                 ': lease 過期で自動復帰不可（AUTO_RECLAIM=' || $1 || '）。自動継続せず人間判断待ち（runbook-rollback.md の診断 SQL・暫定 abandon 手順参照。ops abandon コマンドは未実装）' AS summary
            FROM strata_turns t
           WHERE t.state = 'in_progress' AND t.lease_until < clock_timestamp()
-            AND NOT ($1 = 'read' AND t.effect_class = 'read' AND t.reclaim_count < $2)
+            -- 自動復帰可否は turn cap だけでなく session cap も見る（候補クエリ・reclaim UPDATE
+            -- と同一条件。session 合計が cap なら reclaim_count が残っていても復帰不能 → announce
+            -- しないと完全沈黙 stall・EE R3 major）。
+            AND NOT ($1 = 'read' AND t.effect_class = 'read' AND t.reclaim_count < $2
+                     AND (SELECT COALESCE(SUM(t2.reclaim_count), 0) FROM strata_turns t2
+                           WHERE t2.session_id = t.session_id) < $3)
             -- 人間待ちキューは稼働中 session のものだけ（enforceTurnLimit と同一基準）。
             -- release 済み session の孤児 turn を announce すると対応キューがノイズで埋まり、
             -- 本物が押し出される（EE R2 minor-2）。
@@ -257,7 +262,7 @@ export async function announceLeaseExpiryAwaitingHuman(autoReclaim: RuntimeConfi
              AND e.event_type = 'runtime_lease_expired_awaiting_human'
              AND e.summary = x.summary
         )`,
-      [autoReclaim, RECLAIM_CAP_TURN],
+      [autoReclaim, RECLAIM_CAP_TURN, RECLAIM_CAP_SESSION],
     );
     return result.rowCount ?? 0;
   });
@@ -571,7 +576,7 @@ async function failTurn(claim: ClaimedTurn, cfg: RuntimeConfig, reason: string, 
     return true;
     });
   } catch (error) {
-    if (error instanceof CommitFenceRejected) return recordCommitRejected(claim);
+    if (error instanceof CommitFenceRejected) return recordCommitRejected(claim, result);
     throw error;
   }
 }

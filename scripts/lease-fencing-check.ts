@@ -433,9 +433,20 @@ async function run(query: Query, fake: Fake) {
     await announceLeaseExpiryAwaitingHuman('off');
     assert.equal(await announceCount(s4), 0, 'FI-E03: release 済み session の孤児は announce しない');
 
+    // s5: 現 turn は turn cap 未満でも session 合計 reclaim が cap なら候補クエリ・reclaim UPDATE
+    // の両方で弾かれ自動復帰不可 → read mode でも announce する（session cap を見ないと
+    // 完全沈黙 stall・EE R3 major）。
+    const s5 = await craftSession(4, 88_800);
+    await craftTurn(s5, 1, { state: "'completed'", heartbeat_at: 'NULL', lease_until: 'NULL', attempt_deadline: 'NULL', reclaim_count: String(RECLAIM_CAP_TURN) });
+    await craftTurn(s5, 2, { state: "'completed'", heartbeat_at: 'NULL', lease_until: 'NULL', attempt_deadline: 'NULL', reclaim_count: String(RECLAIM_CAP_TURN) });
+    await craftTurn(s5, 3); // 過期 read・reclaim_count 0（session 合計はすでに cap）
+    assert.equal(await announceLeaseExpiryAwaitingHuman('read'), 1, 'FI-E03: session cap 到達 read は自動復帰不可 → ちょうど 1 行');
+    assert.equal(await announceCount(s5), 1);
+
     await release(s1);
     await release(s2);
     await release(s3);
+    await release(s5);
   }
 
   // ============================================================ §4.1 CHECK 境界

@@ -133,6 +133,10 @@ VALUES ('<実施者ID>', 'human', 'strata_turn_abandoned', '<session ID>',
 COMMIT;
 ```
 
+- **本手順だけでは session は停止しない**。対象 turn が消えるだけで session は `running` のままなので、
+  driver は次 turn を進め Provider を呼び続ける（設計の abandon が伴う `sessions → suspended` は
+  ph9 設計 §5.5 の ops domain 関数実装まで行わない）。Provider 呼び出し自体を止めたい場合は
+  cancel（枠解放）または kill switch を併用すること。
 - `lease_epoch + 1` で、古い lease を握ったままの zombie driver の commit を fence が拒否する（設計 §5.1）。
 - action 名 `strata_turn_abandoned` は**本 runbook が暫定定義したラベル**（ops コマンド実装時に正本名へ差し替える）。
 
