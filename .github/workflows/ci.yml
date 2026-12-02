@@ -84,6 +84,10 @@ jobs:
       - name: Workflow check
         run: npm run test:workflow
 
+      # AT29（#62）: 標準 UI 非依存の正式受け入れ（UC01/UC02 を API のみで完走）。
+      - name: AT29 acceptance check (Standard UI 非依存)
+        run: npm run test:acceptance
+
       - name: Interaction check
         run: npm run test:interaction
 

@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:integration": "node --env-file=.env.local --import tsx scripts/database-check.ts && node --env-file=.env.local --import tsx scripts/database-check.ts",
     "test:workflow": "node --env-file=.env.local --import tsx scripts/workflow-check.ts",
+    "test:acceptance": "node --env-file=.env.local --import tsx scripts/acceptance-check.ts",
     "test:interaction": "node --env-file=.env.local --import tsx scripts/interaction-check.ts",
     "test:events": "node --env-file=.env.local --import tsx scripts/events-check.ts",
     "test:usage": "node --env-file=.env.local --import tsx scripts/usage-check.ts",
