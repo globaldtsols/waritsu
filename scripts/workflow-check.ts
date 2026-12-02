@@ -200,7 +200,9 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   await query('UPDATE agent_definition_versions SET max_tool_calls = 12 WHERE id = (SELECT agent_definition_version_id FROM sessions WHERE id = $1)', [sessionId]);
 
   const consumedApproval = await one('SELECT id FROM tool_approvals WHERE tool_call_id = $1', [proposal.body.toolCallId]);
-  assert.equal((await call(routes.revoke, consumedApproval.id, { reason: '実行済みは取り消せない' })).status, 409, 'consumed approvals cannot be revoked');
+  const consumedRevoke = await call(routes.revoke, consumedApproval.id, { reason: '実行済みは取り消せない' });
+  assert.equal(consumedRevoke.status, 409, 'consumed approvals cannot be revoked');
+  assert.equal(consumedRevoke.body.error, 'Approval was already consumed or the tool call is no longer pending', 'consumed 拒否の理由文字列');
 
   const revocable = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'done', comment: '取り消し確認' } });
   assert.equal(revocable.status, 201);
@@ -209,10 +211,12 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   const dashBefore = await (await routes.dashboard(new Request('http://localhost/api/v1/dashboard'))).json();
   assert.ok(dashBefore.approvals.some((item: { id: string }) => item.id === liveApprovalId), '実行前の承認はダッシュボードに取り消し可能として並ぶ');
 
+  const revokeEventsBefore = (await one("SELECT COUNT(*)::int AS n FROM session_events WHERE session_id = $1 AND event_type = 'approval_revoked'", [sessionId])).n;
   const revokeKey = randomUUID();
   const revoked = await call(routes.revoke, liveApprovalId, { reason: '方針変更により実行を止める' }, revokeKey);
   assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
   assert.equal(revoked.body.state, 'revoked');
+  assert.equal((await one("SELECT COUNT(*)::int AS n FROM session_events WHERE session_id = $1 AND event_type = 'approval_revoked'", [sessionId])).n, revokeEventsBefore + 1, '取り消しは session_events にも 1 件残る');
   await drain();
   const revokedCall = await one('SELECT state, result FROM tool_calls WHERE id = $1', [revocable.body.toolCallId]);
   assert.equal(revokedCall.state, 'rejected');
@@ -225,13 +229,16 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   const revokeAudit = await one("SELECT details FROM audit_events WHERE action = 'approval_revoked' AND target_id = $1", [liveApprovalId]);
   assert.equal(revokeAudit.details.reason, '方針変更により実行を止める');
   assert.equal(revokeAudit.details.toolCallId, revocable.body.toolCallId);
+  assert.equal(revokeAudit.details.idempotencyKey, revokeKey, '監査に使用した Idempotency-Key を復元できる');
   const dashAfter = await (await routes.dashboard(new Request('http://localhost/api/v1/dashboard'))).json();
   assert.ok(!dashAfter.approvals.some((item: { id: string }) => item.id === liveApprovalId), '取り消した承認は再消去される');
 
   const replayRevoke = await call(routes.revoke, liveApprovalId, { reason: '方針変更により実行を止める' }, revokeKey);
   assert.equal(replayRevoke.status, 200, '同じ Idempotency-Key の再送は Replay として成功');
   assert.equal(replayRevoke.body.replayed, true);
-  assert.equal((await call(routes.revoke, liveApprovalId, { reason: '別のキーで再取り消し' })).status, 409, '別キーの再取り消しは拒否');
+  const otherKeyRevoke = await call(routes.revoke, liveApprovalId, { reason: '別のキーで再取り消し' });
+  assert.equal(otherKeyRevoke.status, 409, '別キーの再取り消しは拒否');
+  assert.equal(otherKeyRevoke.body.error, 'Approval already revoked', '既に取り消し済み拒否の理由文字列');
   assert.equal((await call(routes.revoke, liveApprovalId, {})).status, 422, '取り消しには理由が必須');
   const noKeyResponse = await routes.revoke(new Request('http://localhost/api/v1/approvals/x/revocations', {
     method: 'POST',
@@ -258,6 +265,22 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
     body: JSON.stringify({ reason: 'operator では取り消せない' }),
   }), { params: Promise.resolve({ id: consumedApproval.id }) });
   assert.equal(operatorResponse.status, 403, '非承認者の取り消しは拒否');
+
+  // 仕様確認（#61 / 第22弾レビュー）: 期限切れ（未消費）の承認は expires_at を理由に 409 せず、
+  // 取り消し（revoked）として台帳化できる。将来 expires_at→409 の防御的追加が無音で仕様を変えないよう pins する。
+  const expiredRevocable = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'done', comment: '期限切れ取り消し' } });
+  assert.equal(expiredRevocable.status, 201);
+  assert.equal((await call(routes.interactionDecision, expiredRevocable.body.interactionId, { expectedVersion: 1, decision: 'allow' })).status, 202);
+  const expiredApprovalId = (await one('SELECT id FROM tool_approvals WHERE tool_call_id = $1', [expiredRevocable.body.toolCallId])).id;
+  await query("UPDATE tool_approvals SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1", [expiredApprovalId]);
+  const expiredRevokeEventsBefore = (await one("SELECT COUNT(*)::int AS n FROM session_events WHERE session_id = $1 AND event_type = 'approval_revoked'", [sessionId])).n;
+  const expiredRevoke = await call(routes.revoke, expiredApprovalId, { reason: '期限切れの実行前承認を取り消す' }, randomUUID());
+  assert.equal(expiredRevoke.status, 200, '期限切れ承認は 409 されず revoked 台帳化できる');
+  assert.equal(expiredRevoke.body.state, 'revoked');
+  assert.equal((await one('SELECT consumed_at FROM tool_approvals WHERE id = $1', [expiredApprovalId])).consumed_at, null, '期限切れ取り消し経路は消費しない');
+  assert.notEqual((await one('SELECT revoked_at FROM tool_approvals WHERE id = $1', [expiredApprovalId])).revoked_at, null, 'revoked 台帳（revoked_at）が残る');
+  assert.equal((await one("SELECT COUNT(*)::int AS n FROM session_events WHERE session_id = $1 AND event_type = 'approval_revoked'", [sessionId])).n, expiredRevokeEventsBefore + 1, '期限切れ取り消しも session_events に 1 件残る');
+  await drain(); // キュー内の allow を revoked として決済しておく（FI-L09 節の状態と交差させない）
 
   // FI-L09（Issue #36 / §12）: 承認有効期限切れの消費試行は失敗で確定する。
   // Tool を実行せず、consumed を残さず、自動再提案・自動再送もしない（sleep 不使用：expires_at を書く）。
