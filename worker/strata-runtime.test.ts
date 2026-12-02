@@ -9,7 +9,7 @@
 //  5) tick >= C + 30_000                          (tick = TICK_DEADLINE_MS)
 import { beforeAll, describe, expect, it } from 'vitest';
 
-const BASE_ENV: NodeJS.ProcessEnv = {
+const BASE_ENV: Record<string, string> = {
   // db.ts は import 時に DATABASE_URL を要求するが、本テストは DB に接続しない。
   DATABASE_URL: 'postgresql://unit-test:unit-test@127.0.0.1:5/agentstack_unit_test',
   AGENTSTACK_STRATA_BASE_URL: 'http://127.0.0.1:9',
@@ -43,9 +43,11 @@ describe('runtimeConfig defaults (Issue #36 Tier0)', () => {
 
   it('no longer requires timeout < lease (extension semantics: L is extension width)', () => {
     // 旧検証 (timeoutMs >= leaseSeconds*1000 → throw) は削除済みであること。
+    // ※ L=20 は式 2 満たすため H=5000 を明示（既定 10000 だと 4H>20000 で別理由 throw）。
     expect(() => cfg({
       AGENTSTACK_STRATA_TIMEOUT_MS: '30000',
       AGENTSTACK_STRATA_LEASE_SECONDS: '20',
+      AGENTSTACK_STRATA_HEARTBEAT_MS: '5000',
     })).not.toThrow();
   });
 });

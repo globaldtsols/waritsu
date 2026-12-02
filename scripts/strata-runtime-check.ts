@@ -453,6 +453,10 @@ async function run(
     assert.equal((await strataUsage(sessionId)).length, 0, 'the losing driver must not record usage');
     assert.equal(await events(sessionId, 'runtime_tool_proposed'), 0);
     assert.equal(await events(sessionId, 'runtime_turn_completed'), 0);
+    // assert 完了後の後始末: この session は running のまま live 枠を占有するため解放する
+    // （さもなくば S13 が空き枠を得られず start が 202 queued になる）。
+    await query('UPDATE sessions SET state = \'completed\', released_at = NOW(), termination_evidence = \'drill_cleanup\' WHERE id = $1', [sessionId]);
+    await query('UPDATE slot_reservations SET released_at = NOW() WHERE session_id = $1 AND released_at IS NULL', [sessionId]);
   }
 
   // ---------- S13: FI-L10 Provider 応答なし（タイムアウト）→ fail closed・自動再試行なし ----------

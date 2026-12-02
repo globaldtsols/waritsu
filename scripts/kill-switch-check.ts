@@ -121,7 +121,7 @@ async function run(query: Query) {
     toolCalls: (await one('SELECT COUNT(*)::int AS n FROM tool_calls')).n,
     interactions: (await one('SELECT COUNT(*)::int AS n FROM interaction_requests')).n,
     usage: (await one('SELECT COUNT(*)::int AS n FROM usage_records')).n,
-    events: (await one("SELECT COUNT(*)::int AS n FROM session_events WHERE type LIKE 'runtime_%'")).n,
+    events: (await one("SELECT COUNT(*)::int AS n FROM session_events WHERE event_type LIKE 'runtime_%'")).n,
   });
 
   // 5a) ゲート無しで hook 環境変数のみ: ワーカー起動は即座に失敗（無視して稼働しない）。

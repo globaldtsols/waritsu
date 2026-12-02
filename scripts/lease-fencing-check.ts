@@ -69,7 +69,7 @@ async function main() {
     console.log('Lease fencing checks passed (FI-T01, FI-C01/C01a/C01b, FI-E01, FI-E02a, CHECK境界): claim 直列化と有界 lock、DB 時計だけ、commit fence、reclaim cap、abandoned terminal を確認。');
   } finally {
     await fake.close().catch(() => undefined);
-    await (db.workerPool ?? db.pool).end();
+    await Promise.all([db.pool.end().catch(() => undefined), db.workerPool?.end().catch(() => undefined)]);
     const cleanup = new Client({ connectionString: adminUrl.toString() });
     await cleanup.connect();
     await cleanup.query(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);

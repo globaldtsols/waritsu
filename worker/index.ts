@@ -1,10 +1,21 @@
 import { createServer } from 'node:http';
-import { ensureDatabase, pool } from '../src/server/db';
+import { ensureDatabase, workerPool, withWorkerTransaction } from '../src/server/db';
 import { killSwitchActive } from '../src/server/kill-switch';
+import { assertTestHooksAllowed, enabledHookNames, testHooksEnabled } from '../src/server/test-hooks';
+import { audit } from '../src/server/api';
 import { enforceUsageLimits, processOne } from './process';
 
 async function main() {
+  // Issue #36 §9（B5）: テストフック env のゲート検証はどんな DB 処理より先（fail-closed）。
+  assertTestHooksAllowed(process.env);
   await ensureDatabase();
+  if (testHooksEnabled(process.env)) {
+    // ゲート有効起動は監査にちょうど 1 行残す（本番誤起動の検知証跡）。
+    await withWorkerTransaction(async (client) => {
+      await audit(client, { id: 'mock-worker', role: 'system' }, 'test_hooks_enabled', 'mock-worker',
+        { hooks: enabledHookNames(process.env) });
+    });
+  }
   const healthServer = createServer((request, response) => {
     if (request.url !== '/health') {
       response.writeHead(404).end();
@@ -38,11 +49,11 @@ async function main() {
   await new Promise<void>((resolve, reject) => {
     healthServer.close((error) => error ? reject(error) : resolve());
   });
-  await pool.end();
+  await workerPool.end();
 }
 
 main().catch(async (error: unknown) => {
   console.error('Mock outbox worker stopped', error);
-  await pool.end();
+  await workerPool.end();
   process.exitCode = 1;
 });
