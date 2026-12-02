@@ -304,25 +304,20 @@ async function run(query: Query, fake: Fake) {
   }
 
   // ============================================================ FI-E01b
-  // Provider 失敗経路（finish_reason=length → TurnFailure）でも failTurn は commit と
-  // 同じフェンスを通る: hang 中に lease 過期 → failed 確定・usage・失敗発 interaction
-  // 作成 none、台帳増分は runtime_commit_rejected 1 行のみ（§5.1 / 受け入れ b）。
+  // Provider ハング（無応答 → client タイムアウト）の失敗経路。失敗は commit txn を
+  // 通らないため、failTurn 側フェンスを検証できる唯一の組み方: claim 直後に偽サーバーへ
+  // リクエストが到達した直後（〜ms）で lease を過期更新し、その後の Provider タイムアウト
+  // （3000ms 後）で failTurn を発火させる。failTurn は failed 確定・usage・失敗発
+  // interaction 作成をせず runtime_commit_rejected 1 行のみ。
+  // ミューテーション検証済み: failTurn の assertCommitFence を外すとこの drill は赤になる。
   {
     const session = await craftSession(1, 19_000);
-    fake.reset([{ kind: 'text', content: 'drill E01b response', finishReason: 'length' }]);
+    fake.reset([{ kind: 'hang' }]);
     const before = providerCount();
-    process.env.AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS = '2500';
-    let tickResult: boolean;
-    try {
-      const tick = strataTick(cfg);
-      await waitFor('FI-E01b: turn row commit（claim）', async () =>
-        (await count('SELECT 1 FROM strata_turns WHERE session_id = $1 AND turn = 1', [session])) === 1);
-      await query('UPDATE strata_turns SET lease_until = clock_timestamp() - INTERVAL \'1 second\' WHERE session_id = $1 AND turn = 1', [session]);
-      tickResult = await tick;
-    } finally {
-      delete process.env.AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS;
-    }
-    assert.equal(tickResult, false, 'FI-E01b: fence 拒否（failTurn 経路）の tick は false');
+    const tick = strataTick({ ...cfg, timeoutMs: 3_000 });
+    await waitFor('FI-E01b: Provider リクエスト到達', async () => providerCount() === before + 1, 20_000);
+    await query('UPDATE strata_turns SET lease_until = clock_timestamp() - INTERVAL \'1 second\' WHERE session_id = $1 AND turn = 1', [session]);
+    assert.equal(await tick, false, 'FI-E01b: fence 拒否（failTurn 経路）の tick は false');
     const row = await one('SELECT state, lease_epoch FROM strata_turns WHERE session_id = $1 AND turn = 1', [session]);
     assert.equal(row.state, 'in_progress', 'FI-E01b: fence 敗れは失敗確定もしない');
     assert.equal(Number(row.lease_epoch), 1);
