@@ -11,6 +11,7 @@
 //  S7 同一応答に並列 tool_calls: 先頭のみ提案・残り破棄（409 リープによる課金ループ禁止）
 //  S8 finish_reason 欠落: 'stop' と仮定せず turn 失敗＋人間質問（fail-open 禁止）
 //  S9 Provider 応答中に lease takeover: commit 前クレームフェンスで台帳を書かない
+//  S13 Provider 応答なし（FI-L10）: provider_timeout で失敗・質問 1 件・自動再試行なし
 // HR13: driver は decisions を呼ばず、API も承認者以外（operator・未認証）を拒否することを API 層で立証。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -37,6 +38,10 @@ async function main() {
   process.env.DATABASE_URL = testUrl.toString();
   // drill 中にこのプロセスへ import した driver の main() を走らせない（子プロセスのみ実走）。
   process.env.AGENTSTACK_STRATA_DRIVER_MAIN = 'false';
+  // §9: 本 drill は test 専用 DB・偽バックエンドのみで test hook を使う（ゲート有効）。
+  process.env.AGENTSTACK_ENABLE_TEST_HOOKS = '1';
+  // §7: lease 過期した read turn の自動 reclaim（Tier0 で検証するモード）。
+  process.env.AGENTSTACK_STRATA_AUTO_RECLAIM = 'read';
   process.env.AGENTSTACK_STRATA_TIMEOUT_MS = '5000';
   process.env.AGENTSTACK_KILL_SWITCH = ''; // 無条件クリア（EE 指摘 #5: 継承 '1' で driver 即死防止）
   delete process.env.AGENTSTACK_STRATA_MAX_TURNS;
@@ -54,7 +59,7 @@ async function main() {
   try {
     await ensureDatabase();
     await run(query, testUrl.toString(), fake, children, childLogs);
-    console.log('Strata runtime checks passed (S1-S9): live driver proposes but never auto-approves (HR13 at API layer too), completes only via fenced commits with usage ledger, fails closed with human-gated same-turn retry, survives SIGKILL before commit with exactly-once reclaim, honors lease fencing and turn caps, obeys the kill switch, collapses parallel tool_calls to one proposal, treats missing finish_reason as failure, and discards ledgers when a claim is taken over mid-flight.');
+    console.log('Strata runtime checks passed (S1-S13): live driver proposes but never auto-approves (HR13 at API layer too), completes only via fenced commits with usage ledger, fails closed with human-gated same-turn retry, survives SIGKILL before commit with exactly-once reclaim, honors lease fencing and turn caps, obeys the kill switch, collapses parallel tool_calls to one proposal, treats missing finish_reason as failure, discards ledgers when a claim is taken over mid-flight, and fails a silent provider with provider_timeout without retrying (FI-L10).');
   } finally {
     for (const child of children) child.kill('SIGKILL');
     for (const log of childLogs) fs.rmSync(log, { force: true }); // EE 指摘 #6: 自 run のログのみ後片付け
@@ -263,7 +268,8 @@ async function run(
       return { child, exited };
     }
     // timeout < lease×1000 は driver 起動時検証（EE 指摘 #2）。応答後ハングは fetch 時間外なので 1.5s で成立。
-    const child1 = spawnChild({ AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS: '4000', AGENTSTACK_STRATA_LEASE_SECONDS: '2', AGENTSTACK_STRATA_TIMEOUT_MS: '1500', STRATA_HEALTH_PORT: '3103' });
+    // §8 式2: 4H ≤ L×1000（L=2s）なので heartbeat は 500ms に縮小。
+    const child1 = spawnChild({ AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS: '4000', AGENTSTACK_STRATA_LEASE_SECONDS: '2', AGENTSTACK_STRATA_HEARTBEAT_MS: '500', AGENTSTACK_STRATA_TIMEOUT_MS: '1500', STRATA_HEALTH_PORT: '3103' });
     await waitFor('S3 child provider call', async () => fake.stats().chatRequests > before);
     await sleep(300); // 応答受信後・commit 前のはず
     child1.child.kill('SIGKILL');
@@ -276,7 +282,7 @@ async function run(
     assert.equal(fake.stats().chatRequests, before + 1, 'exactly one provider call was in flight');
     // lease 過期後は他 driver が reclaim し、同じ turn を exactly-once で完了させる
     fake.reset([{ kind: 'text', content: 'reclaim 後完了 [COMPLETE]', usage: { prompt_tokens: 70, completion_tokens: 20 } }]);
-    const child2 = spawnChild({ AGENTSTACK_STRATA_LEASE_SECONDS: '2', AGENTSTACK_STRATA_TIMEOUT_MS: '1500', STRATA_HEALTH_PORT: '3103' });
+    const child2 = spawnChild({ AGENTSTACK_STRATA_LEASE_SECONDS: '2', AGENTSTACK_STRATA_HEARTBEAT_MS: '500', AGENTSTACK_STRATA_TIMEOUT_MS: '1500', STRATA_HEALTH_PORT: '3103' });
     await waitFor('S3 session release', async () => (await one('SELECT released_at FROM sessions WHERE id = $1', [sessionId])).released_at !== null);
     child2.child.kill('SIGTERM');
     await child2.exited;
@@ -290,14 +296,17 @@ async function run(
   {
     const sessionId = await newLiveSession('Strata drill S4');
     await query(
-      `INSERT INTO strata_turns (id, session_id, turn, state, claim_token, claimed_at, lease_seconds, model)
-       VALUES ($1 || ':1', $1, 1, 'in_progress', 'manual-competitor', NOW(), 600, 'strata-test')`,
+      `INSERT INTO strata_turns (id, session_id, turn, state, claim_token, claimed_at, lease_seconds, model,
+                                 lease_epoch, heartbeat_at, lease_until, attempt_deadline, effect_class)
+       VALUES ($1 || ':1', $1, 1, 'in_progress', 'manual-competitor', NOW(), 600, 'strata-test',
+               1, NOW(), NOW() + INTERVAL '600 seconds', NOW() + INTERVAL '600 seconds', 'read')`,
       [sessionId],
     );
     const before = fake.stats().chatRequests;
     assert.equal(await strataTick(cfg), false, 'a fresh competitor claim must be untouchable');
     assert.equal(fake.stats().chatRequests, before);
-    await query(`UPDATE strata_turns SET claimed_at = NOW() - INTERVAL '5 seconds', lease_seconds = 2 WHERE session_id = $1`, [sessionId]);
+    await query(`UPDATE strata_turns SET claimed_at = NOW() - INTERVAL '5 seconds', lease_seconds = 2,
+                 lease_until = NOW() - INTERVAL '5 seconds' WHERE session_id = $1`, [sessionId]);
     fake.reset([{ kind: 'text', content: 'reclaim 完了 [COMPLETE]', usage: { prompt_tokens: 60, completion_tokens: 15 } }]);
     assert.equal(await strataTick(cfg), true, 'expired lease must be reclaimable');
     assert.ok(await events(sessionId, 'runtime_turn_reclaimed') >= 1);
@@ -427,7 +436,11 @@ async function run(
       tick = strataTick(cfg);
       await waitFor('S9 provider call', async () => fake.stats().chatRequests > before);
       await sleep(150); // ハング中: commit はまだ
-      await query(`UPDATE strata_turns SET claim_token = 'takeover', claimed_at = NOW(), lease_seconds = 600 WHERE session_id = $1 AND turn = 1`, [sessionId]);
+      // fence は lease_epoch + lease_until（DB clock）判定。takeover は epoch を進めて lease を更新する。
+      await query(`UPDATE strata_turns SET claim_token = 'takeover', claimed_at = NOW(), lease_seconds = 600,
+                   lease_epoch = lease_epoch + 1, heartbeat_at = NOW(),
+                   lease_until = NOW() + INTERVAL '600 seconds', attempt_deadline = NOW() + INTERVAL '600 seconds'
+                   WHERE session_id = $1 AND turn = 1`, [sessionId]);
       assert.equal(await tick, false, 'losing the claim must fail closed at the commit-time claim fence');
     } finally {
       delete process.env.AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS;
@@ -440,6 +453,23 @@ async function run(
     assert.equal((await strataUsage(sessionId)).length, 0, 'the losing driver must not record usage');
     assert.equal(await events(sessionId, 'runtime_tool_proposed'), 0);
     assert.equal(await events(sessionId, 'runtime_turn_completed'), 0);
+  }
+
+  // ---------- S13: FI-L10 Provider 応答なし（タイムアウト）→ fail closed・自動再試行なし ----------
+  {
+    const sessionId = await newLiveSession('Strata drill S13');
+    fake.reset([{ kind: 'hang' }]);
+    const before = fake.stats().chatRequests;
+    const slowCfg = { ...cfg, timeoutMs: 800 };
+    assert.equal(await strataTick(slowCfg), true, 'S13 tick claims and attempts turn 1');
+    const turn = await one('SELECT state, reason FROM strata_turns WHERE session_id = $1 AND turn = 1', [sessionId]);
+    assert.equal(turn.state, 'failed', 'provider 応答なしは turn 失敗で確定する');
+    assert.equal(turn.reason, 'provider_timeout');
+    assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'waiting_input');
+    assert.equal(await count("SELECT 1 FROM interaction_requests WHERE session_id = $1 AND kind = 'question'", [sessionId]), 1, '質問はちょうど 1 件（自動再提案なし）');
+    assert.equal(await strataTick(slowCfg), false, 'no automatic retry after provider timeout');
+    assert.equal(fake.stats().chatRequests, before + 1, 'exactly one provider call for the timed-out turn');
+    assert.equal((await strataUsage(sessionId)).length, 0, 'timed-out call must not record usage');
   }
 
   assert.equal(fake.stats().exhausted, 0, 'no scripted call left the fake queue exhausted (no unscripted provider traffic)');

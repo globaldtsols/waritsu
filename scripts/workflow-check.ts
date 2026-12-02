@@ -5,6 +5,8 @@ import { Client } from 'pg';
 type Handler = (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>;
 
 async function main() {
+  // §9: outcome_unknown フォールト注入は test hook ゲート制。本チェックは test 専用 DB で動く。
+  process.env.AGENTSTACK_ENABLE_TEST_HOOKS = '1';
   const sourceUrl = process.env.DATABASE_URL;
   if (!sourceUrl) throw new Error('DATABASE_URL is required');
   const databaseName = `agentstack_workflow_${process.pid}`;
@@ -21,7 +23,7 @@ async function main() {
   const { pool, query } = await import('../src/server/db');
   try {
     await run(query);
-    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, approval revocation (HR13), outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
+    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, approval revocation (HR13), expired-approval consumption refusal (FI-L09), outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -256,6 +258,26 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
     body: JSON.stringify({ reason: 'operator では取り消せない' }),
   }), { params: Promise.resolve({ id: consumedApproval.id }) });
   assert.equal(operatorResponse.status, 403, '非承認者の取り消しは拒否');
+
+  // FI-L09（Issue #36 / §12）: 承認有効期限切れの消費試行は失敗で確定する。
+  // Tool を実行せず、consumed を残さず、自動再提案・自動再送もしない（sleep 不使用：expires_at を書く）。
+  const expired = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'done', comment: '期限切れ承認' } });
+  assert.equal(expired.status, 201);
+  await call(routes.interactionDecision, expired.body.interactionId, { expectedVersion: 1, decision: 'allow' });
+  await query("UPDATE tool_approvals SET expires_at = NOW() - INTERVAL '1 minute' WHERE tool_call_id = $1", [expired.body.toolCallId]);
+  const toolCallsBefore = (await one('SELECT COUNT(*)::int AS n FROM tool_calls')).n;
+  await drain();
+  const expiredCall = await one('SELECT state, result FROM tool_calls WHERE id = $1', [expired.body.toolCallId]);
+  assert.equal(expiredCall.state, 'failed', '期限切れ承認は消費してはならない');
+  assert.equal(expiredCall.result.reason, 'approval_not_valid_for_action');
+  assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'blocked', '期限切れ承認でセッションは blocked 停止する');
+  assert.equal((await one('SELECT consumed_at FROM tool_approvals WHERE tool_call_id = $1', [expired.body.toolCallId])).consumed_at, null, '期限切れ承認に消費記録を残さない');
+  assert.equal((await one("SELECT status FROM mock_tickets WHERE ticket_id = 'DEMO-102'")).status, 'open', '期限切れ承認にチケット副作用が無い');
+  assert.equal((await one('SELECT COUNT(*)::int AS n FROM mock_ticket_applications WHERE tool_call_id = $1', [expired.body.toolCallId])).n, 0, '期限切れ承認で適用台帳を書かない');
+  assert.equal((await one("SELECT COUNT(*)::int AS n FROM commands WHERE interaction_id = $1 AND state = 'failed'", [expired.body.interactionId])).n, 1, '期限切れコマンドは failed で終了');
+  assert.equal((await one("SELECT COUNT(*)::int AS n FROM outbox WHERE status = 'pending'")).n, 0, '期限切れ後の自動再送をしない');
+  assert.equal((await one('SELECT COUNT(*)::int AS n FROM tool_calls')).n, toolCallsBefore, '期限切れ後に自動再提案しない');
+  await query("UPDATE sessions SET state = 'running' WHERE id = $1 AND state = 'blocked'", [sessionId]);
 
   assert.equal((await call(routes.complete, sessionId, {})).status, 202);
   await drain();

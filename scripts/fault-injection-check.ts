@@ -10,6 +10,8 @@ import { Client } from 'pg';
 type Handler = (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>;
 
 async function main() {
+  // §9: ワーカーのフォールト注入 hook は test hook ゲート制（test 専用 DB で実行）。
+  process.env.AGENTSTACK_ENABLE_TEST_HOOKS = '1';
   const sourceUrl = process.env.DATABASE_URL;
   if (!sourceUrl) throw new Error('DATABASE_URL is required');
   const databaseName = `agentstack_fault_${process.pid}`;
