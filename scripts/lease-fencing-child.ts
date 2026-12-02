@@ -24,12 +24,17 @@ async function main() {
   }
 }
 
+async function shutdownDb(): Promise<void> {
+  const db = await import('../src/server/db') as unknown as { workerPool?: { end(): Promise<void> }; pool: { end(): Promise<void> } };
+  await (db.workerPool ?? db.pool).end().catch(() => undefined);
+}
+
+// 失敗経路でも pool を閉じて確実に終了させる（親の exit レースで exitCode が
+// undefined になると drill が偽の失敗/ハングになる）。
 main()
-  .then(async () => {
-    const db = await import('../src/server/db') as unknown as { workerPool?: { end(): Promise<void> }; pool: { end(): Promise<void> } };
-    await (db.workerPool ?? db.pool).end();
-  })
+  .then(shutdownDb)
   .catch(async (error: unknown) => {
     console.error('lease-child: failed', error);
+    await shutdownDb();
     process.exitCode = 1;
   });

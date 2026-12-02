@@ -165,10 +165,33 @@ class TurnFailure extends Error {
 
 // §5.1 commit fence 失効。failTurn に流すと epoch fence が通って turn を failed に
 // 確定してしまうため（FI-E01 は in_progress 維持を要求）、専用の非失敗として扱う。
+// commit と failTurn の両方が同じフェンス（epoch + lease 有効性）を通す（§5.1 / 受け入れ b）。
+// lease 失効済み zombie driver の settle / usage / Provider 発 interaction 作成を許さない。
 class CommitFenceRejected extends Error {
   constructor() {
     super('commit fence rejected (lease_epoch / lease_until mismatch)');
   }
+}
+
+async function assertCommitFence(client: PoolClient, claim: ClaimedTurn): Promise<void> {
+  const fenced = await client.query(
+    `SELECT 1 FROM strata_turns WHERE session_id=$1 AND turn=$2 AND state='in_progress'
+       AND lease_epoch=$3 AND lease_until > clock_timestamp() FOR UPDATE`,
+    [claim.sessionId, claim.turn, claim.epoch],
+  );
+  if (!fenced.rowCount) throw new CommitFenceRejected();
+}
+
+// fence 拒否時の唯一の台帳書込み（別 txn）。元 txn は ROLLBACK 済みで増分ゼロ。
+async function recordCommitRejected(claim: ClaimedTurn): Promise<false> {
+  console.log(`Commit fence rejected (session=${claim.sessionId} turn=${claim.turn} epoch=${claim.epoch})`);
+  await withWorkerTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'runtime_commit_rejected', $2)`,
+      [claim.sessionId, `turn ${claim.turn} の commit を epoch fence で拒否（lease 過期または takeover）。台帳増分ゼロ`],
+    );
+  }).catch(() => undefined);
+  return false;
 }
 
 // stage 1: クレーム（設計 §5.1/§5.2）。候補選定はロックなしの純集計クエリ、lease の
@@ -440,11 +463,16 @@ async function openQuestion(client: PoolClient, sessionId: string, title: string
 }
 
 async function failTurn(claim: ClaimedTurn, cfg: RuntimeConfig, reason: string, result?: StrataChatResult): Promise<boolean> {
-  return withWorkerTransaction(async (client) => {
-    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [claim.sessionId]);
-    if (!await settleTurn(client, claim, { state: 'failed', reason, finishReason: result?.finishReason ?? null, usage: result?.usage })) {
-      return false; // claim を失った（他 driver が commit 済み）— 結果は破棄
-    }
+  try {
+    return await withWorkerTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [claim.sessionId]);
+      // 失敗確定も commit と同じフェンスを通す（§5.1「commit・settle・failTurn」/ 受け入れ b）。
+      // lease 失効済み zombie driver の failed settle / usage / Provider 発 interaction 作成を許さない。
+      // 拒否はここで吸収して false を返す（strataTick の catch 経路から throw させない）。
+      await assertCommitFence(client, claim);
+      if (!await settleTurn(client, claim, { state: 'failed', reason, finishReason: result?.finishReason ?? null, usage: result?.usage })) {
+        return false; // claim を失った（他 driver が commit 済み）— 結果は破棄
+      }
     await recordUsage(client, claim, cfg, { state: 'failed', usage: result?.usage, finishReason: result?.finishReason ?? null });
     const excerpt = truncate(result?.content, PROMPT_CAP);
     const prompt = [
@@ -461,7 +489,11 @@ async function failTurn(claim: ClaimedTurn, cfg: RuntimeConfig, reason: string, 
       [claim.sessionId, claim.turn, interactionId, claim.epoch],
     );
     return true;
-  });
+    });
+  } catch (error) {
+    if (error instanceof CommitFenceRejected) return recordCommitRejected(claim);
+    throw error;
+  }
 }
 
 export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<boolean> {
@@ -488,12 +520,7 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [claim.sessionId]);
       // §5.1 commit fence: epoch 一致 + DB 時計で lease 有効を FOR UPDATE で確認する。
       // 失効・takeover 済みは throw → ロールバック → 別 txn に拒否イベント 1 行（FI-E01）。
-      const fenced = await client.query(
-        `SELECT 1 FROM strata_turns WHERE session_id = $1 AND turn = $2 AND state = 'in_progress'
-           AND lease_epoch = $3 AND lease_until > clock_timestamp() FOR UPDATE`,
-        [claim.sessionId, claim.turn, claim.epoch],
-      );
-      if (!fenced.rowCount) throw new CommitFenceRejected();
+      await assertCommitFence(client, claim);
       const live = await client.query(
         `SELECT 1 FROM sessions se JOIN agent_slots sl ON sl.slot_number = se.slot_number
          WHERE se.id = $1 AND se.released_at IS NULL AND sl.enabled AND sl.mode = 'live'`,
@@ -650,14 +677,7 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
     if (error instanceof CommitFenceRejected) {
       // fence 失効: commit txn は ROLLBACK 済み（台帳増分ゼロ）。拒否イベントだけを
       // 別 txn に 1 行残し、turn 状態には触れない（FI-E01: in_progress 維持が要件）。
-      console.log(`Commit fence rejected (session=${claim.sessionId} turn=${claim.turn} epoch=${claim.epoch})`);
-      await withWorkerTransaction(async (client) => {
-        await client.query(
-          `INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'runtime_commit_rejected', $2)`,
-          [claim.sessionId, `turn ${claim.turn} の commit を epoch fence で拒否（lease 過期または takeover）。台帳増分ゼロ`],
-        );
-      }).catch(() => undefined);
-      return false;
+      return recordCommitRejected(claim);
     }
     if (error instanceof TurnFailure) return failTurn(claim, cfg, error.reason, error.result);
     throw error;

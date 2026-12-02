@@ -5,6 +5,7 @@
 //   FI-C01   : 候補選定・reclaim の時刻判定は DB 時計だけ（INV-5。JS 時計罠の crafted 行）
 //   FI-C01b  : 候補選定と reclaim UPDATE の間に takeover → reclaim UPDATE 0 行・Provider 二重叩き 0
 //   FI-E01   : lease 過期後の commit fence 拒否 → ROLLBACK（台帳増分 0・runtime_commit_rejected 1 件）
+//   FI-E01b  : Provider 失敗経路（failTurn）も同じフェンス → failed 確定・interaction 作成ともにしない
 //   FI-E02a  : reclaim cap（turn 2 / session 4）到達で候補からも reclaim SQL も 0 行（INV-6）。
 //              abandoned の terminal 計上は候補クエリと enforceTurnLimit の別 assert（-3）
 //   CHECK    : §4.1 の strata_turns CHECK 境界（lease_seconds/lease_cols/deadline/epoch/effect_class）
@@ -66,7 +67,7 @@ async function main() {
   try {
     await db.ensureDatabase();
     await run(db.query as Query, fake);
-    console.log('Lease fencing checks passed (FI-T01, FI-C01/C01a/C01b, FI-E01, FI-E02a, CHECK境界): claim 直列化と有界 lock、DB 時計だけ、commit fence、reclaim cap、abandoned terminal を確認。');
+    console.log('Lease fencing checks passed (FI-T01, FI-C01/C01a/C01b, FI-E01/E01b, FI-E02a, CHECK境界): claim 直列化と有界 lock、DB 時計だけ、commit・failTurn 双方の fence、reclaim cap、abandoned terminal を確認。');
   } finally {
     await fake.close().catch(() => undefined);
     await Promise.all([db.pool.end().catch(() => undefined), db.workerPool?.end().catch(() => undefined)]);
@@ -298,6 +299,37 @@ async function run(query: Query, fake: Fake) {
     assert.equal(await count('SELECT 1 FROM tool_calls WHERE session_id = $1', [session]), 0, 'FI-E01: tool 提案 0');
     assert.equal(await count('SELECT 1 FROM session_events WHERE session_id = $1 AND event_type = $2', [session, 'runtime_commit_rejected']), 1,
       'FI-E01: runtime_commit_rejected はちょうど 1 件');
+    assert.equal(providerCount(), before + 1);
+    await release(session);
+  }
+
+  // ============================================================ FI-E01b
+  // Provider 失敗経路（finish_reason=length → TurnFailure）でも failTurn は commit と
+  // 同じフェンスを通る: hang 中に lease 過期 → failed 確定・usage・失敗発 interaction
+  // 作成 none、台帳増分は runtime_commit_rejected 1 行のみ（§5.1 / 受け入れ b）。
+  {
+    const session = await craftSession(1, 19_000);
+    fake.reset([{ kind: 'text', content: 'drill E01b response', finishReason: 'length' }]);
+    const before = providerCount();
+    process.env.AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS = '2500';
+    let tickResult: boolean;
+    try {
+      const tick = strataTick(cfg);
+      await waitFor('FI-E01b: turn row commit（claim）', async () =>
+        (await count('SELECT 1 FROM strata_turns WHERE session_id = $1 AND turn = 1', [session])) === 1);
+      await query('UPDATE strata_turns SET lease_until = clock_timestamp() - INTERVAL \'1 second\' WHERE session_id = $1 AND turn = 1', [session]);
+      tickResult = await tick;
+    } finally {
+      delete process.env.AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS;
+    }
+    assert.equal(tickResult, false, 'FI-E01b: fence 拒否（failTurn 経路）の tick は false');
+    const row = await one('SELECT state, lease_epoch FROM strata_turns WHERE session_id = $1 AND turn = 1', [session]);
+    assert.equal(row.state, 'in_progress', 'FI-E01b: fence 敗れは失敗確定もしない');
+    assert.equal(Number(row.lease_epoch), 1);
+    assert.equal(await count('SELECT 1 FROM usage_records WHERE session_id = $1', [session]), 0, 'FI-E01b: usage 増分 0');
+    assert.equal(await count('SELECT 1 FROM interaction_requests WHERE session_id = $1', [session]), 0, 'FI-E01b: 失敗発 interaction を作らない');
+    assert.equal(await count('SELECT 1 FROM session_events WHERE session_id = $1 AND event_type = $2', [session, 'runtime_commit_rejected']), 1,
+      'FI-E01b: runtime_commit_rejected はちょうど 1 件');
     assert.equal(providerCount(), before + 1);
     await release(session);
   }
