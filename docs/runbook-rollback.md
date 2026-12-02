@@ -96,6 +96,22 @@ npm run worker:strata
 - driver の `/health`（既定 127.0.0.1:3102、`STRATA_HEALTH_PORT`）は kill switch 発動中は **503** を返す
   （プロセス存活と claim 停止を監視区別できる）。
 
+### driver / ワーカーの停止と監視（EE R4）
+
+- **能動的 exit 経路が 2 つある**: ① strata driver の watchdog が 1 tick の超過（既定
+  `TICK_DEADLINE_MS=180000`、strata-runtime.ts §10）で `exit(1)`、② 未捕捉例外（strata driver は
+  tick 内で吸収するが、worker/index.ts もループ本体 try/catch で継続優先）。いずれも**プロセスが
+  自発的にいなくなる**経路で、kill switch でも 503 でもない。
+- 監視の区別: **TCP 接続不能＝プロセス停止**、**HTTP 503＝kill switch 発動**。3101（モック worker、
+  `WORKER_HEALTH_PORT`）/3102（driver）の両ポートをこの 2 状態で分離したアラートにすること。
+- **停止中は claim も announce も走らない**（`runtime_lease_expired_awaiting_human` は tick 内で
+  発行される）。API とダッシュボードが生きていても live/モックの進行は無言で止まっている。
+- 常駐は supervisor（systemd `Restart=always`、Container Apps の restart 等）必須。repo の
+  `docker-compose.yml` は Postgres のみで app/worker の再起動は担当しない。
+- Postgres 側の `lock_timeout`（5 秒・`55P03`）と `statement_timeout`（15 秒・`57014`）による失敗は
+  **有界の通常失敗**で、lease fence の異常でも `runtime_commit_rejected` とは無関係。ここを
+  fence 不具合と誤読して監査なしの手書き `strata_turns` UPDATE を走らせないこと（上の暫定手順を使う）。
+
 ### lease 過期 turn の診断 SQL
 
 ```sql

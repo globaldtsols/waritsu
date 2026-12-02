@@ -42,9 +42,17 @@ async function main() {
       continue;
     }
     if (wasKilled) { console.log('Kill switch released: resuming claim'); wasKilled = false; }
-    const worked = await processOne();
-    await enforceUsageLimits();
-    if (!worked) await new Promise((resolve) => setTimeout(resolve, 500));
+    try {
+      const worked = await processOne();
+      await enforceUsageLimits();
+      if (!worked) await new Promise((resolve) => setTimeout(resolve, 500));
+    } catch (error) {
+      // EE R4: workerPool の lock_timeout(55P03)/statement_timeout(57014) らの一時的 DB 失敗や
+      // Postgres 再起動でループを手放さない（この repo にはワーカーの再起動機構がない）。
+      // 恒久障害ならログに繰り返しの残る限り supervisor が止める判断は人間が行う。
+      console.error('worker iteration failed', error);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
   }
   await new Promise<void>((resolve, reject) => {
     healthServer.close((error) => error ? reject(error) : resolve());
