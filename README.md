@@ -212,6 +212,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 | [#63](https://github.com/globaldtsols/agentstack/issues/63) | Must 全件の受入条件・検証方法レビューと人間承認（G0 の但し書き） |
 | [#68](https://github.com/globaldtsols/agentstack/issues/68) | P13 承認値の実装（稼働上限の環境×作業種別条件化・Tool 呼出し 5 は 2026-11-30 実装部反映済み。残は 2026-12-11 稼働条件実測） |
 | [#69](https://github.com/globaldtsols/agentstack/issues/69) | クラウド LLM 月次予算（既定 10 万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面） |
+| [#81](https://github.com/globaldtsols/agentstack/issues/81) | P12 承認期限の実装（approval_ttl_minutes 既定 240・DB 時計判定・FI-L09d。#36 設計書 B6 に基づく） |
 
 ## 開発への参加
 
