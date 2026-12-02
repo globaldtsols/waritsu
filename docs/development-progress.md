@@ -1084,11 +1084,11 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 ### 検証結果
 
-- 全 CI 同等スイート green（typecheck・unit 61 件・test:integration・test:workflow〔FI-L09 含む〕・test:acceptance・test:interaction・test:events・test:fault・test:usage・test:contract・test:contract:strata〔未設定につき SKIPPED〕・test:kill〔FI-G01 含む〕・test:runtime:strata〔S1〜S13・FI-L10 含む〕・test:lease〔FI-T01／C01／C01a／C01b／E01／E02a 全 PASS〕）。
+- 全 CI 同等スイート green（typecheck・unit 61 件・test:integration・test:workflow〔FI-L09 含む〕・test:acceptance・test:interaction・test:events・test:fault・test:usage・test:contract・test:contract:strata〔未設定につき SKIPPED〕・test:kill〔FI-G01 含む〕・test:runtime:strata〔S1〜S13・FI-L10 含む〕・test:lease〔FI-T01／C01／C01a／C01b／E01／E01b／E02a 全 PASS〕）。
 - test:e2e: 第22弾後にローカルで 10 failed が再現したが、原因は Playwright Chromium バイナリ（chromium_headless_shell-1194）のローカルキャッシュ欠損でありコード不退行ではないと特定。復旧後、本弾ツリーで **10 passed（37.7s）** を確認。
-- 設計からの逸脱（意思決定者承認時の確認事項）: (1) Tier0 は heartbeat 更新者を持たないため lease は claim 時 L 秒固定（fail-closed。延長は §5.3 の Tier1）、(2) watchdog は in-process のみ（外部ファイルレベル watchdog は Tier1）、(3) 追加テストフック IN_CLAIM／AFTER_CANDIDATE（§9 ゲート配下）、(4) `AUTO_RECLAIM` 空文字は off とみなす、(5) fence 喪失時は `CommitFenceRejected` で throw し turn は in_progress のまま正当 reclaim に委ねる。
+- 設計からの逸脱（意思決定者承認時の確認事項）: (1) Tier0 は heartbeat 更新者を持たないため lease は claim 時 L 秒固定（fail-closed。延長は §5.3 の Tier1）、(2) watchdog は in-process のみ（外部ファイルレベル watchdog は Tier1）、(3) 追加テストフック IN_CLAIM／AFTER_CANDIDATE（§9 ゲート配下）、(4) `AUTO_RECLAIM` 空文字は off とみなす、(5) fence 喪失時は `CommitFenceRejected` で throw し turn は in_progress のまま正当 reclaim に委ねる、(6) マイグレーション連番は設計 §4 の 010 に対し実装は `011_execution_lease.sql`（010 が使用中のため。設計書反映時に統一）、(7) lease 既定 40 秒に対し運用が `AGENTSTACK_STRATA_TIMEOUT_MS`>lease を `AUTO_RECLAIM=read` と併用すると Provider 二重呼び出し窓が開く（既定 T=30s<L=40s は安全。サイジング制約 L·1000≤C は検証済みだが T と L の関係は起動検証対象外）。
 
 ### ゲート判定
 
 - CTO→QA→エスカレーション→PMO のレビューゲートを指摘ゼロになるまで反復し、通過後に PR 作成（レビュー明細は PR 本文が正本）。**#36 は Tier0 実装ではクローズしない**（設計の意思決定者承認＝U1〜U3 と Tier1〜2 が残るため PR 本文は "Relates to #36"）。PR は作成のみでマージしない（マージは人間の承認ゲート）。#40 実環境実施・Limited preview 立会い等の人間承認ゲートはそのまま残る（エージェントは代行しない）。マージ記録は `pr-workflow` 慣例どおり PR マージ後に後弾で追記（PR 番号の予測記入はしない）。
->>>>>>> b1d043f (docs(progress): 第23弾 #36 Tier0 実装と e2e クリーン再走の記録)
+- 同一依頼の carry として **#62**（AT29 標準 UI 非依存の正式受け入れスクリプト `npm run test:acceptance`・CI 組み込み）も本ブランチに含む（コミット `b146447`）。main の第22弾（PR #79）は #61 のみで、#62 の日付記録は本節をもって代える。
