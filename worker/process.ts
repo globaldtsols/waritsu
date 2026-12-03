@@ -1,21 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { actionDigest } from '../src/domain/action-digest';
-import { withTransaction } from '../src/server/db';
+import { withWorkerTransaction } from '../src/server/db';
 import { killSwitchActive } from '../src/server/kill-switch';
+import { hookMs } from '../src/server/test-hooks';
 
-// テスト専用フック（Issue #11 障害注入）: 未設定なら一切動作しない。
+// テスト専用フック（Issue #11 障害注入・#36 §9 で中央ゲート配下）:
+// AGENTSTACK_ENABLE_TEST_HOOKS=1 が無いと発火しない（hookMs は必ず 0 を返す）。
 // claim 後・トランザクション内でハングさせ、SIGKILL 時のロールバックを実過程で検証する。
 async function holdTransaction(client: PoolClient, key: string): Promise<void> {
-  const ms = process.env[key];
+  const ms = hookMs(key);
   if (!ms) return;
   await client.query('SELECT 1');
-  await new Promise((resolve) => setTimeout(resolve, Number(ms)));
+  await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export async function processOne(): Promise<boolean> {
   if (killSwitchActive()) return false;
-  return withTransaction(async (client) => {
+  return withWorkerTransaction(async (client) => {
     // 稼働時間上限を超過したセッションの判断系以外の command は claim しない（自動進行の停止・PH8）。
     // 人間の判断（budget/permission_decision）は上限超過でも常に処理できなければならない。
     const result = await client.query(`
@@ -251,7 +253,7 @@ async function executeApprovedTool(client: PoolClient, interactionId: string, de
 // 上限超過のセッションに budget 警告を作り waiting_approval にして待機させる。
 // claim 側（processOne）も判断系以外の command を弾くので二重に進行しない。
 export async function enforceUsageLimits(): Promise<number> {
-  return withTransaction(async (client) => {
+  return withWorkerTransaction(async (client) => {
     const candidates = await client.query(`
       SELECT se.id, sl.runtime_environment, d.work_type,
         (CASE WHEN p.max_active_minutes IS NULL THEN NULLIF(d.max_active_minutes, 0)

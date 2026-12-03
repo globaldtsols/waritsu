@@ -45,7 +45,7 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 - PH1〜PH7 完了（PH3 は仮実装扱い）。PH8・PH9 は実装・検証完了だが**完了扱い保留**（PH8＝承認値の実装 #68 は実装部反映済み・残は 2026-12-11 稼働条件実測、PH9＝選定 runtime 契約試験 #40 実行中）。
 - PH10 は**進行中（阻塞 Issue [#40](https://github.com/globaldtsols/agentstack/issues/40)）で準備作業のみ先行**（kill switch・ロールバック手順書・G3 証拠台帳はマージ済み）。実環境ゲートは #40 で人間承認待ちです。
-- Release Gate: G0・G1 合格（G0 に但し書き #63）、**G2 通過判定 PO・CEO 承認待ち**（保留項 #62・AT30〜32。#61 は 2026-12-02 実装マージ済み＝PR #79、保留項からの解除可否は CTO・PO 承認に含まれる）、G3 進行中、G4 未着手。ゲート状態の正本は[開発進捗書](docs/development-progress.md)冒頭のサマリーです。
+- Release Gate: G0・G1 合格（G0 に但し書き #63）、**G2 通過判定 PO・CEO 承認待ち**（保留項 #62・AT30〜32。#61 は 2026-12-02 実装マージ済み＝PR #79、保留項からの解除可否は CTO・PO 承認に含まれる）、G3 進行中、G4 未着手。ゲート状態語の正本は[開発指示書](docs/development-instructions.md)の「フェーズ一覧」「Release Gate 対応」表で、[開発進捗書](docs/development-progress.md)冒頭のサマリーがそれを追随します。
 - M2/M2-H のモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01〜P20）」](docs/design.md)に記録し、Q02/Q04 などの人間判断を待ちます。
 
 ## アーキテクチャ
@@ -158,6 +158,7 @@ npm run auth:generate -- <username>
 | `npm test` | Vitest 単体テスト（ドメイン条件・認証・契約） |
 | `npm run test:integration` | PostgreSQL の制約・スキーマ検証 |
 | `npm run test:workflow` | ワークフロー条件（タスク／成果物／承認） |
+| `npm run test:acceptance` | AT29 正式受け入れ（Standard UI 非依存・API 直呼びの負例込み） |
 | `npm run test:interaction` | InteractionRequest 条件（期限・冪等性） |
 | `npm run test:events` | SSE と再取得の補完条件 |
 | `npm run test:usage` | 利用量台帳・上限警告・AT33 条件 |
@@ -165,6 +166,7 @@ npm run auth:generate -- <username>
 | `npm run test:contract:strata` | Strata 契約プローブ（未設定時は SKIPPED） |
 | `npm run test:fault` | 障害注入（ワーカー強制停止）確認 |
 | `npm run test:kill` | kill switch 確認 |
+| `npm run test:lease` | 実行 lease／fencing 確認（Tier0・フォールト注入） |
 | `npm run test:e2e` | Playwright E2E（専用 DB を作成・削除します） |
 | `npm run build` | 本番ビルド |
 | `npm audit` | 依存関係の脆弱性確認 |
@@ -173,7 +175,7 @@ E2E は PostgreSQL でテスト専用 DB を作成・削除できる権限と、
 
 ## CI による検証
 
-main への push とすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/agentstack/actions/workflows/ci.yml) が typecheck → unit → integration → workflow → interaction → events → fault → usage → contract → Strata probe → kill switch → Playwright E2E（Chromium）を順に実行します。E2E の失敗時は Playwright のトレースを artifact で確認できます。
+main への push とすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/agentstack/actions/workflows/ci.yml) が typecheck → unit → integration → workflow → AT29 acceptance → interaction → events → fault → Strata runtime drill → usage → contract → Strata probe → kill switch → lease fencing → Playwright E2E（Chromium）を順に実行します。E2E の失敗時は Playwright のトレースを artifact で確認できます。
 
 > [!TIP]
 > Strata 契約プローブは開発マシンで実行する場合と同じ環境変数を CI のシークレットとして与えると実行され、未設定の場合は SKIPPED になります。
@@ -212,6 +214,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 | [#63](https://github.com/globaldtsols/agentstack/issues/63) | Must 全件の受入条件・検証方法レビューと人間承認（G0 の但し書き） |
 | [#68](https://github.com/globaldtsols/agentstack/issues/68) | P13 承認値の実装（稼働上限の環境×作業種別条件化・Tool 呼出し 5 は 2026-11-30 実装部反映済み。残は 2026-12-11 稼働条件実測） |
 | [#69](https://github.com/globaldtsols/agentstack/issues/69) | クラウド LLM 月次予算（既定 10 万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面） |
+| [#81](https://github.com/globaldtsols/agentstack/issues/81) | P12 承認期限の実装（approval_ttl_minutes 既定 240・DB 時計判定・FI-L09d。#36 設計書 B6 に基づく） |
 
 ## 開発への参加
 

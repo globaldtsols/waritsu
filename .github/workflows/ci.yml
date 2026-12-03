@@ -84,6 +84,10 @@ jobs:
       - name: Workflow check
         run: npm run test:workflow
 
+      # AT29（#62）: 標準 UI 非依存の正式受け入れ（UC01/UC02 を API のみで完走）。
+      - name: AT29 acceptance check (Standard UI 非依存)
+        run: npm run test:acceptance
+
       - name: Interaction check
         run: npm run test:interaction
 
@@ -109,6 +113,10 @@ jobs:
 
       - name: Kill switch check
         run: npm run test:kill
+
+      # Issue #36 Tier0: lease/fencing ドリル（advisory lock / DB クロック / commit fence / reclaim 上限）。
+      - name: Lease fencing check (Tier0)
+        run: npm run test:lease
 
       # E2E は CI 側で公式 Chromium をインストールして実行する（#7 の主目的）。
       # ローカル用の E2E_BROWSER_CHANNEL は一切設定せず、同梱 Chromium を使う。

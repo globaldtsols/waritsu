@@ -1,17 +1,30 @@
 import { createServer } from 'node:http';
-import { ensureDatabase, pool } from '../src/server/db';
+import { ensureDatabase, workerPool, withWorkerTransaction } from '../src/server/db';
 import { killSwitchActive } from '../src/server/kill-switch';
+import { assertTestHooksAllowed, enabledHookNames, testHooksEnabled } from '../src/server/test-hooks';
+import { audit } from '../src/server/api';
 import { enforceUsageLimits, processOne } from './process';
 
 async function main() {
+  // Issue #36 §9（B5）: テストフック env のゲート検証はどんな DB 処理より先（fail-closed）。
+  assertTestHooksAllowed(process.env);
   await ensureDatabase();
+  if (testHooksEnabled(process.env)) {
+    // ゲート有効起動は監査にちょうど 1 行残す（本番誤起動の検知証跡）。
+    await withWorkerTransaction(async (client) => {
+      await audit(client, { id: 'mock-worker', role: 'system' }, 'test_hooks_enabled', 'mock-worker',
+        { hooks: enabledHookNames(process.env) });
+    });
+  }
   const healthServer = createServer((request, response) => {
     if (request.url !== '/health') {
       response.writeHead(404).end();
       return;
     }
     const killed = killSwitchActive();
-    response.writeHead(200, { 'Content-Type': 'application/json' })
+    // EE R5 minor: driver /health と対称に、kill switch 発動中は 503 を返す
+    // （ステータスだけで監視できる降级状態）。body の killSwitch フィールドも据え置き。
+    response.writeHead(killed ? 503 : 200, { 'Content-Type': 'application/json' })
       .end(`{"running":${killed ? '"claiming_halted"' : 'true'},"killSwitch":${killed},"mode":"mock"}`);
   });
   healthServer.listen(Number(process.env.WORKER_HEALTH_PORT ?? 3101), '127.0.0.1');
@@ -31,18 +44,26 @@ async function main() {
       continue;
     }
     if (wasKilled) { console.log('Kill switch released: resuming claim'); wasKilled = false; }
-    const worked = await processOne();
-    await enforceUsageLimits();
-    if (!worked) await new Promise((resolve) => setTimeout(resolve, 500));
+    try {
+      const worked = await processOne();
+      await enforceUsageLimits();
+      if (!worked) await new Promise((resolve) => setTimeout(resolve, 500));
+    } catch (error) {
+      // EE R4: workerPool の lock_timeout(55P03)/statement_timeout(57014) らの一時的 DB 失敗や
+      // Postgres 再起動でループを手放さない（この repo にはワーカーの再起動機構がない）。
+      // 恒久障害ならログに繰り返しの残る限り supervisor が止める判断は人間が行う。
+      console.error('worker iteration failed', error);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
   }
   await new Promise<void>((resolve, reject) => {
     healthServer.close((error) => error ? reject(error) : resolve());
   });
-  await pool.end();
+  await workerPool.end();
 }
 
 main().catch(async (error: unknown) => {
   console.error('Mock outbox worker stopped', error);
-  await pool.end();
+  await workerPool.end();
   process.exitCode = 1;
 });

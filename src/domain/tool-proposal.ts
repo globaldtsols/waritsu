@@ -8,6 +8,7 @@ import { capabilityEnabled } from '../contracts/agent-adapter';
 import { mockTicketUpdateSchema } from '../contracts/workflow';
 import { actionDigest } from './action-digest';
 import { ApiError, audit } from '../server/api';
+import { testHooksEnabled } from '../server/test-hooks';
 
 const argumentSchemas = { mock_ticket_update: mockTicketUpdateSchema } as const;
 
@@ -37,7 +38,7 @@ export async function proposeToolCallLocked(
   options: ProposalOptions,
 ): Promise<ProposalResult> {
   const session = await client.query(
-    `SELECT se.state, se.released_at, sl.provider, d.allowed_tools, d.max_tool_calls
+    `SELECT se.state, se.released_at, sl.provider, sl.mode, d.allowed_tools, d.max_tool_calls
      FROM sessions se JOIN agent_slots sl ON sl.slot_number = se.slot_number
      LEFT JOIN agent_definition_versions d ON d.id = se.agent_definition_version_id
      WHERE se.id = $1 FOR UPDATE OF se`,
@@ -45,6 +46,16 @@ export async function proposeToolCallLocked(
   );
   if (!session.rowCount) throw new ApiError(404, 'Session not found');
   const current = session.rows[0];
+  // 設計 §9 (B5)・FI-G01: faultInjection はテストフックゲート有効時のみ受け付ける。
+  // live スロットセッションではゲート有無に関係なく常に 400（実外部系へのフォールト注入禁止）。
+  if (body.faultInjection && body.faultInjection !== 'none') {
+    if (!testHooksEnabled(process.env)) {
+      throw new ApiError(400, 'faultInjection requires AGENTSTACK_ENABLE_TEST_HOOKS=1 (§9)');
+    }
+    if (current.mode === 'live') {
+      throw new ApiError(400, 'faultInjection is not accepted for live-slot sessions (§9)');
+    }
+  }
   if (current.released_at || current.state !== 'running') throw new ApiError(409, 'Session must be running to propose a tool call');
   if (!capabilityEnabled(current.provider, 'tool_call')) throw new ApiError(409, 'Provider capability is not verified');
   if (!current.allowed_tools?.includes(body.toolName)) throw new ApiError(403, 'Tool is not allowed by the pinned agent definition');

@@ -75,13 +75,104 @@ docker compose up -d --force-recreate app worker
 ```bash
 # .env.local に AGENTSTACK_STRATA_BASE_URL / AGENTSTACK_STRATA_API_KEY / AGENTSTACK_STRATA_MODEL が必要（未設定なら起動時 throw=fail-closed）
 npm run worker:strata
-# 任意: AGENTSTACK_STRATA_TIMEOUT_MS(既定30000) / AGENTSTACK_STRATA_MAX_TURNS(既定8) / AGENTSTACK_STRATA_LEASE_SECONDS(既定120)
-# 起動時検証: TIMEOUT_MS は LEASE_SECONDS×1000 より小さいこと（違反で throw。応答中の lease 過期による Provider 二重叩き防止）
+# 任意: AGENTSTACK_STRATA_TIMEOUT_MS(既定30000) / AGENTSTACK_STRATA_MAX_TURNS(既定8) / AGENTSTACK_STRATA_LEASE_SECONDS(既定40)
+#       AGENTSTACK_STRATA_HEARTBEAT_MS(既定10000) / AGENTSTACK_STRATA_ATTEMPT_DEADLINE_MS(既定150000) / AGENTSTACK_STRATA_TICK_DEADLINE_MS(既定180000)
+# 起動時検証（設計 §8 の 5 式、違反で throw。L=LEASE_SECONDS×1000 / T=TIMEOUT_MS / A=ATTEMPT_DEADLINE_MS / K=TICK_DEADLINE_MS）:
+#   0 < L <= 3600000 / 4*HEARTBEAT_MS <= L / A >= L / A >= 4*T+30000（test hooks 時のみ T < A に緩和）/ K >= A+30000
+# 注意: **T と L の関係は起動検証しない**（heartbeat による lease 延長は Tier1 未実装）。
+#   Provider 応答が lease（既定 40 秒）を超えると、正当な唯一 driver の commit までも fence に
+#   拒否され得る（台帳増分ゼロ・Provider 課金だけ発生）。この fence 拒否の痕跡が
+#   runtime_commit_rejected（fence 専用の監査イベント）。commit txn が DB エラーで死ぬ経路は
+#   別イベント runtime_commit_db_error を参照（下の監視節）。
 ```
 
-- turn の台帳は `strata_turns`（migration 009）。Provider 呼び出しは DB トランザクション外、commit は `claim_token` fence 付き（lease takeover で二重 commit しない）。
+- turn の台帳は `strata_turns`（migration 009）。Provider 呼び出しは DB トランザクション外、commit は lease fence 付き: advisory lock の下で `state='in_progress' AND lease_epoch 一致 AND lease 有効（DB 時計）` を `FOR UPDATE` で確認（設計 §5.1）。lease takeover で二重 commit しない。`claim_token` は監査専用識別子。
 - driver は Tool を**提案するだけで承認しない**（HR13）。承認は人間が decisions API 経由でのみ行う。
-- kill switch 発動中は claim 停止・既存 in_progress turn は commit 前に破棄（turn は in_progress のまま残り、lease 過期後他 driver が reclaim）。
+- kill switch 発動中は claim 停止・既存 in_progress turn は commit 前に破棄（turn は in_progress のまま残る）。
+  自動復帰は `AGENTSTACK_STRATA_AUTO_RECLAIM=read` の設定時のみ、read effect の lease 過期分を他 driver が
+  reclaim して進む。**既定（off）では自動復帰しない**：driver は該当 turn について
+  `session_events.event_type='runtime_lease_expired_awaiting_human'` を 1 件だけ立てて人間判断を待つ
+  （自動で再度 Provider を叩かないのが意図）。判断後は下記の診断 SQL で対象を特定し、人間が
+  `abandoned` 化または AUTO_RECLAIM=read での継続を選ぶ。`abandoned` 化の ops コマンド（ph9 設計 §5.5）は
+  **Tier1 未実装** — 実装までは下記の「暫定 abandon 手順」で監査を残して行う（監査なしの手書き UPDATE は禁止）。
+- driver の `/health`（既定 127.0.0.1:3102、`STRATA_HEALTH_PORT`）と mock worker の `/health`
+  （既定 127.0.0.1:3101、`WORKER_HEALTH_PORT`）は kill switch 発動中は **503** を返す
+  （プロセス存活と claim 停止を監視区別できる。worker 503 はエスカレーションエンジニア・レビュー指摘で対称化、drill S6c）。
+
+### driver / ワーカーの停止と監視
+
+- **能動的 exit 経路が 2 つある**: ① strata driver の watchdog が 1 tick の超過（既定
+  `TICK_DEADLINE_MS=180000`、strata-runtime.ts §10）で `exit(1)`、② 未捕捉例外（strata driver は
+  tick 内で吸収するが、worker/index.ts もループ本体 try/catch で継続優先）。いずれも**プロセスが
+  自発的にいなくなる**経路で、kill switch でも 503 でもない。
+- 監視の区別: **TCP 接続不能＝プロセス停止**、**HTTP 503＝kill switch 発動**。3101（モック worker、
+  `WORKER_HEALTH_PORT`）/3102（driver）の両ポートをこの 2 状態で分離したアラートにすること。
+- **停止中は claim も announce も走らない**（`runtime_lease_expired_awaiting_human` は tick 内で
+  発行される）。API とダッシュボードが生きていても live/モックの進行は無言で止まっている。
+- 常駐は supervisor（systemd `Restart=always`、Container Apps の restart 等）必須。repo の
+  `docker-compose.yml` は Postgres のみで app/worker の再起動は担当しない。
+- Postgres 側の `lock_timeout`（5 秒・`55P03`）と `statement_timeout`（15 秒・`57014`）による失敗は
+  **有界の通常失敗**で、lease fence の異常でも `runtime_commit_rejected` とは無関係。ここを
+  fence 不具合と誤読して監査なしの手書き `strata_turns` UPDATE を走らせないこと（上の暫定手順を使う）。
+- **commit txn が DB エラーで死ぬ経路（Provider 応答確定＝課金発生済み）**は
+  `session_events.event_type='runtime_commit_db_error'` がちょうど 1 行残る（error code と
+  「観測 usage …（台帳未計上）」付き・drill FI-C02）。**failTurn txn が死ぬ経路も**
+  `runtime_fail_turn_db_error` として対に痕跡を残す（drill FI-C03）。自動再試行はしない
+  （turn は in_progress のまま、loop は backoff を続ける）。運用上の注意:
+  ① イベントの summary は「**台帳増分未確認**」— COMMIT 応答喪失（サーバ側ではコミット済み）の
+  in-doubt 窓があるため、**必ず診断 SQL（下記）で `strata_turns`/`usage_records` の実状態を確認
+  してから**再実行・abandon を判断すること（確認なしの再実行は Provider 二重課金・Tool 提案
+  二重登録を招き得る）。② code が SQLSTATE 以外（`ECONNRESET` 等や非 DB 注記付き）の場合は
+  Postgres ではなくアプリ/プール側の異常を疑うこと。③ **usage_records に該当 row が無いことを
+  「Provider 未実行」の証拠にしないこと** — commit 前に殺される窓（DB エラー・watchdog exit(1)・
+  SIGKILL・**kill switch 破棄**）では台帳は空のまま Provider 側だけ課金され得る。kill switch 破棄は
+  台帳痕跡がなく、driver stdout に観測 usage 付きで 1 行出るだけ（log rotation で消え得る）。
+  課金突合の正は Provider 側の請求であり、この窓を含む請求突合訓練を本番投入前に推奨する
+  （プロセス外からの SIGKILL では runtime_commit_db_error も残らない点に注意）。
+
+### lease 過期 turn の診断 SQL
+
+```sql
+-- 自動復帰不可で滞留中の turn（人間待ちイベントの対応対象）。lease_owner は最後に lease を
+-- 握った driver プロセス識別子（host:pid:uuid・診断専用）。
+SELECT t.session_id, t.turn, t.lease_epoch, t.lease_until, t.reclaim_count, t.lease_owner,
+       t.effect_class
+  FROM strata_turns t
+ WHERE t.state = 'in_progress' AND t.lease_until < clock_timestamp()
+ ORDER BY t.lease_until;
+
+SELECT session_id, summary FROM session_events
+ WHERE event_type = 'runtime_lease_expired_awaiting_human' ORDER BY created_at DESC LIMIT 20;
+```
+
+### lease 過期 turn の暫定 abandon 手順（ops turn abandon は Tier1 未実装）
+
+ph9 設計 §5.5 が想定する（design.md §7・2026-12-01 記録の 538 行「人間が ops コマンドで abandon／resume／retry を決める手順」も同一手順を参照）
+ ops コマンドは**未実装**で、実装は Limited preview の条件にも数えられている（design.md:555）。
+実装までのあいだは下記の暫定手順で **監査を必ず残す**（監査なしの手書き UPDATE は `docs/ph9-execution-lease-fencing-design.md` §13 の hand-written SQL 禁止に反する）。
+session を続行しない場合は、あわせて通常の終了（cancel）手順で枠（`slot_reservations`）も解放する。
+
+```sql
+-- 対象は上記診断 SQL で特定し、3 か所のプレースホルダを置換する。
+-- UPDATE が 0 行なら他プロセスが既に状態を変えたことなので COMMIT せず診断をやり直す。
+BEGIN;
+UPDATE strata_turns
+   SET state = 'abandoned', lease_epoch = lease_epoch + 1,
+       reason = 'provisional abandon by <実施者ID>: <理由>', updated_at = NOW()
+ WHERE session_id = '<session ID>' AND turn = <turn 番号> AND state = 'in_progress'
+ RETURNING lease_epoch;
+INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
+VALUES ('<実施者ID>', 'human', 'strata_turn_abandoned', '<session ID>',
+        '{"turn": <turn 番号>, "reason": "<理由>", "provisional": true}'::jsonb);
+COMMIT;
+```
+
+- **本手順だけでは session は停止しない**。対象 turn が消えるだけで session は `running` のままなので、
+  driver は次 turn を進め Provider を呼び続ける（設計の abandon が伴う `sessions → suspended` は
+  ph9 設計 §5.5 の ops domain 関数実装まで行わない）。Provider 呼び出し自体を止めたい場合は
+  cancel（枠解放）または kill switch を併用すること。
+- `lease_epoch + 1` で、古い lease を握ったままの zombie driver の commit を fence が拒否する（設計 §5.1）。
+- action 名 `strata_turn_abandoned` は**本 runbook が暫定定義したラベル**（ops コマンド実装時に正本名へ差し替える）。
 
 ### 枠の live/manual への切替え（事前承認・監査必須）
 

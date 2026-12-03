@@ -46,10 +46,15 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   }
 
   // 応答の同時送信: サーバー側で正確に 1 組だけ受け付けられ、敗者は 503 ではなく 409 を返す。
-  const winnerKey = randomUUID();
+  // 勝者は advisory lock の取得順に依存し非決定であるため、以降の再送・キー再利用は
+  // レース後に実際に受け付けられた (202) 側のキー・ペイロードを導出して使う。
+  const firstKey = randomUUID();
+  const racerKey = randomUUID();
+  const answerLatest = '更新日時が新しい順';
+  const answerPriority = '優先度が高い順';
   const [first, second] = await Promise.all([
-    call(answer, 'request-question', { expectedVersion: 1, answer: '更新日時が新しい順' }, winnerKey),
-    call(answer, 'request-question', { expectedVersion: 1, answer: '優先度が高い順' }),
+    call(answer, 'request-question', { expectedVersion: 1, answer: answerLatest }, firstKey),
+    call(answer, 'request-question', { expectedVersion: 1, answer: answerPriority }, racerKey),
   ]);
   assert.deepEqual([first.status, second.status].sort(), [202, 409], 'exactly one concurrent answer is accepted');
   const loser = first.status === 409 ? first : second;
@@ -57,14 +62,17 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await one("SELECT COUNT(*)::int AS count FROM commands WHERE interaction_id = 'request-question'")).count, 1, 'only one answer command is queued');
   assert.equal((await one("SELECT state FROM interaction_requests WHERE id = 'request-question'")).state, 'responding');
 
+  const [acceptedKey, acceptedAnswer] = first.status === 202
+    ? [firstKey, answerLatest]
+    : [racerKey, answerPriority];
   // 同一キー・同一ペイロードの再送はコマンドを増やさず 200 で再送扱い。
-  const replay = await call(answer, 'request-question', { expectedVersion: 1, answer: '更新日時が新しい順' }, winnerKey);
+  const replay = await call(answer, 'request-question', { expectedVersion: 1, answer: acceptedAnswer }, acceptedKey);
   assert.equal(replay.status, 200, 'same-key same-payload retry is a replay');
   assert.equal(replay.body.replayed, true);
   assert.equal((await one("SELECT COUNT(*)::int AS count FROM commands WHERE interaction_id = 'request-question'")).count, 1, 'the replay does not queue a second command');
 
   // 同一キー・別ペイロードは拒否される。
-  const reused = await call(answer, 'request-question', { expectedVersion: 1, answer: '別の回答' }, winnerKey);
+  const reused = await call(answer, 'request-question', { expectedVersion: 1, answer: '別の回答' }, acceptedKey);
   assert.equal(reused.status, 409, 'reusing an idempotency key with another payload is rejected');
   assert.match(reused.body.error, /already used with another payload/);
 

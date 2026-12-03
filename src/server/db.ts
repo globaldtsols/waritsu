@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { Pool, type PoolClient, type QueryResult } from 'pg';
+import { Client, Pool, type PoolClient, type QueryResult } from 'pg';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -8,6 +8,25 @@ if (!databaseUrl) {
 }
 
 export const pool = new Pool({ connectionString: databaseUrl, max: 10 });
+
+// 設計 §10 (B8): ワーカー／strata ドライバ専用プール。タイムアウト-less 共有プールでの
+// ハング防止のため、文・ロック・アイドルトランザクションに上限制限を課す。
+// （FI-T01 の lock_timeout 境界性もここに依存。API プールは mock 互換据え置き。）
+export const workerPool = new Pool({
+  connectionString: databaseUrl,
+  max: 5,
+  options: '-c statement_timeout=15000 -c lock_timeout=5000 -c idle_in_transaction_session_timeout=30000',
+});
+
+// #36: プール 2 つの整合。idle 接続が外から殺される（check スクリプト末尾の
+// DROP DATABASE ... WITH (FORCE) 等、FATAL 57P01）のは想定なので、pool の 'error'
+// イベントでクラッシュしないようログに留める。また pool.end() で workerPool も
+// 終了させる（既存 check スクリプトは pool のみ end するため、残り handle なしで
+// 終了できるようにする）。
+pool.on('error', (error) => console.error('idle api pool client error:', error.message));
+workerPool.on('error', (error) => console.error('idle worker pool client error:', error.message));
+const endApiPool = pool.end.bind(pool);
+pool.end = (() => Promise.all([endApiPool(), workerPool.end()]).then(() => undefined)) as unknown as typeof pool.end;
 
 let initialization: Promise<void> | undefined;
 
@@ -33,6 +52,46 @@ export async function withTransaction<T>(operation: (client: PoolClient) => Prom
   }
 }
 
+export function workerQuery<T extends object = Record<string, unknown>>(
+  text: string,
+  values?: unknown[],
+): Promise<QueryResult<T>> {
+  return workerPool.query<T>(text, values);
+}
+
+export async function withWorkerTransaction<T>(operation: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await workerPool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await operation(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    // EE R6 major: ROLLBACK 自身の例外（ECONNRESET 等）で元の例外をマスクしない。
+    // COMMIT 失敗の元 SQLSTATE（in-doubt の合図）が呼び出し側へ届くことが重要。
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+// トランスザクションヘルパ（専用 Client 用:マイグレーション／シードの withTransaction 相当）。
+async function withClientTransaction<T>(
+  client: Client,
+  operation: (c: PoolClient) => Promise<T>,
+): Promise<T> {
+  await client.query('BEGIN');
+  try {
+    const result = await operation(client as unknown as PoolClient);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  }
+}
+
 export function ensureDatabase(): Promise<void> {
   initialization ??= initializeDatabase().catch((error: unknown) => {
     initialization = undefined;
@@ -53,8 +112,13 @@ async function initializeDatabase(): Promise<void> {
     { version: '008_p13_approved_limits', file: 'migrations/008_p13_approved_limits.sql' },
     { version: '009_strata_runtime', file: 'migrations/009_strata_runtime.sql' },
     { version: '010_hr13_revoked', file: 'migrations/010_hr13_revoked.sql' },
+    { version: '011_execution_lease', file: 'migrations/011_execution_lease.sql' },
+    { version: '012_execution_lease_owner', file: 'migrations/012_execution_lease_owner.sql' },
   ];
-  const migrationClient = await pool.connect();
+  // §10 (B8): マイグレーションとシードはプール外・タイムアウト-less の専用 Client で実行
+  // （プール側 statement_timeout で DDL が切れる事故を防ぐ。設計 §10 の ensureDatabase 分離）。
+  const migrationClient = new Client({ connectionString: databaseUrl });
+  await migrationClient.connect();
   try {
     await migrationClient.query('SELECT pg_advisory_lock(74820161001::bigint)');
     await migrationClient.query('CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
@@ -74,11 +138,14 @@ async function initializeDatabase(): Promise<void> {
       }
     }
   } finally {
-    await migrationClient.query('SELECT pg_advisory_unlock(74820161001::bigint)');
-    migrationClient.release();
+    await migrationClient.query('SELECT pg_advisory_unlock(74820161001::bigint)').catch(() => undefined);
+    await migrationClient.end().catch(() => undefined);
   }
 
-  await withTransaction(async (client) => {
+  const seedClient = new Client({ connectionString: databaseUrl });
+  await seedClient.connect();
+  try {
+    await withClientTransaction(seedClient, async (client) => {
     await client.query('SELECT pg_advisory_xact_lock(74820161001::bigint)');
     await client.query(`
       INSERT INTO agent_slots (slot_number, role, label, provider, mode)
@@ -200,5 +267,8 @@ async function initializeDatabase(): Promise<void> {
         WHERE ev.session_id = seed.session_id AND ev.event_type = seed.event_type AND ev.summary = seed.summary
       )
     `);
-  });
+    });
+  } finally {
+    await seedClient.end().catch(() => undefined);
+  }
 }

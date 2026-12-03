@@ -1,6 +1,6 @@
 # AgentStack 汎用AIエージェントハーネス 基本設計書
 
-- 更新日：2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み）
+- 更新日：2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み））
 - 対応要件：[要件定義書](requirements.md) 文書版1.3（2026-11-27）
 - 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[開発指示書（フェーズごと）](development-instructions.md)。
 - 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
@@ -137,7 +137,7 @@ docs/                     設計判断・接続条件・進捗・運用
 | POST /api/v1/interactions/{id}/answers | 質問回答。expectedVersion必須 |
 | POST /api/v1/interactions/{id}/permission-decisions | 人間による許可・拒否。操作digestを固定 |
 | POST /api/v1/interactions/{id}/budget-decisions | 人間による予算変更。単位・範囲・有効期限を固定 |
-| POST /api/v1/approvals/{id}/revocations | 承認取り消し。未消費の承認を実行不能にし監査へ記録（HR13 revoked。未実装） |
+| POST /api/v1/approvals/{id}/revocations | 承認取り消し。未消費の承認を実行不能にし監査へ記録（HR13 revoked。第22弾 #61 で実装・マージ済み（PR #79・2026-12-02・保留項からの解除可否は CTO・PO 承認待ち）。実行済み／拒否済み／既に取り消し済みは 409。有効期限切れの承認はそもそも実行能力を持たず、取り消しは revoked として台帳化される） |
 | POST /api/v1/sessions/{id}/instructions | 通常の追加指示 |
 | POST /api/v1/sessions/{id}/cancel | 停止要求。対応能力と対象実行を検証 |
 | POST /api/v1/manual-handoffs | 手動用返信案・反映申告。外部送信しない |
@@ -593,7 +593,7 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 - SSE再接続時のクライアント側差分復元（AT10/AT11、サーバー側カーソルはP19で実装済み）→ #10。モーダルクローズ時の草稿保持→ #9。
 - ワーカー強制停止の障害注入（AT07系）：検証完了（2026-11-27・`npm run test:fault`／CI 常設・#11 close）。lease/fencing は現行モックでは追加不要、実 runtime 接続時に実行レベル lease／fencing を別途設計（§7 判断記録・#36）。同時利用者のブラウザー競合は手動ハンドオフの2ウィンドウ競合1シナリオのみE2Eカバー済み（`tests/e2e/manual-handoff.spec.ts`、2026-11-26）。回答・承認・Task開始のブラウザーレベル同時競合は未検証（APIレベルの単一書き手は `interaction-check` で検証済み）。
 - CIワークフロー構築済み・#7 完了（PH6。Chromium e2e を CI で継続検証中）。
-- 承認取り消し（revoked）APIとLifecycle管理（HR13／AT28の一部）：拒否・期限切れ・消費済み・actionDigest不一致による実行拒否は実装済み（P12）だが、revokedへの遷移・照会・UIは未実装。
+- 承認取り消し（revoked）APIとLifecycle管理（HR13／AT28の一部）：拒否・期限切れ・消費済み・actionDigest不一致による実行拒否は実装済み（P12）だが、revoked への遷移・照会・UI は未実装だった。→ 2026-12-02 解消（#61・PR #79 でマージ済み。§3 内部API案 revocations 行参照）。
 - Optional Integration／Channel Adapter（HR14、AT29〜AT32）：実装対象のIntegrationなし。Standard UI単独でのUC01/UC02完結・Channel等価性・Cost independenceは正式な受入試験として未実施（現行mock構成が実質Local Runtime単独だが、試験記録はない）。
 - Responsible AI Impact Assessment（Q07/NFR07、AT34）：v1.0 作成済み・承認済み（PO・CEO 正式署名 2026-11-27、docs/responsible-ai-impact-assessment.md）。
 - Product outcomes計測（要件§0.5、AT33）：Baseline・測定窓・母数が未定（Q05）。UC01完遂率、Time to Intervention、Cost per accepted outcome、Traceability completenessは現時点では測定不能。

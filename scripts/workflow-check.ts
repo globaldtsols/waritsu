@@ -5,6 +5,8 @@ import { Client } from 'pg';
 type Handler = (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>;
 
 async function main() {
+  // §9: outcome_unknown フォールト注入は test hook ゲート制。本チェックは test 専用 DB で動く。
+  process.env.AGENTSTACK_ENABLE_TEST_HOOKS = '1';
   const sourceUrl = process.env.DATABASE_URL;
   if (!sourceUrl) throw new Error('DATABASE_URL is required');
   const databaseName = `agentstack_workflow_${process.pid}`;
@@ -21,7 +23,7 @@ async function main() {
   const { pool, query } = await import('../src/server/db');
   try {
     await run(query);
-    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, approval revocation (HR13), outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
+    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, approval revocation (HR13), expired-approval consumption refusal (FI-L09), outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -195,10 +197,14 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
 
   // HR13（Issue #61 / AT28）: 承認済み・実行前の Tool 実行を取り消しできる。
   // 上限検証は完了済みなので、以降の取り消し検証が続行できるよう上限を持ち上げる。
+  // 12 = この時点の実使用 5（pinnedLimit=5 ループまで消費済み）+ 以降の同セッション成功提案 4
+  // （revocable/denied/期限切れ取り消し/期限切れ。FI-L09 後の vanished は retrySessionId の別定義版で本上限の外）+ 余力 3。
   await query('UPDATE agent_definition_versions SET max_tool_calls = 12 WHERE id = (SELECT agent_definition_version_id FROM sessions WHERE id = $1)', [sessionId]);
 
   const consumedApproval = await one('SELECT id FROM tool_approvals WHERE tool_call_id = $1', [proposal.body.toolCallId]);
-  assert.equal((await call(routes.revoke, consumedApproval.id, { reason: '実行済みは取り消せない' })).status, 409, 'consumed approvals cannot be revoked');
+  const consumedRevoke = await call(routes.revoke, consumedApproval.id, { reason: '実行済みは取り消せない' });
+  assert.equal(consumedRevoke.status, 409, 'consumed approvals cannot be revoked');
+  assert.equal(consumedRevoke.body.error, 'Approval was already consumed or the tool call is no longer pending', 'consumed 拒否の理由文字列');
 
   const revocable = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'done', comment: '取り消し確認' } });
   assert.equal(revocable.status, 201);
@@ -207,10 +213,12 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   const dashBefore = await (await routes.dashboard(new Request('http://localhost/api/v1/dashboard'))).json();
   assert.ok(dashBefore.approvals.some((item: { id: string }) => item.id === liveApprovalId), '実行前の承認はダッシュボードに取り消し可能として並ぶ');
 
+  const revokeEventsBefore = (await one("SELECT COUNT(*)::int AS n FROM session_events WHERE session_id = $1 AND event_type = 'approval_revoked'", [sessionId])).n;
   const revokeKey = randomUUID();
   const revoked = await call(routes.revoke, liveApprovalId, { reason: '方針変更により実行を止める' }, revokeKey);
   assert.equal(revoked.status, 200, JSON.stringify(revoked.body));
   assert.equal(revoked.body.state, 'revoked');
+  assert.equal((await one("SELECT COUNT(*)::int AS n FROM session_events WHERE session_id = $1 AND event_type = 'approval_revoked'", [sessionId])).n, revokeEventsBefore + 1, '取り消しは session_events にも 1 件残る');
   await drain();
   const revokedCall = await one('SELECT state, result FROM tool_calls WHERE id = $1', [revocable.body.toolCallId]);
   assert.equal(revokedCall.state, 'rejected');
@@ -223,13 +231,16 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   const revokeAudit = await one("SELECT details FROM audit_events WHERE action = 'approval_revoked' AND target_id = $1", [liveApprovalId]);
   assert.equal(revokeAudit.details.reason, '方針変更により実行を止める');
   assert.equal(revokeAudit.details.toolCallId, revocable.body.toolCallId);
+  assert.equal(revokeAudit.details.idempotencyKey, revokeKey, '監査に使用した Idempotency-Key を復元できる');
   const dashAfter = await (await routes.dashboard(new Request('http://localhost/api/v1/dashboard'))).json();
   assert.ok(!dashAfter.approvals.some((item: { id: string }) => item.id === liveApprovalId), '取り消した承認は再消去される');
 
   const replayRevoke = await call(routes.revoke, liveApprovalId, { reason: '方針変更により実行を止める' }, revokeKey);
   assert.equal(replayRevoke.status, 200, '同じ Idempotency-Key の再送は Replay として成功');
   assert.equal(replayRevoke.body.replayed, true);
-  assert.equal((await call(routes.revoke, liveApprovalId, { reason: '別のキーで再取り消し' })).status, 409, '別キーの再取り消しは拒否');
+  const otherKeyRevoke = await call(routes.revoke, liveApprovalId, { reason: '別のキーで再取り消し' });
+  assert.equal(otherKeyRevoke.status, 409, '別キーの再取り消しは拒否');
+  assert.equal(otherKeyRevoke.body.error, 'Approval already revoked', '既に取り消し済み拒否の理由文字列');
   assert.equal((await call(routes.revoke, liveApprovalId, {})).status, 422, '取り消しには理由が必須');
   const noKeyResponse = await routes.revoke(new Request('http://localhost/api/v1/approvals/x/revocations', {
     method: 'POST',
@@ -256,6 +267,51 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
     body: JSON.stringify({ reason: 'operator では取り消せない' }),
   }), { params: Promise.resolve({ id: consumedApproval.id }) });
   assert.equal(operatorResponse.status, 403, '非承認者の取り消しは拒否');
+
+  // 仕様確認（#61 / 第22弾レビュー）: 期限切れ（未消費）の承認は expires_at を理由に 409 せず、
+  // 取り消し（revoked）として台帳化できる。将来 expires_at→409 の防御的追加が無音で仕様を変えないよう pins する。
+  const expiredRevocable = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'done', comment: '期限切れ取り消し' } });
+  assert.equal(expiredRevocable.status, 201);
+  assert.equal((await call(routes.interactionDecision, expiredRevocable.body.interactionId, { expectedVersion: 1, decision: 'allow' })).status, 202);
+  const expiredApprovalId = (await one('SELECT id FROM tool_approvals WHERE tool_call_id = $1', [expiredRevocable.body.toolCallId])).id;
+  // 承認者は MOCK_AUTH_ENABLED=true のフォールバック解決に依存（mock auth を切った環境では Cookie 無しで 401。
+  // 有効 Cookie だが非承認者→403 のケースは上の operator 検証で別途担保済み）。
+  await query("UPDATE tool_approvals SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1", [expiredApprovalId]);
+  const expiredRevokeEventsBefore = (await one("SELECT COUNT(*)::int AS n FROM session_events WHERE session_id = $1 AND event_type = 'approval_revoked'", [sessionId])).n;
+  const expiredRevoke = await call(routes.revoke, expiredApprovalId, { reason: '期限切れの実行前承認を取り消す' }, randomUUID());
+  assert.equal(expiredRevoke.status, 200, '期限切れ承認は 409 されず revoked 台帳化できる');
+  assert.equal(expiredRevoke.body.state, 'revoked');
+  assert.notEqual((await one('SELECT revoked_at FROM tool_approvals WHERE id = $1', [expiredApprovalId])).revoked_at, null, 'revoked 台帳（revoked_at）が残る');
+  assert.equal((await one("SELECT COUNT(*)::int AS n FROM session_events WHERE session_id = $1 AND event_type = 'approval_revoked'", [sessionId])).n, expiredRevokeEventsBefore + 1, '期限切れ取り消しも session_events に 1 件残る');
+  await drain(); // キュー内の allow を revoked として決済しておく（FI-L09 節の状態と交差させない）
+  // drain 後の決済結果をこのブロック自体で検証する（失敗を FI-L09 の同名アサートに帰属させない）。
+  // 決済主体は revoke ルート（同期）で、worker は revoked interaction をスキップするだけ——
+  // ここは「revoke ルートが確定した値を drain が上書きしないこと」の pin であり、worker 側再判定へ変えるなら意図的に壊すこと。
+  const expiredRevokedCall = await one('SELECT state, result FROM tool_calls WHERE id = $1', [expiredRevocable.body.toolCallId]);
+  assert.equal(expiredRevokedCall.state, 'rejected', '期限切れ取り消し後の tool_call は rejected で決済される');
+  assert.equal(expiredRevokedCall.result.reason, 'approval_revoked');
+  assert.equal((await one('SELECT consumed_at FROM tool_approvals WHERE id = $1', [expiredApprovalId])).consumed_at, null, '期限切れ取り消し経路は drain 後も消費しない');
+  assert.equal((await one("SELECT COUNT(*)::int AS n FROM commands WHERE interaction_id = $1 AND state = 'failed'", [expiredRevocable.body.interactionId])).n, 1, 'キューの allow は failed で決済');
+
+  // FI-L09（Issue #36 / §12）: 承認有効期限切れの消費試行は失敗で確定する。
+  // Tool を実行せず、consumed を残さず、自動再提案・自動再送もしない（sleep 不使用：expires_at を書く）。
+  const expired = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'done', comment: '期限切れ承認' } });
+  assert.equal(expired.status, 201);
+  await call(routes.interactionDecision, expired.body.interactionId, { expectedVersion: 1, decision: 'allow' });
+  await query("UPDATE tool_approvals SET expires_at = NOW() - INTERVAL '1 minute' WHERE tool_call_id = $1", [expired.body.toolCallId]);
+  const toolCallsBefore = (await one('SELECT COUNT(*)::int AS n FROM tool_calls')).n;
+  await drain();
+  const expiredCall = await one('SELECT state, result FROM tool_calls WHERE id = $1', [expired.body.toolCallId]);
+  assert.equal(expiredCall.state, 'failed', '期限切れ承認は消費してはならない');
+  assert.equal(expiredCall.result.reason, 'approval_not_valid_for_action');
+  assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'blocked', '期限切れ承認でセッションは blocked 停止する');
+  assert.equal((await one('SELECT consumed_at FROM tool_approvals WHERE tool_call_id = $1', [expired.body.toolCallId])).consumed_at, null, '期限切れ承認に消費記録を残さない');
+  assert.equal((await one("SELECT status FROM mock_tickets WHERE ticket_id = 'DEMO-102'")).status, 'open', '期限切れ承認にチケット副作用が無い');
+  assert.equal((await one('SELECT COUNT(*)::int AS n FROM mock_ticket_applications WHERE tool_call_id = $1', [expired.body.toolCallId])).n, 0, '期限切れ承認で適用台帳を書かない');
+  assert.equal((await one("SELECT COUNT(*)::int AS n FROM commands WHERE interaction_id = $1 AND state = 'failed'", [expired.body.interactionId])).n, 1, '期限切れコマンドは failed で終了');
+  assert.equal((await one("SELECT COUNT(*)::int AS n FROM outbox WHERE status = 'pending'")).n, 0, '期限切れ後の自動再送をしない');
+  assert.equal((await one('SELECT COUNT(*)::int AS n FROM tool_calls')).n, toolCallsBefore, '期限切れ後に自動再提案しない');
+  await query("UPDATE sessions SET state = 'running' WHERE id = $1 AND state = 'blocked'", [sessionId]);
 
   assert.equal((await call(routes.complete, sessionId, {})).status, 202);
   await drain();
