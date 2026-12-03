@@ -93,7 +93,7 @@ npm run worker:strata
   reclaim して進む。**既定（off）では自動復帰しない**：driver は該当 turn について
   `session_events.event_type='runtime_lease_expired_awaiting_human'` を 1 件だけ立てて人間判断を待つ
   （自動で再度 Provider を叩かないのが意図）。判断後は下記の診断 SQL で対象を特定し、人間が
-  `abandoned` 化または AUTO_RECLAIM=read での継続を選ぶ。`abandoned` 化の ops コマンド（設計 §5.1）は
+  `abandoned` 化または AUTO_RECLAIM=read での継続を選ぶ。`abandoned` 化の ops コマンド（ph9 設計 §5.5）は
   **Tier1 未実装** — 実装までは下記の「暫定 abandon 手順」で監査を残して行う（監査なしの手書き UPDATE は禁止）。
 - driver の `/health`（既定 127.0.0.1:3102、`STRATA_HEALTH_PORT`）と mock worker の `/health`
   （既定 127.0.0.1:3101、`WORKER_HEALTH_PORT`）は kill switch 発動中は **503** を返す
@@ -147,9 +147,9 @@ SELECT session_id, summary FROM session_events
 
 ### lease 過期 turn の暫定 abandon 手順（ops turn abandon は Tier1 未実装）
 
-設計 §5.1（design.md:538「人間が ops コマンドで abandon／resume／retry を決める手順」）が想定する
+ph9 設計 §5.5 が想定する（design.md §7・2026-12-01 記録の 538 行「人間が ops コマンドで abandon／resume／retry を決める手順」も同一手順を参照）
  ops コマンドは**未実装**で、実装は Limited preview の条件にも数えられている（design.md:555）。
-実装までのあいだは下記の暫定手順で **監査を必ず残す**（監査なしの手書き UPDATE は design §13 違反）。
+実装までのあいだは下記の暫定手順で **監査を必ず残す**（監査なしの手書き UPDATE は `docs/ph9-execution-lease-fencing-design.md` §13 の hand-written SQL 禁止に反する）。
 session を続行しない場合は、あわせて通常の終了（cancel）手順で枠（`slot_reservations`）も解放する。
 
 ```sql

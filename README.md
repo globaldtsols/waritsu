@@ -158,6 +158,7 @@ npm run auth:generate -- <username>
 | `npm test` | Vitest 単体テスト（ドメイン条件・認証・契約） |
 | `npm run test:integration` | PostgreSQL の制約・スキーマ検証 |
 | `npm run test:workflow` | ワークフロー条件（タスク／成果物／承認） |
+| `npm run test:acceptance` | AT29 正式受け入れ（Standard UI 非依存・API 直呼びの負例込み） |
 | `npm run test:interaction` | InteractionRequest 条件（期限・冪等性） |
 | `npm run test:events` | SSE と再取得の補完条件 |
 | `npm run test:usage` | 利用量台帳・上限警告・AT33 条件 |
@@ -165,6 +166,7 @@ npm run auth:generate -- <username>
 | `npm run test:contract:strata` | Strata 契約プローブ（未設定時は SKIPPED） |
 | `npm run test:fault` | 障害注入（ワーカー強制停止）確認 |
 | `npm run test:kill` | kill switch 確認 |
+| `npm run test:lease` | 実行 lease／fencing 確認（Tier0・フォールト注入） |
 | `npm run test:e2e` | Playwright E2E（専用 DB を作成・削除します） |
 | `npm run build` | 本番ビルド |
 | `npm audit` | 依存関係の脆弱性確認 |
@@ -173,7 +175,7 @@ E2E は PostgreSQL でテスト専用 DB を作成・削除できる権限と、
 
 ## CI による検証
 
-main への push とすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/agentstack/actions/workflows/ci.yml) が typecheck → unit → integration → workflow → interaction → events → fault → usage → contract → Strata probe → kill switch → Playwright E2E（Chromium）を順に実行します。E2E の失敗時は Playwright のトレースを artifact で確認できます。
+main への push とすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/agentstack/actions/workflows/ci.yml) が typecheck → unit → integration → workflow → AT29 acceptance → interaction → events → fault → Strata runtime drill → usage → contract → Strata probe → kill switch → lease fencing → Playwright E2E（Chromium）を順に実行します。E2E の失敗時は Playwright のトレースを artifact で確認できます。
 
 > [!TIP]
 > Strata 契約プローブは開発マシンで実行する場合と同じ環境変数を CI のシークレットとして与えると実行され、未設定の場合は SKIPPED になります。

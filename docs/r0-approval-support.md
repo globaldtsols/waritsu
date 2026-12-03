@@ -130,7 +130,7 @@
 
 現環境での実施状況を正直に記載（合格として書いた項目だけが根拠を持つ）。
 
-| AT | 検証点 | 現環境の状況（2026-11-27） |
+| AT | 検証点 | 現環境の状況（初出 2026-11-27／各行内の日付が最新時点） |
 |---|---|---|
 | AT28 | AI 自己承認・actorId 偽装・stale/expired/consumed・Channel 側 Approve 拒否 | **部分**: 冪等キー衝突 409・expectedVersion 409 は統合スクリプトで確認済み（23505→409 のマッピング含む）。AI 自己承認拒否・actorId 偽装的な実装は未（認証が mock のため**現環境では成立させられない**。Q04 の認証実装と PH7/#11 に依存） |
 | AT29 | Optional Integration 無しで UC01/UC02 | **部分成立（2026-12-02）**: 全 e2e は API+Standard UI のみで完遂。明示試験 `npm run test:acceptance`（#62・進捗書第23弾）は**ブランチで実装済み**で、API 直呼び同一 Governance の負例込み（未登録 Tool・キー欠落・stale version・非承認者・replay）をローカル緑確認。**CI 常時検証は PR マージ後**（マージ・クローズをもって成立に格上げ） |
