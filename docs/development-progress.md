@@ -1121,7 +1121,7 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 ### 実施
 
-- PR #82 は CI green・マージ可能状態を確認のうえ squash マージ（下記 PR #82 マージ記録小節）。専有 remote ブランチを削除し、リモートは `main` のみになった。
+- PR #82 は CI green・マージ可能状態を確認のうえ squash マージ（下記 PR #82 マージ記録小節）。専有 remote ブランチ `tinaba-ph10-release-gate-g3` を 2026-12-03T04:23Z に削除（本記録 PR のブランチ `tinaba-po-approval-record` はその後ろに push したもので、マージ時に削除される予定）。
 - 3 Issue に承認記録コメントを投稿（承認の境界を明記: #40 は実施ゲート継続、#36 は Tier1〜2 と実環境適用を #40 と連係の実装継続事項としてクローズ、#62 は G2 保留項からの解除は G2 総合判定に含まれるとしてクローズ）。Issue #36（2026-12-03T04:24:14Z）・Issue #62（2026-12-03T04:24:17Z）をクローズ。
 - design.md §7 の 2026-12-01 lease／fencing 項を追随: 状態に 2026-12-03 更新として意思決定者承認完了を注記。**DR-LEASE-01 を付与**（既存 DR 命名規約 DR-CMR-01／DR-DEPLOY-01 に従う）。U1〜U3 は PO 推奨の暫定追随適用とし、Limited preview 入口での人間確認で推奨と異なる判断が出た場合は設計変更として再承認する。
 - docs 追随（全箇所は本節末の追随列挙）。
@@ -1142,8 +1142,8 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 ### 第24弾 docs 追随列挙（diff hunk から機械導出）
 
-- 開発指示書 `docs/development-instructions.md`: 更新日行、フェーズ一覧 PH7 行、Release Gate 対応表の G1 行（#36 クローズ注記）・G2 行（#62 マージ・PO 受理追随）・G3 行（#36 クローズ追随）、要件 v1.3 反映項目表の AT29 行（#62 マージ・クローズ追随）。
-- 基本設計書 `docs/design.md`: 更新日行、§7 技術判断記録の 2026-12-01 lease／fencing 項末尾（意思決定者承認追随・DR-LEASE-01・U1〜U3 暫定追随適用と確認未了の注記）、§3 内部API案 revocations 行（#61 の解除判定主体を G2 総合判定へ統一）。
+- 開発指示書 `docs/development-instructions.md`: 更新日行、フェーズ一覧 PH7 行、Release Gate 対応表の G1 行（#36 クローズ注記）・G2 行（#62 マージ・PO 受理追随）・G3 行（#36 クローズ追随）、要件 v1.3 新設反映項目表の AT29 行（#62 マージ・クローズ追随）、完了済みフェーズの PH7 行（#36 クローズ追随）、revoked 行の提案配置セル（#36 クローズ注記）、PH7 記録の状態行（2026-11-27 時点の #36 表記への補充注記）。
+- 基本設計書 `docs/design.md`: 更新日行、§7 技術判断記録の 2026-12-01 lease／fencing 項（意思決定者承認追随・DR-LEASE-01・U1〜U3 暫定追随適用と確認未了の注記＝項末尾、migration 番号と PH9 入口条件要約リストへの補足）、§3 内部API案 revocations 行（#61 の解除判定主体を G2 総合判定へ統一）。
 - lease／fencing 設計書 `docs/ph9-execution-lease-fencing-design.md`: 冒頭状態行末尾（2026-12-03 承認完了の更新注記）、§11 PH9 入口条件チェックリストの意思決定者承認項目のみ充足反映（U1〜U3 確認項目は未了のまま据え置き）。
 - R0 承認支援 `docs/r0-approval-support.md`: AT29 行（PR #82 マージ・CI 常時検証組み込み追随。部分成立の格上げはせず）。
 - README: 開発の現状 2 行（PH10 行・Release Gate 行）、残 Issue 表の #36 行削除・#62 行削除・#40 行更新。

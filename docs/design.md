@@ -548,9 +548,9 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 - B5 テストフックとフォールト注入の非 live への gate 化（FI-G01）
 - B8 worker DB プールへの timeout 設定（FI-T01。migration 用接続は対象外）
 - B6 P12 実装 Issue の起票
-- migration 010 の Tier0 部分と設定境界の単体テスト、FI-L09／L10
+- migration 010 の Tier0 部分と設定境界の単体テスト、FI-L09／L10（→ 2026-12-03 注記: 実装 migration は `011_execution_lease.sql`／`012_execution_lease_owner.sql`＝第23弾。010 は #61 が先使用）
 - U1〜U3 のユーザー確認状況の記録（PH9 入口は暫定値で可。Limited preview の入口では確認完了が必須）
-- Issue #36 設計の意思決定者承認（U1〜U3 を暫定値のまま入口に進む可否を含む。承認前に live turn の常用実行はしない）
+- Issue #36 設計の意思決定者承認（U1〜U3 を暫定値のまま入口に進む可否を含む。承認前に live turn の常用実行はしない）（→ 2026-12-03 承認完了＝DR-LEASE-01。U1〜U3 は確認未了で Limited preview 入口で必須）
 
 Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマンドの実装に加えて **U1〜U3 のユーザー確認完了**を条件とする（暫定値のまま preview に進まない）。
 
