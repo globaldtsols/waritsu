@@ -137,7 +137,7 @@ docs/                     設計判断・接続条件・進捗・運用
 | POST /api/v1/interactions/{id}/answers | 質問回答。expectedVersion必須 |
 | POST /api/v1/interactions/{id}/permission-decisions | 人間による許可・拒否。操作digestを固定 |
 | POST /api/v1/interactions/{id}/budget-decisions | 人間による予算変更。単位・範囲・有効期限を固定 |
-| POST /api/v1/approvals/{id}/revocations | 承認取り消し。未消費の承認を実行不能にし監査へ記録（HR13 revoked。第22弾 #61 で実装・マージ済み（PR #79・2026-12-02・保留項からの解除可否は CTO・PO 承認待ち）。実行済み／拒否済み／既に取り消し済みは 409。有効期限切れの承認はそもそも実行能力を持たず、取り消しは revoked として台帳化される） |
+| POST /api/v1/approvals/{id}/revocations | 承認取り消し。未消費の承認を実行不能にし監査へ記録（HR13 revoked。第22弾 #61 で実装・マージ済み（PR #79・2026-12-02・保留項からの解除可否は G2 総合判定（PO・CEO 承認待ち）に含まれる）。実行済み／拒否済み／既に取り消し済みは 409。有効期限切れの承認はそもそも実行能力を持たず、取り消しは revoked として台帳化される） |
 | POST /api/v1/sessions/{id}/instructions | 通常の追加指示 |
 | POST /api/v1/sessions/{id}/cancel | 停止要求。対応能力と対象実行を検証 |
 | POST /api/v1/manual-handoffs | 手動用返信案・反映申告。外部送信しない |
