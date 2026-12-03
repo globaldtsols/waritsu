@@ -1094,15 +1094,15 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 - CTO→QA→エスカレーション→PMO のレビューゲートを指摘ゼロになるまで反復し、通過後に PR 作成（レビュー明細は PR 本文が正本）。**#36 は Tier0 実装ではクローズしない**（設計の意思決定者承認＝U1〜U3 と Tier1〜2 が残るため PR 本文は "Relates to #36"）。PR は作成のみでマージしない（マージは人間の承認ゲート）。#40 実環境実施・Limited preview 立会い等の人間承認ゲートはそのまま残る（エージェントは代行しない）。マージ記録は `pr-workflow` 慣例どおり PR マージ後に後弾で追記（PR 番号の予測記入はしない）。
 - 同一依頼の carry として **#62**（AT29 標準 UI 非依存の正式受け入れスクリプト `npm run test:acceptance`・CI 組み込み）も本ブランチに含む（第23弾実装）。main の第22弾（PR #79）は #61 のみで、#62 の日付記録は本節をもって代える。
 
-### 第23弾追記：レビューゲート通過状況（2026-12-02）
+### 第23弾追記：レビューゲート通過状況（2026-12-03）
 
-- CTO・QA・エスカレーションエンジニアの各レビューゲートを指摘ゼロになるまで反復して通過した。判定と指摘→対応の明細は PR 本文が正本。ここには是正で追加した事実のみ記す。
+- CTO・QA・エスカレーションエンジニアの各レビューゲートを指摘ゼロになるまで反復して通過した（最終是正コミット `e37c3a4`＝2026-12-02T22:39Z。裸日付の規約どおり見出しは JST で 2026-12-03）。判定と指摘→対応の明細は PR 本文が正本。ここには是正で追加した事実のみ記す。
 - 追加した台帳イベントと検証（`worker/strata-runtime.ts`・drill `scripts/lease-fencing-check.ts`）:
   - `runtime_lease_expired_awaiting_human`（既定 `AUTO_RECLAIM=off` で自動復帰不能な lease 過期 turn を人間待ちとして可視化。turn+epoch+mode の summary 完全一致で dedup・FI-E03）。診断用の `strata_turns.lease_owner` 列を追加（マイグレーション `012_execution_lease_owner.sql`）。
   - `runtime_commit_db_error`／`runtime_fail_turn_db_error`（commit・failTurn トランザクションが DB エラーで失敗したとき、Provider 課金が発生済みの可能性があるため自動再試行せず有界 1 行の痕跡を残して再 throw。台帳増分は COMMIT 応答喪失（in-doubt）窓があり得るため「未確認」と表現し、観測 Provider usage を添記。drill FI-C02／FI-C03。テストフック `AGENTSTACK_STRATA_TEST_FAIL_IN_COMMIT`／`AGENTSTACK_STRATA_TEST_FAIL_IN_FAILTURN` は `AGENTSTACK_ENABLE_TEST_HOOKS=1` の中央ゲート配下）。`src/server/db.ts` の `withWorkerTransaction` は ROLLBACK 失敗で元の DB エラーをマスクしない。
   - `runtime_commit_rejected`（fence 拒否）は summary 完全一致 dedup と観測 usage 添記へ強化。kill switch 破棄窓は台帳に残らないため、破棄 stdout に観測 usage を添記し runbook §6 に証跡なし窓として明記。
 - 監視・運用（`docs/runbook-rollback.md` §6）: 「driver／ワーカーの停止と監視」節（watchdog の exit(1)・TCP 接続不能＝停止と 503＝kill switch の分離監視。停止中は announce も走らない。常駐は supervisor 必須）、診断 SQL（滞留 turn・人間待ちイベント・台帳増分確認）、`abandoned` 化の暫定手順（監査 `strata_turn_abandoned` を残す。ops コマンドと sessions→suspended は Tier1 実装まで）を追記。worker／driver の `/health` は kill switch 発動中 503（drill S6b／S6c）。
-- その他: モック worker ループに try/catch と backoff（一時的 DB 失敗 `55P03`／`57014` での無言全停止防止）。lease 過期 announce に session 合計 cap（4）判定を追加（FI-E03 s5）。drill が正典 SQL を driver から import する形に統一（写し退化防止）。docs 追随（diff hunk から機械導出の全列挙）: 開発指示書は G2 行・要件 v1.3 残課題表の #61／#62 の 2 行・更新日行・対応版行（design 更新日参照）、基本設計書は §3 内部API案 revocations 行 1 行・更新日行・§8 未実装事項の revoked 条目（解消追記）、`docs/r0-approval-support.md` は AT 表ヘッダ行・AT29 行の 2 行、README は残課題表 #81 行・開発の現状（既追随）・ビルドとテスト表の `npm run test:acceptance`／`npm run test:lease` 2 行と CI 実行順の列挙行、`docs/runbook-rollback.md` は §6、進捗書は更新日行・サマリー・現在地・残課題表と本弾記録（下記 PR #80 マージ記録小節を含む）。
+- その他: モック worker ループに try/catch と backoff（一時的 DB 失敗 `55P03`／`57014` での無言全停止防止）。lease 過期 announce に session 合計 cap（4）判定を追加（FI-E03 s5）。drill が正典 SQL を driver から import する形に統一（写し退化防止）。docs 追随（diff hunk から機械導出の全列挙）: 開発指示書は G2 行・要件 v1.3 残課題表の #61／#62 の 2 行・更新日行・対応版行（design 更新日参照）、基本設計書は §3 内部API案 revocations 行 1 行・更新日行・§8 未実装事項の revoked 条目（解消追記）、`docs/r0-approval-support.md` は AT 表ヘッダ行・AT29 行の 2 行、README は残課題表 #81 行・開発の現状（既追随。同節のゲート状態語の正本宣言文を開発指示書基準へ是正）・ビルドとテスト表の `npm run test:acceptance`／`npm run test:lease` 2 行と CI 実行順の列挙行、`docs/runbook-rollback.md` は §6、進捗書は更新日行・サマリー・現在地・残課題表と本弾記録（下記 PR #80 マージ記録小節を含む）。
 - 検証（是正含む）: typecheck・unit 61・test:integration（マイグレーション 012 含む 2 連打）・test:workflow・test:acceptance・test:lease（FI-E03／FI-C02／FI-C03 含む）・test:runtime:strata（S6b／S6c 含む）green。
 
 ### PR #80 マージ記録（新規追記・2026-12-03）
