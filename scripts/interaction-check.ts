@@ -50,9 +50,11 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   // レース後に実際に受け付けられた (202) 側のキー・ペイロードを導出して使う。
   const firstKey = randomUUID();
   const racerKey = randomUUID();
+  const answerLatest = '更新日時が新しい順';
+  const answerPriority = '優先度が高い順';
   const [first, second] = await Promise.all([
-    call(answer, 'request-question', { expectedVersion: 1, answer: '更新日時が新しい順' }, firstKey),
-    call(answer, 'request-question', { expectedVersion: 1, answer: '優先度が高い順' }, racerKey),
+    call(answer, 'request-question', { expectedVersion: 1, answer: answerLatest }, firstKey),
+    call(answer, 'request-question', { expectedVersion: 1, answer: answerPriority }, racerKey),
   ]);
   assert.deepEqual([first.status, second.status].sort(), [202, 409], 'exactly one concurrent answer is accepted');
   const loser = first.status === 409 ? first : second;
@@ -61,8 +63,8 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await one("SELECT state FROM interaction_requests WHERE id = 'request-question'")).state, 'responding');
 
   const [acceptedKey, acceptedAnswer] = first.status === 202
-    ? [firstKey, '更新日時が新しい順' as const]
-    : [racerKey, '優先度が高い順' as const];
+    ? [firstKey, answerLatest]
+    : [racerKey, answerPriority];
   // 同一キー・同一ペイロードの再送はコマンドを増やさず 200 で再送扱い。
   const replay = await call(answer, 'request-question', { expectedVersion: 1, answer: acceptedAnswer }, acceptedKey);
   assert.equal(replay.status, 200, 'same-key same-payload retry is a replay');
