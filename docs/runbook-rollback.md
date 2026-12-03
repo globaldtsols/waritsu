@@ -116,7 +116,7 @@ npm run worker:strata
   fence 不具合と誤読して監査なしの手書き `strata_turns` UPDATE を走らせないこと（上の暫定手順を使う）。
 - **commit txn が DB エラーで死ぬ経路（Provider 応答確定＝課金発生済み）**は
   `session_events.event_type='runtime_commit_db_error'` がちょうど 1 行残る（error code と
-  「観測 usage …（台帳未計上）」付き・drill FI-C02）。**failTurn txn が死ぬ経路も**も
+  「観測 usage …（台帳未計上）」付き・drill FI-C02）。**failTurn txn が死ぬ経路も**
   `runtime_fail_turn_db_error` として対に痕跡を残す（drill FI-C03）。自動再試行はしない
   （turn は in_progress のまま、loop は backoff を続ける）。運用上の注意:
   ① イベントの summary は「**台帳増分未確認**」— COMMIT 応答喪失（サーバ側ではコミット済み）の

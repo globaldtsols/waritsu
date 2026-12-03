@@ -593,7 +593,7 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 - SSE再接続時のクライアント側差分復元（AT10/AT11、サーバー側カーソルはP19で実装済み）→ #10。モーダルクローズ時の草稿保持→ #9。
 - ワーカー強制停止の障害注入（AT07系）：検証完了（2026-11-27・`npm run test:fault`／CI 常設・#11 close）。lease/fencing は現行モックでは追加不要、実 runtime 接続時に実行レベル lease／fencing を別途設計（§7 判断記録・#36）。同時利用者のブラウザー競合は手動ハンドオフの2ウィンドウ競合1シナリオのみE2Eカバー済み（`tests/e2e/manual-handoff.spec.ts`、2026-11-26）。回答・承認・Task開始のブラウザーレベル同時競合は未検証（APIレベルの単一書き手は `interaction-check` で検証済み）。
 - CIワークフロー構築済み・#7 完了（PH6。Chromium e2e を CI で継続検証中）。
-- 承認取り消し（revoked）APIとLifecycle管理（HR13／AT28の一部）：拒否・期限切れ・消費済み・actionDigest不一致による実行拒否は実装済み（P12）だが、revokedへの遷移・照会・UIは未実装。
+- 承認取り消し（revoked）APIとLifecycle管理（HR13／AT28の一部）：拒否・期限切れ・消費済み・actionDigest不一致による実行拒否は実装済み（P12）だが、revoked への遷移・照会・UI は未実装だった。→ 2026-12-02 解消（#61・PR #79 でマージ済み。§3 内部API案 revocations 行参照）。
 - Optional Integration／Channel Adapter（HR14、AT29〜AT32）：実装対象のIntegrationなし。Standard UI単独でのUC01/UC02完結・Channel等価性・Cost independenceは正式な受入試験として未実施（現行mock構成が実質Local Runtime単独だが、試験記録はない）。
 - Responsible AI Impact Assessment（Q07/NFR07、AT34）：v1.0 作成済み・承認済み（PO・CEO 正式署名 2026-11-27、docs/responsible-ai-impact-assessment.md）。
 - Product outcomes計測（要件§0.5、AT33）：Baseline・測定窓・母数が未定（Q05）。UC01完遂率、Time to Intervention、Cost per accepted outcome、Traceability completenessは現時点では測定不能。
