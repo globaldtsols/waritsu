@@ -78,7 +78,7 @@ npm run worker:strata
 # 任意: AGENTSTACK_STRATA_TIMEOUT_MS(既定30000) / AGENTSTACK_STRATA_MAX_TURNS(既定8) / AGENTSTACK_STRATA_LEASE_SECONDS(既定40)
 #       AGENTSTACK_STRATA_HEARTBEAT_MS(既定10000) / AGENTSTACK_STRATA_ATTEMPT_DEADLINE_MS(既定150000) / AGENTSTACK_STRATA_TICK_DEADLINE_MS(既定180000)
 # 起動時検証（設計 §8 の 5 式、違反で throw。L=LEASE_SECONDS×1000 / T=TIMEOUT_MS / A=ATTEMPT_DEADLINE_MS / K=TICK_DEADLINE_MS）:
-#   0 < L ≤ 3600000 / 4×HEARTBEAT_MS ≤ L / A ≥ L / A ≥ 4×T+30000（test hooks 時のみ T < A に緩和）/ K ≥ A+30000
+#   0 < L <= 3600000 / 4*HEARTBEAT_MS <= L / A >= L / A >= 4*T+30000（test hooks 時のみ T < A に緩和）/ K >= A+30000
 # 注意: **T と L の関係は起動検証しない**（heartbeat による lease 延長は Tier1 未実装）。
 #   Provider 応答が lease（既定 40 秒）を超えると、正当な唯一 driver の commit までも fence に
 #   拒否され得る（台帳増分ゼロ・Provider 課金だけ発生）。この fence 拒否の痕跡が
@@ -97,9 +97,9 @@ npm run worker:strata
   **Tier1 未実装** — 実装までは下記の「暫定 abandon 手順」で監査を残して行う（監査なしの手書き UPDATE は禁止）。
 - driver の `/health`（既定 127.0.0.1:3102、`STRATA_HEALTH_PORT`）と mock worker の `/health`
   （既定 127.0.0.1:3101、`WORKER_HEALTH_PORT`）は kill switch 発動中は **503** を返す
-  （プロセス存活と claim 停止を監視区別できる。worker 503 は EE R5 で対称化、drill S6c）。
+  （プロセス存活と claim 停止を監視区別できる。worker 503 はエスカレーションエンジニア・レビュー指摘で対称化、drill S6c）。
 
-### driver / ワーカーの停止と監視（EE R4）
+### driver / ワーカーの停止と監視
 
 - **能動的 exit 経路が 2 つある**: ① strata driver の watchdog が 1 tick の超過（既定
   `TICK_DEADLINE_MS=180000`、strata-runtime.ts §10）で `exit(1)`、② 未捕捉例外（strata driver は
@@ -114,9 +114,9 @@ npm run worker:strata
 - Postgres 側の `lock_timeout`（5 秒・`55P03`）と `statement_timeout`（15 秒・`57014`）による失敗は
   **有界の通常失敗**で、lease fence の異常でも `runtime_commit_rejected` とは無関係。ここを
   fence 不具合と誤読して監査なしの手書き `strata_turns` UPDATE を走らせないこと（上の暫定手順を使う）。
-- **EE R5: commit txn が DB エラーで死ぬ経路（Provider 応答確定＝課金発生済み）**は
+- **commit txn が DB エラーで死ぬ経路（Provider 応答確定＝課金発生済み）**は
   `session_events.event_type='runtime_commit_db_error'` がちょうど 1 行残る（error code と
-  「観測 usage …（台帳未計上）」付き・drill FI-C02）。**EE R6 で failTurn txn が死ぬ経路**も
+  「観測 usage …（台帳未計上）」付き・drill FI-C02）。**failTurn txn が死ぬ経路も**も
   `runtime_fail_turn_db_error` として対に痕跡を残す（drill FI-C03）。自動再試行はしない
   （turn は in_progress のまま、loop は backoff を続ける）。運用上の注意:
   ① イベントの summary は「**台帳増分未確認**」— COMMIT 応答喪失（サーバ側ではコミット済み）の
@@ -126,7 +126,7 @@ npm run worker:strata
   Postgres ではなくアプリ/プール側の異常を疑うこと。③ **usage_records に該当 row が無いことを
   「Provider 未実行」の証拠にしないこと** — commit 前に殺される窓（DB エラー・watchdog exit(1)・
   SIGKILL・**kill switch 破棄**）では台帳は空のまま Provider 側だけ課金され得る。kill switch 破棄は
-  台帳痕跡がなく、driver stdout に観測 usage 付きで 1 行出るだけ（EE R6・log rotation で消え得る）。
+  台帳痕跡がなく、driver stdout に観測 usage 付きで 1 行出るだけ（log rotation で消え得る）。
   課金突合の正は Provider 側の請求であり、この窓を含む請求突合訓練を本番投入前に推奨する
   （プロセス外からの SIGKILL では runtime_commit_db_error も残らない点に注意）。
 

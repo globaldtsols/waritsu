@@ -1,6 +1,6 @@
 # AgentStack 汎用AIエージェントハーネス 基本設計書
 
-- 更新日：2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み）
+- 更新日：2026-12-03（§1 インターフェース表の revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み））
 - 対応要件：[要件定義書](requirements.md) 文書版1.3（2026-11-27）
 - 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[開発指示書（フェーズごと）](development-instructions.md)。
 - 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
@@ -137,7 +137,7 @@ docs/                     設計判断・接続条件・進捗・運用
 | POST /api/v1/interactions/{id}/answers | 質問回答。expectedVersion必須 |
 | POST /api/v1/interactions/{id}/permission-decisions | 人間による許可・拒否。操作digestを固定 |
 | POST /api/v1/interactions/{id}/budget-decisions | 人間による予算変更。単位・範囲・有効期限を固定 |
-| POST /api/v1/approvals/{id}/revocations | 承認取り消し。未消費の承認を実行不能にし監査へ記録（HR13 revoked。第22弾 #61 で実装済み・レビューゲート通過確認中。実行済み／拒否済み／既に取り消し済みは 409。有効期限切れの承認はそもそも実行能力を持たず、取り消しは revoked として台帳化される） |
+| POST /api/v1/approvals/{id}/revocations | 承認取り消し。未消費の承認を実行不能にし監査へ記録（HR13 revoked。第22弾 #61 で実装・マージ済み（PR #79・2026-12-02・保留項からの解除可否は CTO・PO 承認待ち）。実行済み／拒否済み／既に取り消し済みは 409。有効期限切れの承認はそもそも実行能力を持たず、取り消しは revoked として台帳化される） |
 | POST /api/v1/sessions/{id}/instructions | 通常の追加指示 |
 | POST /api/v1/sessions/{id}/cancel | 停止要求。対応能力と対象実行を検証 |
 | POST /api/v1/manual-handoffs | 手動用返信案・反映申告。外部送信しない |
