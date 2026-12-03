@@ -175,7 +175,7 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 - 目的: AT13、共通AgentAdapter契約、Provider能力表の実値更新。
 - 入口条件: Q02で選定した runtime 1つの承認。PH6。
 - 出口条件: **#8** クローズ、選定runtime契約試験計画の実行、未確認能力のdisabled維持が検証される。
-- **状態（2026-11-27 実装・検証完了＝モック契約レベル、完了扱いは保留）**: #8 クローズ（PR #39 `906c5cb`）。`scripts/contract-check.ts`（`npm run test:contract`）をCI常設し、能力表の完全性と「契約試験証跡なしの provider を supported にできない」単体テスト不変条件で未確認能力の発火を禁止。出口条件の「選定runtime契約試験計画の実行」は未完＝選定runtime（Strata）の契約試験は 2026-11-28 に初回 probe を実行したのみ（PR #49 `f5bfc7b`、#50 `437a773`: 6 PASS／0 FAIL／1 SKIPPED、`start`/`tool_call`/`usage` を supported へ昇格）。完了扱いは lifecycle 能力接続（#40）完了後。残は実行監視による申告漏れ監査（#36）。
+- **状態（2026-11-27 実装・検証完了＝モック契約レベル、完了扱いは保留）**: #8 クローズ（PR #39 `906c5cb`）。`scripts/contract-check.ts`（`npm run test:contract`）をCI常設し、能力表の完全性と「契約試験証跡なしの provider を supported にできない」単体テスト不変条件で未確認能力の発火を禁止。出口条件の「選定runtime契約試験計画の実行」は未完＝選定runtime（Strata）の契約試験は 2026-11-28 に初回 probe を実行したのみ（PR #49 `f5bfc7b`、#50 `437a773`: 6 PASS／0 FAIL／1 SKIPPED、`start`/`tool_call`/`usage` を supported へ昇格）。完了扱いは lifecycle 能力接続（#40）完了後。残は実行監視による申告漏れ監査（#36）（→ 2026-12-03 注記: #36 は 2026-12-03 クローズ＝設計承認・Tier0 反映済み。実環境適用は #40 で継続）。
 
 ### PH10: M3 実ランタイム連携検証（最終ゲート）
 
@@ -187,7 +187,7 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
   - 準備マージ済み: kill switch（環境変数 `AGENTSTACK_KILL_SWITCH` で worker の claim と新規 Session 起動を停止＝自動進行のみ停止、人間の判断系 API は常に通過。実装 `src/server/kill-switch.ts`。admin token 失効との連動は未承認提案で**未実装**＝セッション即時失効機構は現状なし）、運用レベルrollback runbook `docs/runbook-rollback.md`、G3 証跡台帳 `docs/g3-evidence.md`（PR #41 `2a69bf6`）。
   - 2026-11-28 に #40 の blocker 4件を PO・CEO が決定: 接続先 runtime＝オンプレ **Strata**（ホスト型・OpenAI 互換エンドポイント）、秘密管理（開発＝環境変数、本番＝Azure Key Vault／AWS Secrets Manager＋managed identity、公開はHTTPS必須）、M2-H ゲート充足は承認済み、Limited preview 対象ユーザーは **Entra ID security groups** で定義（上流 SAML federation→Entra ID ゲートウェイ→OIDC groups claim）。
   - 暫定策マージ済み: 管理アカウントのみログイン可能（PR #51 `eb3b269`）。グループ→role→LLMモデル許可の設計は #48 で進行中。
-  - 残出口条件: lifecycle 能力（`answer`/`approval_decision`/`complete`/`reconcile`/`child_agents`）の Strata 接続（#40）→ HR13 provider側テスト（provider 側 Approve 経路の不存在、非特権 actor の権限昇格拒否）→ 実障害注入（timeout／結果不明／順序逆転＋台帳整合性）→ kill switch 操作訓練 → **Limited preview** 実施 → 残存リスクの人間承認。並行で #36（実行レベル lease/fencing）。恒久的な公開HTTPSエンドポイント＋正当なTLSが必要（2026-11-28 の probe は一時的トンネル経由で、トンネル障害はテストFAILではない）。
+  - 残出口条件: lifecycle 能力（`answer`/`approval_decision`/`complete`/`reconcile`/`child_agents`）の Strata 接続（#40）→ HR13 provider側テスト（provider 側 Approve 経路の不存在、非特権 actor の権限昇格拒否）→ 実障害注入（timeout／結果不明／順序逆転＋台帳整合性）→ kill switch 操作訓練 → **Limited preview** 実施 → 残存リスクの人間承認。並行で #36（実行レベル lease/fencing。→ 2026-12-03 注記: 設計承認・Tier0 反映済みでクローズ。実環境適用は #40 で継続）。恒久的な公開HTTPSエンドポイント＋正当なTLSが必要（2026-11-28 の probe は一時的トンネル経由で、トンネル障害はテストFAILではない）。
 
 ### 要件 v1.3 新設反映項目（2026-11-27 提案／#61・#62・#63 は 2026-11-29 起票済み／フェーズ割当は CTO・PO 承認待ち）
 

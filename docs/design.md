@@ -1,6 +1,6 @@
 # AgentStack 汎用AIエージェントハーネス 基本設計書
 
-- 更新日：2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。同日その後ろ: §7 の 2026-12-01 実行レベル lease／fencing 項を意思決定者承認へ追随（DR-LEASE-01 付与・U1〜U3 暫定追随適用・Issue #36 クローズ済み・Tier0 実装は PR #82 マージで反映）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み））
+- 更新日：2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。同日その後ろ: §7 の 2026-12-01 実行レベル lease／fencing 項を意思決定者承認へ追随（DR-LEASE-01 付与・U1〜U3 暫定追随適用・Issue #36 クローズ済み・Tier0 実装は PR #82 マージで反映）。同日その後ろ: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。§7 の 2026-12-01 項末尾の確認未了注記を追随）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み））
 - 対応要件：[要件定義書](requirements.md) 文書版1.3（2026-11-27）
 - 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[開発指示書（フェーズごと）](development-instructions.md)。
 - 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
@@ -529,7 +529,7 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 
 ### 2026-12-01: 実行レベル lease／fencing 設計（Issue #36・PH9/PH10・G3）
 
-状態：**PO エージェント決定（模擬協議。専門家 4 エージェントの立場書と交叉レビューに基づく。人間（意思決定者）の承認前であるため DR 番号は付与しない）**。U1〜U3 の 3 件は**暫定（ユーザー確認待ち）— PO 推奨を適用**。Issue #36 の出口条件が求める設計の意思決定者承認は未了（PO 推奨では U1〜U3 のユーザー確認と意思決定者承認は併せて実施してよい）。設計の全文は [ph9-execution-lease-fencing-design.md](ph9-execution-lease-fencing-design.md)。→ **2026-12-03 更新**: 意思決定者承認完了（PO。Issue #36 の承認記録コメント 2026-12-03T04:17:24Z に転記記録）。上記「人間承認前・DR 番号未付与」および「意思決定者承認は未了」の状態は解消。既存 DR 命名規約に従い **DR-LEASE-01** を付与。U1〜U3 は同承認により PO 推奨（B/A/A）を暫定追随適用（確認完了は未了で、Limited preview 入口で必須）。Tier0 実装は PR #82 squash（`f612434`・2026-12-03T04:22:59Z）で main 反映済み。Tier1〜2 は承認後の実装継続事項。Issue #36 は 2026-12-03T04:24:14Z にクローズ。
+状態：**PO エージェント決定（模擬協議。専門家 4 エージェントの立場書と交叉レビューに基づく。人間（意思決定者）の承認前であるため DR 番号は付与しない）**。U1〜U3 の 3 件は**暫定（ユーザー確認待ち）— PO 推奨を適用**。Issue #36 の出口条件が求める設計の意思決定者承認は未了（PO 推奨では U1〜U3 のユーザー確認と意思決定者承認は併せて実施してよい）。設計の全文は [ph9-execution-lease-fencing-design.md](ph9-execution-lease-fencing-design.md)。→ **2026-12-03 更新**: 意思決定者承認完了（PO。Issue #36 の承認記録コメント 2026-12-03T04:17:24Z に転記記録）。上記「人間承認前・DR 番号未付与」および「意思決定者承認は未了」の状態は解消。既存 DR 命名規約に従い **DR-LEASE-01** を付与。U1〜U3 は同承認により PO 推奨（B/A/A）を暫定追随適用（確認完了は未了で、Limited preview 入口で必須）。Tier0 実装は PR #82 squash（`f612434`・2026-12-03T04:22:59Z）で main 反映済み。Tier1〜2 は承認後の実装継続事項。Issue #36 は 2026-12-03T04:24:14Z にクローズ。→ **2026-12-03 再更新**: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。Issue #36 の承認記録コメント 2026-12-03T08:20:09Z に転記記録）。上記「確認完了は未了」の状態は解消。
 
 **保証の境界。** DB 台帳は exactly-once、外部作用は at-least-once に冪等キーと `in_doubt` の照合を組み合わせる。外部系に対する exactly-once は主張しない。
 
@@ -549,8 +549,8 @@ PO 承認原文の要約は「ローカル LLM 使用中 4 時間／クラウド
 - B8 worker DB プールへの timeout 設定（FI-T01。migration 用接続は対象外）
 - B6 P12 実装 Issue の起票
 - migration 010 の Tier0 部分と設定境界の単体テスト、FI-L09／L10（→ 2026-12-03 注記: 実装 migration は `011_execution_lease.sql`／`012_execution_lease_owner.sql`＝第23弾。010 は #61 が先使用）
-- U1〜U3 のユーザー確認状況の記録（PH9 入口は暫定値で可。Limited preview の入口では確認完了が必須）
-- Issue #36 設計の意思決定者承認（U1〜U3 を暫定値のまま入口に進む可否を含む。承認前に live turn の常用実行はしない）（→ 2026-12-03 承認完了＝DR-LEASE-01。U1〜U3 は確認未了で Limited preview 入口で必須）
+- U1〜U3 のユーザー確認状況の記録（PH9 入口は暫定値で可。Limited preview の入口では確認完了が必須）（→ 2026-12-03 確認完了。B/A/A 確定）
+- Issue #36 設計の意思決定者承認（U1〜U3 を暫定値のまま入口に進む可否を含む。承認前に live turn の常用実行はしない）（→ 2026-12-03 承認完了＝DR-LEASE-01。当時は U1〜U3 は確認未了で Limited preview 入口で必須→同日のちに確認完了・B/A/A 確定）
 
 Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマンドの実装に加えて **U1〜U3 のユーザー確認完了**を条件とする（暫定値のまま preview に進まない）。
 

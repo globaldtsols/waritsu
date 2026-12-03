@@ -1,6 +1,6 @@
 # PH9/PH10・G3 実行レベル lease／fencing トークン設計（Issue #36）
 
-作成日: 2026-12-01。状態: **設計提案（PO エージェント決定済み＝模擬協議。U1〜U3 の 3 件は暫定でユーザー確認待ち。人間（意思決定者）の承認前）**。DR 番号は付与しない。→ **2026-12-03 更新**: 意思決定者承認完了（PO。Issue #36 の承認記録コメント 2026-12-03T04:17:24Z に転記記録）。上記「人間（意思決定者）の承認前」の状態は解消。design.md §7 技術判断記録の DR 命名規約により **DR-LEASE-01** を付与。U1〜U3 は PO 推奨（B/A/A）の暫定追随適用で確認完了は未了（Limited preview 入口で必須）。
+作成日: 2026-12-01。状態: **設計提案（PO エージェント決定済み＝模擬協議。U1〜U3 の 3 件は暫定でユーザー確認待ち。人間（意思決定者）の承認前）**。DR 番号は付与しない。→ **2026-12-03 更新**: 意思決定者承認完了（PO。Issue #36 の承認記録コメント 2026-12-03T04:17:24Z に転記記録）。上記「人間（意思決定者）の承認前」の状態は解消。design.md §7 技術判断記録の DR 命名規約により **DR-LEASE-01** を付与。U1〜U3 は PO 推奨（B/A/A）の暫定追随適用で確認完了は未了（Limited preview 入口で必須）。→ **2026-12-03 再更新**: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。Issue #36 の承認記録コメント 2026-12-03T08:20:09Z に転記記録）。上記「確認完了は未了」の状態は解消。
 
 ## 0. 冒頭
 
@@ -13,7 +13,7 @@
 - 交叉レビュー 4 本（最終立場はこちらが優先）
 - PO 決定記録（D1〜D13、U1〜U3、R1〜R3）
 
-**暫定決定の表記。** ユーザー判断待ち 3 件は、PO 推奨を暫定適用している。該当箇所にはすべて 「**暫定（ユーザー確認待ち）— PO 推奨を適用**」 と注記した。いずれも設定切替で A／B／C を差し替えられる構造にしてある（§16）。
+**暫定決定の表記。** ユーザー判断待ち 3 件は、PO 推奨を暫定適用している。該当箇所にはすべて 「**暫定（ユーザー確認待ち）— PO 推奨を適用**」 と注記した。いずれも設定切替で A／B／C を差し替えられる構造にしてある（§16）。→ 2026-12-03: U1〜U3 の確認完了（B/A/A 確定）。該当箇所の注記は「確定（PO 2026-12-03）」へ追随済み。冒頭表および §16 表の「暫定値」列はいずれも 2026-12-03 確定後の値を指す。
 
 | ID | 論点 | 暫定値 |
 |---|---|---|
@@ -93,6 +93,8 @@
 INV と SQL 述語と drill の対照は §18 にまとめる（実装ゲートの機械判定用）。
 
 ## 4. スキーマ設計（migration `010_execution_lease.sql`）
+
+→ 2026-12-03 注記: Tier0 実装での実ファイルは `011_execution_lease.sql` と `012_execution_lease_owner.sql` の 2 つ（`010` は HR13 revoked）。design.md §7 の 2026-12-01 項末尾注記と整合。
 
 既存の作法（`IF NOT EXISTS`、制約は名前付きで `DROP CONSTRAINT IF EXISTS` → `ADD CONSTRAINT` の対）に従う。下の DDL はすべての `ADD CONSTRAINT` に対応する DROP を併記してあり、再適用しても失敗しない。`executions` 表は**作らない**（D5。CTO が撤回し、能力の欠落もない。DI の条件 (a)〜(d) は将来の追加条件として記録する）。
 
@@ -365,9 +367,9 @@ UPDATE execution_attempts SET ended_at = clock_timestamp(), end_state = 'complet
 
 **fence に敗れた commit の記録。** ROLLBACK の後に別の txn で `session_events` `runtime_commit_rejected` を 1 件書く（FI-E01 の assert 対象）。台帳の状態には触れない。
 
-### 5.2 lease 過期：read かつ自動 reclaim が ON の場合 — 暫定（ユーザー確認待ち）— PO 推奨を適用
+### 5.2 lease 過期：read かつ自動 reclaim が ON の場合 — 確定（PO ユーザー確認完了 2026-12-03。U1=B）
 
-`AGENTSTACK_STRATA_AUTO_RECLAIM=read` のときだけ有効になる。暫定の既定値は `off`。
+`AGENTSTACK_STRATA_AUTO_RECLAIM=read` のときだけ有効になる。既定値は `off`（U1=B により確定した規定。ON 化は §16 の再評価条件を満たした後の設定変更）。
 
 ```sql
 SELECT pg_advisory_xact_lock(hashtextextended($1, 0));
@@ -589,7 +591,7 @@ UPDATE effect_intents SET state = $applied_or_rejected, resolution_reason = $why
 | 適用されていないことが確認できた | `not_applied`（**終端**）。作用が必要なら P14 のとおり新しい tool_call として再提案する |
 | どちらとも確認できない | in_doubt のまま。dwell の上限（§8）で alarm を再度出す |
 
-**同一キーでの再 dispatch**（`ops intent redispatch`）は、in_doubt からだけ、`tool_definitions.external_idempotency='idempotency_key'` の Tool に限り、Approver の操作で `dispatched` に戻す（epoch+1、キーは不変）。これは U2-A の条件である — 暫定（ユーザー確認待ち）— PO 推奨を適用。
+**同一キーでの再 dispatch**（`ops intent redispatch`）は、in_doubt からだけ、`tool_definitions.external_idempotency='idempotency_key'` の Tool に限り、Approver の操作で `dispatched` に戻す（epoch+1、キーは不変）。これは U2-A の条件である — 確定（PO ユーザー確認完了 2026-12-03。U2=A）。
 
 ### 5.7 reclaim 上限 → slot の circuit breaker
 
@@ -651,7 +653,7 @@ stateDiagram-v2
 - abandon によって `suspended` へ移る。
 - `unknown`／`suspended` から非停止状態へは、in_doubt が 0 件のときだけ動かせる（G-RUN、INV-9）。停止状態の間の移動（sweeper の `suspended → unknown`、abandon の `→ suspended`）は G-RUN の対象外。`running` へ戻す経路は §5.3 の 5 経路（`ops turn resume`、`ops session resume`、reconcile、`processOne` 汎用分岐、`toolOutcome` 分岐）。取消系への遷移は G-RUN の対象外。
 
-## 7. reclaim 方針 — 暫定（ユーザー確認待ち）— PO 推奨を適用（U1=B）
+## 7. reclaim 方針 — 確定（PO ユーザー確認完了 2026-12-03。U1=B）
 
 U1 の答えにかかわらず変わらない部分（PO が確定）：
 
@@ -665,7 +667,7 @@ U1 の答えにかかわらず変わらない部分（PO が確定）：
 | U1 | 設定 | 挙動 |
 |---|---|---|
 | A | `off` に固定（`read` の指定は起動時に拒否） | 全クラスで過期 → in_doubt。S3／S4 の期待値を「reclaim ではなく in_doubt」に書き換える |
-| **B（暫定）** | 既定 `off`。CX-09 と G3 の reclaim 訓練に合格し、その記録が g3-evidence.md に載ってから `read` | 合格までは A と同じ。合格後は read を自動で回復（1 turn あたり 2 回まで） |
+| **B（確定）** | 既定 `off`。CX-09 と G3 の reclaim 訓練に合格し、その記録が g3-evidence.md に載ってから `read` | 合格までは A と同じ。合格後は read を自動で回復（1 turn あたり 2 回まで） |
 | C | 初日から `read` | B の合格条件を外したもの（PO は非推奨） |
 
 `off` のときも、S1〜S9 の偽バックエンド訓練は `read` 設定で常設し続ける。こうしておくと、ON にした時点で回帰していないことを示せる。FI-I04 と FI-I05 は両方の設定で回す。
@@ -744,17 +746,17 @@ PH9 に入る前に、次のすべてが満たされていること（試験は 
 - [ ] B5：テストフックの env gate とフォールト注入 API の拒否（§9）＋ FI-G01
 - [ ] B8：worker プールの timeout 群（§10）＋ FI-T01
 - [ ] B6：P12 の実装 Issue を**起票済み**であること（4h、`approval_ttl_minutes`、期限の判定を DB 時計に）。実装の完了は「実外部 Tool の live 化」の前提
-- [ ] migration 010 の Tier0 部分（§4.1 の列と CHECK）と、runtimeConfig／lease_seconds の境界の単体テスト
+- [ ] migration 010 の Tier0 部分（§4.1 の列と CHECK。→ 実ファイルは 011・012。§4 冒頭注記参照）と、runtimeConfig／lease_seconds の境界の単体テスト
 - [ ] FI-L09、FI-L10 が緑
 - [x] Issue #36 の設計に対する**意思決定者承認**（U1〜U3 を暫定値のまま入口に進めることの可否を含む。承認前は live turn の常用実行を行わない） → 2026-12-03 承認完了（PO。Issue #36 の承認記録コメントに記録）
-- [ ] U1〜U3 のユーザー確認の状況を記録していること。PH9 入口は暫定値のままでよいが、**Limited preview の入口では確認完了が必須**（下記）
+- [x] U1〜U3 のユーザー確認の状況を記録していること。PH9 入口は暫定値のままでよいが、**Limited preview の入口では確認完了が必須**（下記） → 2026-12-03 確認完了（PO が B/A/A を確定。Issue #36 の承認記録コメントに記録）
 
 本チェックリストが PH9 入口条件の正である。design.md §7（2026-12-01 の項）は本節を要約して参照する。
 
 **Limited preview（chat の live）の入口**＝Tier1 の全部が緑であること、加えて次の 3 点。
 - [ ] runbook §7〜§9 の実ファイルへの反映
 - [ ] ops コマンドの実装
-- [ ] **U1〜U3 のユーザー確認完了**（暫定値のまま Limited preview に進まない。回答が PO 推奨と異なる場合は、§7・§16 の切替で反映し、影響する drill を再実行してから進む）
+- [x] **U1〜U3 のユーザー確認完了**（暫定値のまま Limited preview に進まない。回答が PO 推奨と異なる場合は、§7・§16 の切替で反映し、影響する drill を再実行してから進む） → 2026-12-03 確認完了（B/A/A 確定。回答は PO 推奨と一致したため切替・drill 再実行は不要）
 
 **実外部 Tool の live の入口**＝Tier2 の全部が緑であること、加えて次の 3 点。
 - [ ] #61 revoked
@@ -935,7 +937,7 @@ in_doubt で receipt が NULL のものは、「支出 0」ではなく「**支�
 - `breakerSlots`
 - `watchdogRestarts`
 
-**alarm。** 起点は次の 7 つ。24/7 の paging は必須にしない — 暫定（ユーザー確認待ち）— PO 推奨を適用（U3=A）。
+**alarm。** 起点は次の 7 つ。24/7 の paging は必須にしない — 確定（PO ユーザー確認完了 2026-12-03。U3=A）。
 - heartbeat の遅れ > 2H
 - lease の過期
 - in_doubt の発生
@@ -950,11 +952,11 @@ alarm は発生から 5 分以内に届けることを目標にする。G3 の�
 
 | ID | リスク | 受容主体 | 再評価の条件 |
 |---|---|---|---|
-| R-01 | ハングした worker が担当コマンドを止める（約 60〜180s ＋ 再起動。watchdog で抜けられない停止は人間の対応まで続く）— 暫定（ユーザー確認待ち）— PO 推奨を適用（U3=A） | PO（ユーザー確認待ち） | U3 の確定時、preview で停止が月 2 回を超えたとき |
+| R-01 | ハングした worker が担当コマンドを止める（約 60〜180s ＋ 再起動。watchdog で抜けられない停止は人間の対応まで続く）— 確定（PO 2026-12-03。U3=A） | PO（確認完了） | U3 の確定時（→ 2026-12-03 確定＝A。推奨一致のため設計変更小。preview で停止が月 2 回を超えたときは技術条件として維持） |
 | R-02 | 素の Docker Compose では unhealthy なコンテナが自動で再起動されない | PO | ステージング／本番の PaaS を選定したとき（DR-DEPLOY-01） |
-| R-03 | read の自動 reclaim により、Provider の計算が重複する（1 turn あたり最大 3 回分、オンプレは時間の記録のみ）— 暫定（ユーザー確認待ち）— PO 推奨を適用（U1=B） | PO | クラウド LLM の接続時（#69 の予算と連動）、CX-01 の結果 |
+| R-03 | read の自動 reclaim により、Provider の計算が重複する（1 turn あたり最大 3 回分、オンプレは時間の記録のみ）— 確定（PO 2026-12-03。U1=B） | PO | クラウド LLM の接続時（#69 の予算と連動）、CX-01 の結果 |
 | R-04 | クラスの誤宣言（read の呼び出しに隠れた副作用がある） | CTO | CX-09 の結果、Provider を変更したとき |
-| R-05 | 冪等キーも状態照会 API も無い外部系で、二重作用が起こり得る（U2-A では live にしないことで回避）— 暫定（ユーザー確認待ち）— PO 推奨を適用 | PO（ユーザー確認待ち） | U2 の確定時、新しい Tool を導入するとき |
+| R-05 | 冪等キーも状態照会 API も無い外部系で、二重作用が起こり得る（U2-A では live にしないことで回避）— 確定（PO 2026-12-03。U2=A） | PO（確認完了） | U2 の確定時（→ 2026-12-03 確定＝A。推奨一致のため設計変更小。新しい Tool を導入ときは技術条件として維持） |
 | R-06 | 人間による照合の誤り（not_applied の判断ミスで二重作用が起こる） | PO | in_doubt の照合件数の実績 |
 | R-07 | lease の過期で、正当な遅い応答を失う（fail-closed） | CTO | CX-02 の p99 |
 | R-08 | GC や VM の一時停止が L を超えると、reclaim または in_doubt が起こる | CTO | CX-02、CX-05 |
@@ -965,16 +967,18 @@ alarm は発生から 5 分以内に届けることを目標にする。G3 の�
 
 ## 16. ユーザー判断待ち（U1〜U3）の現状
 
+→ **2026-12-03 更新**: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。Issue #36 の承認記録コメント 2026-12-03T08:20:09Z）。下表の「暫定値」は確定値となり、切替の手段と再評価の条件は技術条件として維持する。
+
 | ID | 暫定値 | 切替の手段 | 再評価の条件 |
 |---|---|---|---|
-| U1 | B — 暫定（ユーザー確認待ち）— PO 推奨を適用 | `AGENTSTACK_STRATA_AUTO_RECLAIM`（A=off 固定、C=初日から read） | ユーザーの回答、CX-09 と G3 の reclaim 訓練の結果 |
-| U2 | A — 暫定（ユーザー確認待ち）— PO 推奨を適用 | `tool_definitions.external_idempotency` が `'none'` の Tool を live の能力表から外す（B は外さず人間照合の運用、C は外部 Tool の live を全面禁止） | ユーザーの回答、CX-01／CX-08 の結果 |
-| U3 | A — 暫定（ユーザー確認待ち）— PO 推奨を適用 | 運用体制の宣言（B は冗長化とオンコール、C は全専門家と PO が否定） | ユーザーの回答、Limited preview の計画を承認するとき |
+| U1 | B — 確定（PO ユーザー確認完了 2026-12-03） | `AGENTSTACK_STRATA_AUTO_RECLAIM`（A=off 固定、C=初日から read） | ユーザーの回答、CX-09 と G3 の reclaim 訓練の結果 |
+| U2 | A — 確定（PO ユーザー確認完了 2026-12-03） | `tool_definitions.external_idempotency` が `'none'` の Tool を live の能力表から外す（B は外さず人間照合の運用、C は外部 Tool の live を全面禁止） | ユーザーの回答、CX-01／CX-08 の結果 |
+| U3 | A — 確定（PO ユーザー確認完了 2026-12-03） | 運用体制の宣言（B は冗長化とオンコール、C は全専門家と PO が否定） | ユーザーの回答、Limited preview の計画を承認するとき |
 
 ## 17. 別 Issue にするもの
 
 1. **P12 の承認期限の実装**：`agent_definition_versions.approval_ttl_minutes`（既定 240）を追加する。`tool_approvals.expires_at` と interaction の期限を別の列にする。期限の判定を DB 時計で行う。FI-L09d を加える。PH9 入口で「起票済み」であることが条件、実外部 Tool の live 化で「完了」が条件。
-2. **#36 の実装 Tier0**：§11 の B1、B2、B4、B5、B8、migration 010 の §4.1、候補クエリの置き換え（§5.1）、claim 直後の slot 再確認の ROLLBACK 化、`AGENTSTACK_STRATA_AUTO_RECLAIM` の設定解析（既定 off）、§8 の起動時検証、migration 用接続の分離（§10）、FI-T01、C01、E01、G01、E02a。
+2. **#36 の実装 Tier0**：§11 の B1、B2、B4、B5、B8、migration 010 の §4.1（→ 実ファイルは 011・012。§4 冒頭注記参照）、候補クエリの置き換え（§5.1）、claim 直後の slot 再確認の ROLLBACK 化、`AGENTSTACK_STRATA_AUTO_RECLAIM` の設定解析（既定 off）、§8 の起動時検証、migration 用接続の分離（§10）、FI-T01、C01、E01、G01、E02a。
 3. **#36 の実装 Tier1**：heartbeat（`strataTick` の finally での停止を含む）、sweeper、G-RUN の非停止状態へ移す全経路への適用（§5.3。intent 側の述語は Tier2）、cap と breaker、`execution_attempts`、`agent_slots` の halt、ops コマンド（abandon／resume／halt／unhalt／question reissue）、reconcile route の条件追加、health と診断。
 4. **#36 の実装 Tier2**：`effect_intents`、`tool_definitions.external_idempotency`、`tool_calls` の `executing`（B7 の正規化）、txn A／B、intent の sweeper、reconcile と redispatch の拡張。
 5. **#61 revoked**：実外部 Tool を live にするための前提ゲート（chat の preview の前提にはしない）。
