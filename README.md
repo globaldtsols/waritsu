@@ -44,8 +44,8 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 ## 開発の現状
 
 - PH1〜PH7 完了（PH3 は仮実装扱い）。PH8・PH9 は実装・検証完了だが**完了扱い保留**（PH8＝承認値の実装 #68 は実装部反映済み・残は 2026-12-11 稼働条件実測、PH9＝選定 runtime 契約試験 #40 実行中）。
-- PH10 は**進行中（阻塞 Issue [#40](https://github.com/globaldtsols/agentstack/issues/40)）で準備作業のみ先行**（kill switch・ロールバック手順書・G3 証拠台帳はマージ済み）。実環境ゲートは #40 について 2026-12-03 に PO が方針承認（Issue コメントに記録）。実施には認証情報・人間立会い・残存リスクの CEO 承認・M2-H ゲート充足確認（R0 承認状況の最終確認）が引き続き必要です。
-- Release Gate: G0・G1 合格（G0 に但し書き #63）、**G2 通過判定 PO・CEO 承認待ち**（保留項 #61／#62 は実装マージ・クローズ済み（#61＝PR #79・2026-12-02、#62＝PR #82・2026-12-03 でモックレベル記録は PO 受理）だが、保留項からの解除は G2 総合判定の承認に含まれる。AT30〜AT32 は未出現）、G3 進行中、G4 未着手。ゲート状態語の正本は[開発指示書](docs/development-instructions.md)の「フェーズ一覧」「Release Gate 対応」表で、[開発進捗書](docs/development-progress.md)冒頭のサマリーがそれを追随します。
+- PH10 は**進行中（阻塞 Issue [#40](https://github.com/globaldtsols/agentstack/issues/40)）で準備作業のみ先行**（kill switch・ロールバック手順書・G3 証拠台帳はマージ済み）。実環境ゲートは #40 について 2026-12-03 に PO が方針承認し、同日午後に実環境実施を承認した（いずれも Issue コメントに記録）。実施の手配には認証情報・実施日程・人間立会い・実施後の残存リスク承認（CEO）・M2-H ゲート充足確認（R0 承認状況の最終確認）・lease/fencing の実環境適用が引き続き必要で、Issue は OPEN のままです。
+- Release Gate: **G0・G1 合格（G0 の但し書き #63 は 2026-12-03 解消）**、**G2 通過判定合格（PO 承認 2026-12-03。旧保留項 #61／#62 は解除済み。AT30〜AT32 は通過判定合格と別に継続条件として保持）**、G3 進行中、G4 未着手。ゲート状態語の正本は[開発指示書](docs/development-instructions.md)の「フェーズ一覧」「Release Gate 対応」表で、[開発進捗書](docs/development-progress.md)冒頭のサマリーがそれを追随します。
 - M2/M2-H のモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01〜P20）」](docs/design.md)に記録し、Q02/Q04 などの人間判断を待ちます。
 
 ## アーキテクチャ
@@ -197,7 +197,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 
 ## 制約と既知の問題
 
-- 認証は IdP 連携前のもので、パスワードローテーション、セッションの即時失効、有効期限切れ時の自動ログアウト、MFA の代替はありません（#48 で解消予定）。
+- 認証は IdP 連携前のもので、パスワードローテーション、セッションの即時失効、有効期限切れ時の自動ログアウト、MFA の代替はありません（#48 はまず最上位ロール 1 つの利用許可マッピング設計＝v0 提案・人間承認待ち。ローテーション・即時失効・自動ログアウト・MFA の代替は #48 の解消範囲外で、別途 Issue #85 に追跡）。
 - 利用量の token・費用は未取得の場合 `null` のまま表示します。
 - ワーカーはローカルプロセスであり、クラッシュ時の自動再起動はありません。
 - 5 枠以外の同時実行制御、マルチテナント分離、暗文保存、バックアップ手順は未実装です。
@@ -206,13 +206,13 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 
 | Issue | 内容 |
 |---|---|
-| [#40](https://github.com/globaldtsols/agentstack/issues/40) | PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施・2026-12-03 PO 方針承認済み。実施ゲートは継続） |
-| [#48](https://github.com/globaldtsols/agentstack/issues/48) | IdP グループ → ロール → LLM（provider）利用許可マッピングの設計 |
+| [#40](https://github.com/globaldtsols/agentstack/issues/40) | PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施・2026-12-03 に PO が方針承認・同日午後に実環境実施承認。実施手配は継続） |
+| [#48](https://github.com/globaldtsols/agentstack/issues/48) | IdP グループ → ロール → LLM（provider）利用許可マッピングの設計（2026-12-03 PO 決定: 一番権限の強いロール 1 つだけで先行設計。v0 提示・人間承認待ち） |
 | [#54](https://github.com/globaldtsols/agentstack/issues/54) | E2E flake: resilience.spec.ts の決策ダイアログ試験が CI で不定期に失敗（タイムアウト緩和済み・未完全解消） |
-| [#63](https://github.com/globaldtsols/agentstack/issues/63) | Must 全件の受入条件・検証方法レビューと人間承認（G0 の但し書き） |
 | [#68](https://github.com/globaldtsols/agentstack/issues/68) | P13 承認値の実装（稼働上限の環境×作業種別条件化・Tool 呼出し 5 は 2026-11-30 実装部反映済み。残は 2026-12-11 稼働条件実測） |
 | [#69](https://github.com/globaldtsols/agentstack/issues/69) | クラウド LLM 月次予算（既定 10 万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面） |
 | [#81](https://github.com/globaldtsols/agentstack/issues/81) | P12 承認期限の実装（approval_ttl_minutes 既定 240・DB 時計判定・FI-L09d。#36 設計書 B6 に基づく） |
+| [#85](https://github.com/globaldtsols/agentstack/issues/85) | 認証ハードニング方針決定（パスワードローテーション・セッション即時失効・有効期限切れ自動ログアウト・MFA 代替。#48 の射程外項目の受け皿） |
 
 ## 開発への参加
 
