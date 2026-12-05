@@ -43,8 +43,8 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 ## 開発の現状
 
-- PH1〜PH7 完了（PH3 は仮実装扱い）。PH8・PH9 は実装・検証完了だが**完了扱い保留**（PH8＝承認値の実装 #68 は実装部反映済み・残は 2026-12-11 稼働条件実測、PH9＝選定 runtime 契約試験 #40 実行中）。
-- PH10 は**進行中（阻塞 Issue [#40](https://github.com/globaldtsols/agentstack/issues/40)）で準備作業のみ先行**（kill switch・ロールバック手順書・G3 証拠台帳はマージ済み）。実環境ゲートは #40 について 2026-12-03 に PO が方針承認し、同日午後に実環境実施を承認した（いずれも Issue コメントに記録）。実施の手配には認証情報・実施日程・人間立会い・実施後の残存リスク承認（暫定 PO・CEO。記録に齟齬があり厳しい側を暫定採用し人間確認待ち。詳細は開発進捗書 Showstopper の #40 行注記）・M2-H ゲート充足確認（R0 承認状況の最終確認）・実施前の Issue #85 方針決定状況確認・lease/fencing の実環境適用が引き続き必要で、Issue は OPEN のままです。
+- PH1〜PH7 完了（PH3 は仮実装扱い）。PH8・PH9 は実装・検証完了だが**完了扱い保留**（PH8＝承認値の実装 #68 は実装部反映済み・残は 2026-12-11 稼働条件実測、PH9＝選定 runtime 契約試験 #40 は 2026-12-05 にクローズ済み〔PO 決定〕で実測は PO 側で継続）。
+- PH10 は**進行中**（準備作業先行：kill switch・ロールバック手順書・G3 証拠台帳はマージ済み）。実環境ゲート #40 は 2026-12-03 に PO が方針承認・同日午後に実環境実施を承認した上で、2026-12-05 に PO 決定によりクローズ済み（決定記録は Issue [#40](https://github.com/globaldtsols/agentstack/issues/40) のコメント 7433204674 に原文転記）。PO 決定内容: エンドポイント／Cloudflare Access サービス トークン設定は開発中の管理画面から設定する形（追跡は Issue [#94](https://github.com/globaldtsols/agentstack/issues/94)・スコープは CTO・PO 承認待ち。当面は環境変数設定）、実環境実施は PO 側が自ら担当するため人間立会いの要件は不要。g3-evidence 記録と実施後の残存リスク承認は PO 側実施として継続し、PH10 の完了扱いは記録が揃うまで保留です。
 - Release Gate: **G0・G1 合格（G0 の但し書き #63 は 2026-12-03 解消）**、**G2 通過判定合格（PO 承認 2026-12-03。旧保留項 #61／#62 は解除済み。AT30〜AT32 は通過判定合格と別に継続条件として保持）**、G3 進行中、G4 未着手。ゲート状態語の正本は[開発指示書](docs/development-instructions.md)の「フェーズ一覧」「Release Gate 対応」表で、[開発進捗書](docs/development-progress.md)冒頭のサマリーがそれを追随します。
 - M2/M2-H のモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01〜P20）」](docs/design.md)に記録し、Q02/Q04 などの人間判断を待ちます。
 
@@ -208,13 +208,14 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 
 | Issue | 内容 |
 |---|---|
-| [#40](https://github.com/globaldtsols/agentstack/issues/40) | PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施・2026-12-03 に PO が方針承認・同日午後に実環境実施承認。実施手配は継続） |
+| [#40](https://github.com/globaldtsols/agentstack/issues/40) | ~~PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施）~~ 2026-12-05T06:14:25Z に PO 決定でクローズ済み（エンドポイント設定は管理画面方式＝#94・実環境実施は PO 側担当・立会い不要。g3-evidence 記録は PO 側実施後に補記） |
 | [#48](https://github.com/globaldtsols/agentstack/issues/48) | IdP グループ → ロール → LLM（provider）利用許可マッピングの設計（2026-12-03 PO 決定: 一番権限の強いロール 1 つだけで先行設計。v0 提示・人間承認待ち） |
 | [#54](https://github.com/globaldtsols/agentstack/issues/54) | E2E flake: resilience.spec.ts の決策ダイアログ試験が CI で不定期に失敗（タイムアウト緩和済み・未完全解消） |
 | [#68](https://github.com/globaldtsols/agentstack/issues/68) | P13 承認値の実装（稼働上限の環境×作業種別条件化・Tool 呼出し 5 は 2026-11-30 実装部反映済み。残は 2026-12-11 稼働条件実測） |
 | [#69](https://github.com/globaldtsols/agentstack/issues/69) | クラウド LLM 月次予算（既定 10 万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面） |
 | [#81](https://github.com/globaldtsols/agentstack/issues/81) | P12 承認期限の実装（approval_ttl_minutes 既定 240・DB 時計判定・FI-L09d。#36 設計書 B6 に基づく） |
 | [#85](https://github.com/globaldtsols/agentstack/issues/85) | 認証ハードニング方針決定（パスワードローテーション・セッション即時失効・有効期限切れ自動ログアウト・MFA 代替。#48 の射程外項目の受け皿） |
+| [#94](https://github.com/globaldtsols/agentstack/issues/94) | 管理画面からの Strata エンドポイント・Cloudflare Access サービス トークン設定（#40 クローズ決定の PO 方針に基づく 2026-12-05 起票。スコープ・着手は CTO・PO 承認待ち・当面は環境変数設定） |
 
 ## 開発への参加
 
