@@ -38,7 +38,7 @@ import { strataChat, strataModels, type StrataChatResult, type StrataMessage, ty
 import { proposeToolCallLocked, type ProposalResult } from '../src/domain/tool-proposal';
 import { ApiError, audit, hashPayload } from '../src/server/api';
 import { ensureDatabase, workerQuery, withWorkerTransaction, workerPool } from '../src/server/db';
-import { parseStoredSettings, type StrataEnvSettings } from '../src/server/admin-settings';
+import { parseStoredSettings, requireStoredTimeoutMs, type StrataEnvSettings } from '../src/server/admin-settings';
 import { assertTestHooksAllowed, enabledHookNames, hookMs, hookValue, testHooksEnabled } from '../src/server/test-hooks';
 import { killSwitchActive } from '../src/server/kill-switch';
 import { enforceUsageLimits, processOne } from './process';
@@ -918,7 +918,7 @@ async function main() {
     baseUrl: stored.baseUrl,
     apiKey: stored.apiKey,
     model: stored.model,
-    timeoutMs: stored.timeoutMs !== undefined ? Number(stored.timeoutMs) : undefined,
+    timeoutMs: stored.timeoutMs !== undefined ? requireStoredTimeoutMs(stored.timeoutMs) : undefined,
     accessClientId: stored.accessClientId,
     accessClientSecret: stored.accessClientSecret,
   };

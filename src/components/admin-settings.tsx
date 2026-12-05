@@ -104,7 +104,7 @@ export function AdminSettingsPanel() {
       setMessage('変更のある項目がありません。');
       return;
     }
-    if (await request('PUT', patch)) setMessage('設定を保存しました。Strata ランタイムの driver には再起動後に反映されます。');
+    await request('PUT', patch);
   }
 
   if (loading && !status) {
@@ -146,7 +146,7 @@ export function AdminSettingsPanel() {
         </div>
         <div>
           <label className="field-label" htmlFor="admin-timeout">タイムアウト ms（現在: {fieldState('timeoutMs')}{status?.timeoutMs !== null ? ` · 実効値 ${status?.timeoutMs}` : ''}）</label>
-          <input id="admin-timeout" className="textarea" value={timeoutMs} onChange={(event) => setTimeoutMs(event.target.value)} placeholder="1〜600000 の整数（変更する場合のみ入力）" inputMode="numeric" />
+          <input id="admin-timeout" className="textarea" value={timeoutMs} onChange={(event) => setTimeoutMs(event.target.value)} placeholder="1〜600000 の整数（実効アテンプト期限に応じ上限が制限されます。変更する場合のみ入力）" inputMode="numeric" />
         </div>
         <div>
           <label className="field-label" htmlFor="admin-api-key">API キー（現在: {fieldState('apiKey')}）</label>

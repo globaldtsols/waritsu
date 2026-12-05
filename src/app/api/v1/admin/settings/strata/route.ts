@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
+  STRATA_SETTING_KEYS,
   applyStrataSettingsPatch,
   describeStrataSettings,
   parseStoredSettings,
@@ -50,7 +51,7 @@ export async function PUT(request: Request) {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['admin-settings:strata']);
       const current = await readStored(client);
       const env = strataEnvFromProcessEnv(process.env);
-      const { upserts, removals, next } = applyStrataSettingsPatch(current, patch, env);
+      const { upserts, removals, next } = applyStrataSettingsPatch(current, patch, env, process.env);
       for (const { key, value } of upserts) {
         await client.query(
           `INSERT INTO admin_settings (setting_key, setting_value, updated_by, updated_at)
@@ -84,7 +85,11 @@ export async function DELETE(request: Request) {
     await ensureDatabase();
     const result = await withTransaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['admin-settings:strata']);
-      const keys = await client.query('DELETE FROM admin_settings RETURNING setting_key');
+      // Strata キーのみを削除する（将来の他種別設定を誤って消さないようキーを限定）。
+      const keys = await client.query(
+        'DELETE FROM admin_settings WHERE setting_key = ANY($1) RETURNING setting_key',
+        [Object.values(STRATA_SETTING_KEYS)],
+      );
       const removedKeys = keys.rows.map((row: { setting_key: string }) => String(row.setting_key)).sort();
       await audit(client, actor, 'admin_strata_settings_reset', 'strata', { removedKeys });
       return { removedKeys };

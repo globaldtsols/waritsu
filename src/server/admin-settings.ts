@@ -5,6 +5,7 @@
 // 秘密値の取扱い: API/画面には値を返さず「設定済み」フラグと取得元のみ返す。
 import { z } from 'zod';
 import { ApiError } from './api';
+import { testHooksEnabled } from './test-hooks';
 
 export const STRATA_SETTING_KEYS = {
   baseUrl: 'strata.base_url',
@@ -60,13 +61,36 @@ export type StrataEnvSettings = {
   accessClientSecret?: string;
 };
 
+// DB の timeout 値の厳格検証（DB 直編集などの破損行は worker 起動時に fail-fast する）。
+export function requireStoredTimeoutMs(value: string): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`admin_settings: strata.timeout_ms must be a positive integer, got '${value}'`);
+  }
+  return parsed;
+}
+
+// 現行 env の §8-4（設計 §8 数式 4 / 緩和版）を満たす許容 timeoutMs の上限を計算する。
+// テストフックゲート有効時は TIMEOUT_MS < ATTEMPT_DEADLINE_MS へ緩和。
+export function strataTimeoutUpperBoundMs(env: Record<string, string | undefined> = {}): number {
+  const raw = Number(env.AGENTSTACK_STRATA_ATTEMPT_DEADLINE_MS ?? '150000');
+  const attemptDeadline = Number.isFinite(raw) && raw > 0 ? raw : 150_000;
+  if (testHooksEnabled(env)) return Math.floor(attemptDeadline) - 1;
+  return Math.floor((attemptDeadline - 30_000) / 4);
+}
+
 // DB 設定を env 設定で埋める（キー単位で DB が env を上書き）。
 export function mergeStrataSettings(stored: StoredStrataSettings, env: StrataEnvSettings): StrataEnvSettings {
+  const storedTimeout = stored.timeoutMs !== undefined ? Number(stored.timeoutMs) : undefined;
   return {
     baseUrl: stored.baseUrl ?? env.baseUrl,
     apiKey: stored.apiKey ?? env.apiKey,
     model: stored.model ?? env.model,
-    timeoutMs: stored.timeoutMs !== undefined ? Number(stored.timeoutMs) : env.timeoutMs,
+    // 破損行（非正整数）は表示上 env へフォールバックする。worker 側は別関数で fail-fast。
+    timeoutMs:
+      storedTimeout !== undefined && Number.isInteger(storedTimeout) && storedTimeout > 0
+        ? storedTimeout
+        : env.timeoutMs,
     accessClientId: stored.accessClientId ?? env.accessClientId,
     accessClientSecret: stored.accessClientSecret ?? env.accessClientSecret,
   };
@@ -100,6 +124,7 @@ export function applyStrataSettingsPatch(
   current: StoredStrataSettings,
   patch: StrataSettingsPatch,
   env: StrataEnvSettings = {},
+  runtimeEnv: Record<string, string | undefined> = {},
 ): { upserts: Array<{ key: StrataSettingKey; value: string }>; removals: StrataSettingKey[]; next: StoredStrataSettings } {
   const upserts: Array<{ key: StrataSettingKey; value: string }> = [];
   const removals: StrataSettingKey[] = [];
@@ -115,6 +140,18 @@ export function applyStrataSettingsPatch(
       const storedValue = typeof value === 'number' ? String(value) : value;
       upserts.push({ key, value: storedValue });
       next[name] = storedValue;
+    }
+  }
+
+  // §8-4: 現行 env のアテンプト期限から決まる上限を超える timeout を保存すると
+  // 次回 driver 起動が fail-fast するため、保存時点（422）で拒否する。
+  if (patch.timeoutMs !== undefined && patch.timeoutMs !== null) {
+    const bound = strataTimeoutUpperBoundMs(runtimeEnv);
+    if (patch.timeoutMs > bound) {
+      throw new ApiError(
+        422,
+        `timeoutMs must be <= ${bound} ms to satisfy the §8-4 startup constraint of the current ATTEMPT_DEADLINE_MS`,
+      );
     }
   }
 

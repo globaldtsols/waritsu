@@ -8,8 +8,10 @@ import {
   describeStrataSettings,
   mergeStrataSettings,
   parseStoredSettings,
+  requireStoredTimeoutMs,
   strataEnvFromProcessEnv,
   strataSettingsPatchSchema,
+  strataTimeoutUpperBoundMs,
 } from './admin-settings';
 
 describe('parseStoredSettings', () => {
@@ -138,5 +140,55 @@ describe('describeStrataSettings', () => {
       expect(key.startsWith('strata.')).toBe(true);
     }
     expect(Object.keys(status.fields)).toHaveLength(Object.keys(STRATA_SETTING_KEYS).length);
+  });
+});
+describe('strataTimeoutUpperBoundMs / §8-4 制約（レビュー指摘対応）', () => {
+  it('defaults to floor((150000-30000)/4)=30000 with the default attempt deadline', () => {
+    expect(strataTimeoutUpperBoundMs({})).toBe(30_000);
+  });
+
+  it('derives the bound from a custom attempt deadline env', () => {
+    expect(strataTimeoutUpperBoundMs({ AGENTSTACK_STRATA_ATTEMPT_DEADLINE_MS: '230000' })).toBe(50_000);
+  });
+
+  it('relaxes to attemptDeadline-1 when the test-hook gate is enabled', () => {
+    expect(strataTimeoutUpperBoundMs({
+      AGENTSTACK_ENABLE_TEST_HOOKS: '1',
+      AGENTSTACK_STRATA_ATTEMPT_DEADLINE_MS: '150000',
+    })).toBe(149_999);
+  });
+});
+
+describe('applyStrataSettingsPatch §8-4 timeout guard', () => {
+  it('rejects a timeout that would break the next driver startup (422)', () => {
+    // 既定アテンプト期限 150000 → 上限 30000。60000 は保存時点では拒否する。
+    expect(() => applyStrataSettingsPatch({}, { timeoutMs: 60_000 }, {}, {})).toThrow(ApiError);
+    expect(() => applyStrataSettingsPatch({}, { timeoutMs: 30_000 }, {}, {})).not.toThrow();
+  });
+
+  it('honors a larger attempt deadline from runtime env', () => {
+    expect(() => applyStrataSettingsPatch(
+      {}, { timeoutMs: 50_000 }, {}, { AGENTSTACK_STRATA_ATTEMPT_DEADLINE_MS: '230000' },
+    )).not.toThrow();
+  });
+
+  it('does not check the bound when timeoutMs is omitted or reset (null)', () => {
+    expect(() => applyStrataSettingsPatch({ timeoutMs: '15000' }, { timeoutMs: null }, {}, {})).not.toThrow();
+    expect(() => applyStrataSettingsPatch({}, { model: 'm' }, {}, {})).not.toThrow();
+  });
+});
+
+describe('requireStoredTimeoutMs / 破損行の fail-fast', () => {
+  it('accepts positive integers only', () => {
+    expect(requireStoredTimeoutMs('15000')).toBe(15_000);
+    expect(() => requireStoredTimeoutMs('abc')).toThrow(/positive integer/);
+    expect(() => requireStoredTimeoutMs('-5')).toThrow(/positive integer/);
+    expect(() => requireStoredTimeoutMs('1.5')).toThrow(/positive integer/);
+    expect(() => requireStoredTimeoutMs('0')).toThrow(/positive integer/);
+  });
+
+  it('mergeStrataSettings falls back to env for a corrupt stored timeout (display only)', () => {
+    const merged = mergeStrataSettings({ timeoutMs: 'garbage' }, { timeoutMs: 30_000 });
+    expect(merged.timeoutMs).toBe(30_000);
   });
 });
