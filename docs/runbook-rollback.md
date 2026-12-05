@@ -233,3 +233,28 @@ VALUES ('<operator ID>', 'operator', 'strata_interaction_reissued', '<interactio
 延長後は人間が通常どおり answers API で回答でき、同じ turn の再実行条件（回答の
 `delivered_observed`）が満たされる。question を増やさず期限だけ延ばすため、エスカレーションの
 重複は発生しない。
+
+### Cloudflare Access サービス トークンの失効・ローテーション（operator 手順・#40 決定①）
+
+Azure 展開エンドポイント（https://llm-harumi-01l.globaldtsols.com/）は Cloudflare Access 配下。
+`AGENTSTACK_STRATA_ACCESS_CLIENT_ID` / `AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET`（両方同時設定が
+必須。片方のみは driver 起動拒否=fail-closed、`worker/strata-runtime.ts` の startup 検証）で
+`CF-Access-Client-Id` / `CF-Access-Client-Secret` ヘッダーを送る。設定は起動時一回読み込み。
+
+**失効時の観測（切り分け手順）**: トークン失効・ローテーション漏れ时、Access は 302 でログインページに
+リダイレクトし、fetch はその HTML を 200 で受け取るため JSON 解析に失敗する。この失敗は
+`provider_network_error` に分類され、**ネットワーク障害と区別がつかない**。turn が一斉に
+`provider_network_error` で失敗したら、まず DNS/Firewall ではなく Cloudflare Access のポリシーと
+サービス トークンの有効性（Cloudflare ダッシュボード → Access → Service tokens）を確認すること。
+
+**ローテーション手順**:
+1. `.env.local` の `AGENTSTACK_STRATA_ACCESS_CLIENT_ID` と `AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET`
+   を**両方同時に**更新する（片方だけ更新して再起動すると startup fail-closed で拒否され、
+   driver が起動しない）。
+2. Strata driver を再起動する（上記「driver / ワーカーの停止と監視」節の手順）。
+3. 起動後に `npm run test:contract:strata` を実行し、`cf_access_service_token_config` と
+   `connectivity_auth` が PASS になることを確認する（トークン値はログ・出力に出ない）。
+
+注: ローカル エンドポイント（http://tinaba3:8080/v1）は Bearer API キー認証で Access を通らない。
+baseUrl をオンプレに向ける構成では Access トークン変数を空に戻すこと（設定されると平文 HTTP 経由で
+オンプレ側へヘッダー送信される）。
