@@ -11,7 +11,13 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 
 - 作業開始・レビュー・PR 作成前に必ず `git fetch origin` とし、**差分は常に `origin/main...HEAD` で読む**（陳腐化したローカル `main` を基準にすると既マージの内容がスコープ外混入として誤検出される）。PR 作成前に `git merge-base --is-ancestor origin/main HEAD` が成功することを確認する。
 - ブランチ名は `origin/main` から切る（`git switch -c <topic> origin/main`）。app 管理ブランチ名の変更は `rename_branch`、raw な `git branch -m` は使わない。
-- レビューゲートが依頼に含まれる場合、**指摘ゼロの APPROVE を確認するまで PR を作成しない**。内容のリスクに応じて主担当を決める。実装・設計は `cto` と `principal-software-engineer` または `software-architect`、テストは `qa-engineer`、進捗・横断統制は `pmo`、重大障害は `escalation-engineer` を候補にする。ゲートの組み合わせと指摘対応は依頼者と権限者の承認範囲に従い、本書はレビュー手順ではなくコミット〜main 反映検証を扱う。
+- レビューゲートが依頼に含まれる場合、**指摘ゼロの APPROVE を確認するまで PR を作成しない**。ゲートは変更のリスクで決め、複数条件に該当する場合は必須ゲートの和集合を実施する。
+  - 実装コード／API／スキーマ: `principal-software-engineer` または `software-engineer` と `software-architect`、`cto` の技術レビュー、続けて `qa-engineer` のテストレビュー。
+  - runtime 接続、フォールト注入、kill switch、台帳整合性、本番・証拠状態の記述: 上記に加えて `escalation-engineer` を必須とする。
+  - 設計書・指示書・承認記録・マージ記録: `cto` と `pmo`。承認者・立会い・CEO 判断・証拠の実施格を含む場合は `escalation-engineer` を加える。
+  - 進捗書の現在地・サマリー・残課題・記録更新: `pmo` を必須とする。
+  - 検証コマンド、実行手順、runbook、受け入れ手順、スキル本文の実行可能性を主張する変更: `qa-engineer` の抽出実走を必須とする。
+  - スキル本文・レビュー骨格・ゲートルール: `cto` に加えて、変更が司るゲートを担当するスキルを必須とする。
 - レビューゲートでは、対象範囲と差分（`origin/main...HEAD`）、必須観点、担当スキル、結果を明示する。各レビュー担当は `APPROVE` または `REQUEST_CHANGES` を出し、指摘にはファイル・行・重大度・根拠・修正案を付ける。
 - `REQUEST_CHANGES` が一件でもある場合は修正してコミットし、修正コミットを push した後、ゲートをやり直す。指摘ゼロで全担当が `APPROVE` になったラウンドだけをゲート通過とする。レビュー担当自身の承認は PR マージ承認とみなさない。
 - レビューコメント対応・CI 修復・コンフリクト解決が必要になった場合は、ゲートを通したうえで本ワークフローへ戻る。二重 push・二重マージを行わない。
