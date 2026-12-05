@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { actionDigest } from '../src/domain/action-digest';
+import { resolveCloudMonthlyBudgetJpy, BUDGET_SETTING_KEY } from '../src/server/budget-settings';
 import { withWorkerTransaction } from '../src/server/db';
 import { killSwitchActive } from '../src/server/kill-switch';
 import { hookMs } from '../src/server/test-hooks';
@@ -307,6 +308,70 @@ export async function enforceUsageLimits(): Promise<number> {
         `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
          VALUES ('mock-worker', 'system', 'usage_limit_exceeded', $1, $2::jsonb)`,
         [row.id, JSON.stringify({ metric: 'active_minutes', limit, runtimeEnvironment: row.runtime_environment, workType: row.work_type, elapsedMinutes: elapsed, interactionId })],
+      );
+      warned += 1;
+    }
+    return warned;
+  });
+}
+
+// Issue #69（P13 PO 承認 2026-11-30）: クラウド LLM 月次予算の強制（HR14-05 / AT20 準拠）。
+// 予算上限は admin_settings の budget.cloud_monthly_limit_jpy（既定 100,000 円、管理画面から変更可）。
+// 集計窓は UTC 暦月。オンプレ LLM には費用上限を設けない（2026-11-28 決定）ため、
+// cost_jpy 台帳行に紐づくセッションだけを候補にする。
+// HR14-05: 費用未取得を 0 と扱わない — 当月の cost_jpy 計測記録が 1 件も無い間は
+// 「予算内」とは言えず強制もしない（費用計測源＝プロバイダ単価の接続は未実装のため
+// 現行のモック経路では記録が作られず、この分岐は常に 0 を返すのが正しい挙動）。
+// 超過時は費用記録のあるアクティブセッションに budget 警告を作り waiting_approval にする。
+// 人間の判断（budget_decision）は claim 側で常に処理される。
+// 「予算を上げて継続」で allow しても上限据え置きなら次のループで再警告され、
+// 「予算を維持して停止」で deny なら Session は blocked になる（fail-closed）。
+export async function enforceBudgetLimits(): Promise<number> {
+  return withWorkerTransaction(async (client) => {
+    const setting = await client.query('SELECT setting_value FROM admin_settings WHERE setting_key = $1', [BUDGET_SETTING_KEY]);
+    const limitJpy = resolveCloudMonthlyBudgetJpy(setting.rowCount ? String(setting.rows[0].setting_value) : undefined);
+    const usage = await client.query(
+      `SELECT COUNT(*)::int AS records, COALESCE(SUM(quantity), 0)::numeric AS used_jpy
+       FROM usage_records
+       WHERE metric = 'cost_jpy'
+         AND occurred_at >= date_trunc('month', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
+    );
+    if (!usage.rows[0].records) return 0;
+    const usedJpy = Number(usage.rows[0].used_jpy);
+    if (usedJpy <= limitJpy) return 0;
+    const candidates = await client.query(`
+      SELECT se.id
+      FROM sessions se
+      WHERE se.released_at IS NULL
+        AND se.state IN ('running', 'starting', 'waiting_input')
+        AND EXISTS (
+          SELECT 1 FROM usage_records ur
+          WHERE ur.session_id = se.id AND ur.metric = 'cost_jpy'
+            AND ur.occurred_at >= date_trunc('month', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM interaction_requests ir
+          WHERE ir.session_id = se.id AND ir.id LIKE 'request-budget-month-%' AND ir.state IN ('open', 'responding')
+        )
+      FOR UPDATE OF se SKIP LOCKED
+    `);
+    let warned = 0;
+    for (const row of candidates.rows) {
+      const interactionId = `request-budget-month-${randomUUID()}`;
+      await client.query(
+        `INSERT INTO interaction_requests (id, session_id, kind, title, prompt, options, state, version, expires_at)
+         VALUES ($1, $2, 'budget', 'クラウド月次予算超過の警告', $3, '["予算を上げて継続", "予算を維持して停止"]'::jsonb, 'open', 1, NOW() + INTERVAL '1 day')`,
+        [interactionId, row.id, `クラウド LLM 月次予算 ${limitJpy} 円（UTC 暦月）に対して ${usedJpy} 円を記録済み。この Session を含め自動進行を停止しました。管理画面で予算を引き上げない場合、同じ警告が繰り返されます。`],
+      );
+      await client.query("UPDATE sessions SET state = 'waiting_approval', version = version + 1 WHERE id = $1 AND released_at IS NULL", [row.id]);
+      await client.query(
+        "INSERT INTO session_events (session_id, event_type, summary) VALUES ($1, 'limit_reached', $2)",
+        [row.id, `クラウド月次予算 ${limitJpy} 円に対する利用額 ${usedJpy} 円（UTC 暦月）で自動進行を停止し、人間の判断を要求`],
+      );
+      await client.query(
+        `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
+         VALUES ('mock-worker', 'system', 'cloud_budget_exceeded', $1, $2::jsonb)`,
+        [row.id, JSON.stringify({ metric: 'cost_jpy', limitJpy, usedJpy, interactionId })],
       );
       warned += 1;
     }

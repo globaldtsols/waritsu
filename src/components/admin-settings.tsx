@@ -2,7 +2,7 @@
 
 // Issue #94（PO 指示）: 管理者（approver ロール）向けの Strata エンドポイント設定パネル。
 // 秘密値はサーバーから ever 取得しないため、入力欄は空欄＝変更なし、入力時のみ送信する。
-import { LoaderCircle, ShieldCheck } from 'lucide-react';
+import { LoaderCircle, ShieldCheck, Wallet } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
 type SettingsStatus = {
@@ -163,6 +163,121 @@ export function AdminSettingsPanel() {
         <div className="manual-actions">
           <button className="button" disabled={busy} onClick={() => void save()}>保存</button>
           <button className="button" disabled={busy} onClick={() => void request('DELETE')} title="DB 保存設定をすべて削除し、環境変数設定に戻します">DB 設定をリセット</button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// Issue #69（P13 PO 承認 2026-11-30）: クラウド LLM 月次予算パネル。
+// 予算上限（既定 100,000 円/ワークスペース、UTC 暦月）を閲覧・変更する。
+type BudgetStatus = {
+  limitJpy: number;
+  source: 'database' | 'default';
+  maxJpy: number;
+  defaultJpy: number;
+};
+
+export function AdminBudgetPanel() {
+  const [status, setStatus] = useState<BudgetStatus | null>(null);
+  const [usedJpy, setUsedJpy] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [limitInput, setLimitInput] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const response = await fetch('/api/v1/admin/settings/budget', { cache: 'no-store' });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? '設定を読み込めません');
+      setStatus(body.settings as BudgetStatus);
+      setUsedJpy(Number(body.usage?.usedJpy ?? 0));
+      setError('');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '接続できません');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function save() {
+    const value = limitInput.trim();
+    if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > (status?.maxJpy ?? 100_000_000)) {
+      setError(`予算は 1〜${(status?.maxJpy ?? 100_000_000).toLocaleString('ja-JP')} の整数で指定してください。`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch('/api/v1/admin/settings/budget', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cloudMonthlyLimitJpy: Number(value) }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? '操作を受け付けられません');
+      setStatus(body.settings as BudgetStatus);
+      setLimitInput('');
+      setMessage('クラウド月次予算を保存しました。worker ループは次の周期から新しい上限を強制します。');
+      setError('');
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '操作に失敗しました');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reset() {
+    setBusy(true);
+    try {
+      const response = await fetch('/api/v1/admin/settings/budget', { method: 'DELETE' });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? '操作を受け付けられません');
+      setLimitInput('');
+      setMessage('DB 保存設定を削除し、既定値に戻しました。');
+      setError('');
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '操作に失敗しました');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading && !status) {
+    return <div className="loading-state" role="status"><LoaderCircle size={19} className="spin" /> 設定を読み込んでいます…</div>;
+  }
+
+  return (
+    <section className="section" aria-labelledby="admin-budget-heading">
+      <div className="section-heading">
+        <div>
+          <h2 className="section-title" id="admin-budget-heading"><Wallet size={15} color="#176f5b" /> クラウド LLM 月次予算</h2>
+          <p className="section-subtitle">
+            Issue #69。集計窓は UTC 暦月。当月の cost 計測記録がない間は「予算内」とは扱いません（HR14-05）。
+            オンプレ LLM には費用上限はありません。費用計測源（プロバイダ単価）接続後の記録が台帳に反映されます。
+          </p>
+        </div>
+      </div>
+      {error && <div className="error-banner" role="alert">{error}</div>}
+      {message && <div className="empty-state" role="status">{message}</div>}
+      <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
+        <p style={{ margin: 0 }}>
+          現在の上限: <strong>{status?.limitJpy.toLocaleString('ja-JP')} 円</strong>
+          （取得元: {status?.source === 'database' ? 'DB（管理画面）' : `既定値 ${status?.defaultJpy.toLocaleString('ja-JP')} 円`}）
+          ・当月記録済みの利用額: <strong>{usedJpy.toLocaleString('ja-JP')} 円</strong>
+        </p>
+        <div>
+          <label className="field-label" htmlFor="admin-budget-limit">新しい月次予算（円）</label>
+          <input id="admin-budget-limit" className="textarea" value={limitInput} onChange={(event) => setLimitInput(event.target.value)} placeholder={`1〜${(status?.maxJpy ?? 100_000_000).toLocaleString('ja-JP')} の整数（変更する場合のみ入力）`} inputMode="numeric" />
+        </div>
+        <div className="manual-actions">
+          <button className="button" disabled={busy} onClick={() => void save()}>予算を保存</button>
+          <button className="button" disabled={busy} onClick={() => void reset()} title="DB 保存設定を削除し、既定値に戻します">既定値に戻す</button>
         </div>
       </div>
     </section>
