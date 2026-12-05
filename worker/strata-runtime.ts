@@ -51,6 +51,9 @@ export type RuntimeConfig = {
   baseUrl: string;
   apiKey: string;
   model: string;
+  // Cloudflare Access サービス トークン（Issue #40 決定①）。未設定時は空文字（従来動作）。
+  accessClientId: string;
+  accessClientSecret: string;
   timeoutMs: number;
   maxTurns: number;
   // lease 幅（拡張単位）。Tier0 は heartbeat なしなので claim 時点で確定（fail-closed）。
@@ -68,6 +71,12 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConf
   if (!baseUrl || !apiKey || !model) {
     throw new Error('AGENTSTACK_STRATA_BASE_URL, AGENTSTACK_STRATA_API_KEY and AGENTSTACK_STRATA_MODEL are required for the Strata runtime driver');
   }
+  // Issue #40 決定①: サービス トークンは両方設定か両方未設定のみ許可（片方のみは fail-closed）。
+  const accessClientId = (env.AGENTSTACK_STRATA_ACCESS_CLIENT_ID ?? '').trim();
+  const accessClientSecret = (env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET ?? '').trim();
+  if (Boolean(accessClientId) !== Boolean(accessClientSecret)) {
+    throw new Error('AGENTSTACK_STRATA_ACCESS_CLIENT_ID and AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET must be set together');
+  }
   const int = (name: string, fallback: number) => {
     const raw = env[name];
     if (raw === undefined || raw === '') return fallback;
@@ -84,6 +93,8 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConf
     baseUrl,
     apiKey,
     model,
+    accessClientId,
+    accessClientSecret,
     timeoutMs: int('AGENTSTACK_STRATA_TIMEOUT_MS', 30_000),
     maxTurns: int('AGENTSTACK_STRATA_MAX_TURNS', 8),
     leaseSeconds: int('AGENTSTACK_STRATA_LEASE_SECONDS', 40),

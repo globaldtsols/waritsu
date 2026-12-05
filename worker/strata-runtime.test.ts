@@ -174,3 +174,29 @@ describe('test-hook env gate (§9, B5)', () => {
     })).toThrow();
   });
 });
+
+describe('CF-Access service token config (Issue #40 決定①)', () => {
+  it('defaults to empty service token fields when unset', () => {
+    const c = cfg();
+    expect(c.accessClientId).toBe('');
+    expect(c.accessClientSecret).toBe('');
+  });
+
+  it('accepts both fields set together', () => {
+    const c = cfg({
+      AGENTSTACK_STRATA_ACCESS_CLIENT_ID: 'client-id',
+      AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET: 'client-secret',
+    });
+    expect(c.accessClientId).toBe('client-id');
+    expect(c.accessClientSecret).toBe('client-secret');
+  });
+
+  it('rejects partial configuration fail-closed (id only / secret only / whitespace-only pair is unset)', () => {
+    expect(() => cfg({ AGENTSTACK_STRATA_ACCESS_CLIENT_ID: 'client-id' })).toThrow(/must be set together/);
+    expect(() => cfg({ AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET: 'client-secret' })).toThrow(/must be set together/);
+    expect(() => cfg({
+      AGENTSTACK_STRATA_ACCESS_CLIENT_ID: '   ',
+      AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET: '  x  ',
+    })).toThrow(/must be set together/);
+  });
+});

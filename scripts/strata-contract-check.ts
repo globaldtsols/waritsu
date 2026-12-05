@@ -44,7 +44,16 @@ async function main(): Promise<number> {
     const failed = results.filter((r) => r.status === 'FAIL').length;
     return failed > 0 ? 1 : 0;
   }
-  const config: StrataConfig = { baseUrl, apiKey, model: process.env.AGENTSTACK_STRATA_MODEL ?? 'default' };
+  // Issue #40 決定①: Cloudflare Access サービス トークン（両方設定時のみ送信・片方のみは FAIL）
+  const accessClientId = (process.env.AGENTSTACK_STRATA_ACCESS_CLIENT_ID ?? '').trim();
+  const accessClientSecret = (process.env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET ?? '').trim();
+  const config: StrataConfig = {
+    baseUrl, apiKey, model: process.env.AGENTSTACK_STRATA_MODEL ?? 'default',
+    accessClientId, accessClientSecret,
+  };
+  record('cf_access_service_token_config',
+    (Boolean(accessClientId) === Boolean(accessClientSecret)) ? 'PASS' : 'FAIL',
+    accessClientId && accessClientSecret ? 'service token configured (values hidden)' : 'not configured (direct origin)');
   const timeoutMs = Number(process.env.AGENTSTACK_STRATA_TIMEOUT_MS ?? 30000);
   console.log(`target=${baseUrl} model=${config.model} (key hidden)`);
 

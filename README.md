@@ -127,6 +127,8 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 | `AGENTSTACK_STRATA_API_KEY` | なし | 同上の API キー。ログには出力しません |
 | `AGENTSTACK_STRATA_MODEL` | `default` | 同上のモデル名 |
 | `AGENTSTACK_STRATA_TIMEOUT_MS` | `30000` | 同上のタイムアウト |
+| `AGENTSTACK_STRATA_ACCESS_CLIENT_ID` | なし | Cloudflare Access サービス トークンのクライアント ID（Azure エンドポイント経由時）。`AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET` と両方必須（片方のみは拒否） |
+| `AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET` | なし | 同上のクライアント シークレット。ログには出力しません |
 
 > [!WARNING]
 > パスワードの平文・API キー・セッションシークレットをリポジトリ、Issue、コメント、ログに置かないでください。本番相当の運用では Azure Key Vault / AWS Secrets Manager などから環境変数へ注入します。
