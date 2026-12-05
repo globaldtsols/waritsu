@@ -200,3 +200,53 @@ describe('CF-Access service token config (Issue #40 決定①)', () => {
     })).toThrow(/must be set together/);
   });
 });
+
+describe('runtimeConfig DB overrides (Issue #94 管理画面設定)', () => {
+  function cfgWithDb(dbSettings: Parameters<typeof mod.runtimeConfig>[1] = {}) {
+    return mod.runtimeConfig(BASE_ENV as NodeJS.ProcessEnv, dbSettings);
+  }
+
+  it('DB settings override env per key', () => {
+    const c = cfgWithDb({
+      baseUrl: 'http://127.0.0.1:8',
+      apiKey: 'db-key',
+      model: 'db-model',
+      timeoutMs: 20_000,
+    });
+    expect(c.baseUrl).toBe('http://127.0.0.1:8');
+    expect(c.apiKey).toBe('db-key');
+    expect(c.model).toBe('db-model');
+    expect(c.timeoutMs).toBe(20_000);
+  });
+
+  it('falls back to env for keys not set in DB', () => {
+    const c = cfgWithDb({ model: 'db-model' });
+    expect(c.baseUrl).toBe(BASE_ENV.AGENTSTACK_STRATA_BASE_URL);
+    expect(c.apiKey).toBe(BASE_ENV.AGENTSTACK_STRATA_API_KEY);
+    expect(c.model).toBe('db-model');
+  });
+
+  it('DB-provided Access token pair also passes the together check', () => {
+    const c = cfgWithDb({ accessClientId: 'db-id', accessClientSecret: 'db-secret' });
+    expect(c.accessClientId).toBe('db-id');
+    expect(c.accessClientSecret).toBe('db-secret');
+  });
+
+  it('still fails closed when the merged Access pair is partial (DB id + env secret is fine, DB id alone fails)', () => {
+    // env 側に secret があり DB で id を上書きする場合：合成は両方ありなので通る。
+    expect(() => cfgWithDb({ accessClientId: 'db-id' })).toThrow();
+    const envWithSecret: Record<string, string> = {
+      ...BASE_ENV,
+      AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET: 'env-secret',
+    };
+    const withEnvSecret = mod.runtimeConfig(envWithSecret as NodeJS.ProcessEnv, { accessClientId: 'db-id' });
+    expect(withEnvSecret.accessClientId).toBe('db-id');
+    expect(withEnvSecret.accessClientSecret).toBe('env-secret');
+  });
+
+  it('empty dbSettings keeps the legacy env-only behavior', () => {
+    const c = cfgWithDb({});
+    expect(c.baseUrl).toBe(BASE_ENV.AGENTSTACK_STRATA_BASE_URL);
+    expect(c.timeoutMs).toBe(30_000);
+  });
+});

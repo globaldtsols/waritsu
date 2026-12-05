@@ -38,6 +38,7 @@ import { strataChat, strataModels, type StrataChatResult, type StrataMessage, ty
 import { proposeToolCallLocked, type ProposalResult } from '../src/domain/tool-proposal';
 import { ApiError, audit, hashPayload } from '../src/server/api';
 import { ensureDatabase, workerQuery, withWorkerTransaction, workerPool } from '../src/server/db';
+import { parseStoredSettings, type StrataEnvSettings } from '../src/server/admin-settings';
 import { assertTestHooksAllowed, enabledHookNames, hookMs, hookValue, testHooksEnabled } from '../src/server/test-hooks';
 import { killSwitchActive } from '../src/server/kill-switch';
 import { enforceUsageLimits, processOne } from './process';
@@ -64,16 +65,18 @@ export type RuntimeConfig = {
   autoReclaim: 'off' | 'read';
 };
 
-export function runtimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
-  const baseUrl = (env.AGENTSTACK_STRATA_BASE_URL ?? '').trim();
-  const apiKey = (env.AGENTSTACK_STRATA_API_KEY ?? '').trim();
-  const model = (env.AGENTSTACK_STRATA_MODEL ?? '').trim();
+// Issue #94（PO 指示）: dbSettings（admin_settings テーブルの値、DB→env 上書き）を
+// 受け取る。キー単位で DB 値が env を上書きする。省略時は従来動作（env のみ）。
+export function runtimeConfig(env: NodeJS.ProcessEnv = process.env, dbSettings: StrataEnvSettings = {}): RuntimeConfig {
+  const baseUrl = (dbSettings.baseUrl ?? env.AGENTSTACK_STRATA_BASE_URL ?? '').trim();
+  const apiKey = (dbSettings.apiKey ?? env.AGENTSTACK_STRATA_API_KEY ?? '').trim();
+  const model = (dbSettings.model ?? env.AGENTSTACK_STRATA_MODEL ?? '').trim();
   if (!baseUrl || !apiKey || !model) {
     throw new Error('AGENTSTACK_STRATA_BASE_URL, AGENTSTACK_STRATA_API_KEY and AGENTSTACK_STRATA_MODEL are required for the Strata runtime driver');
   }
   // Issue #40 決定①: サービス トークンは両方設定か両方未設定のみ許可（片方のみは fail-closed）。
-  const accessClientId = (env.AGENTSTACK_STRATA_ACCESS_CLIENT_ID ?? '').trim();
-  const accessClientSecret = (env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET ?? '').trim();
+  const accessClientId = (dbSettings.accessClientId ?? env.AGENTSTACK_STRATA_ACCESS_CLIENT_ID ?? '').trim();
+  const accessClientSecret = (dbSettings.accessClientSecret ?? env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET ?? '').trim();
   if (Boolean(accessClientId) !== Boolean(accessClientSecret)) {
     throw new Error('AGENTSTACK_STRATA_ACCESS_CLIENT_ID and AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET must be set together');
   }
@@ -95,7 +98,8 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConf
     model,
     accessClientId,
     accessClientSecret,
-    timeoutMs: int('AGENTSTACK_STRATA_TIMEOUT_MS', 30_000),
+    // Issue #94: タイムアウトも DB 値が env を上書き（env は従来どおり整数検証を通す）。
+    timeoutMs: dbSettings.timeoutMs ?? int('AGENTSTACK_STRATA_TIMEOUT_MS', 30_000),
     maxTurns: int('AGENTSTACK_STRATA_MAX_TURNS', 8),
     leaseSeconds: int('AGENTSTACK_STRATA_LEASE_SECONDS', 40),
     heartbeatMs: int('AGENTSTACK_STRATA_HEARTBEAT_MS', 10_000),
@@ -905,8 +909,20 @@ export async function enforceTurnLimit(cfg: RuntimeConfig): Promise<number> {
 }
 
 async function main() {
-  const cfg = runtimeConfig(); // 内部で §8 数式 + §9 フック・ゲート検証（fail-fast）
   await ensureDatabase();
+  // Issue #94: 起動時に DB 管理設定（admin_settings）を一度だけ読み、env を上書きする。
+  // 読み書きの同期はしない（変更反映は driver 再起動時）。読み取り失敗は起動を止める。
+  const storedResult = await workerQuery<{ setting_key: string; setting_value: string }>('SELECT setting_key, setting_value FROM admin_settings');
+  const stored = parseStoredSettings(storedResult.rows);
+  const dbSettings: StrataEnvSettings = {
+    baseUrl: stored.baseUrl,
+    apiKey: stored.apiKey,
+    model: stored.model,
+    timeoutMs: stored.timeoutMs !== undefined ? Number(stored.timeoutMs) : undefined,
+    accessClientId: stored.accessClientId,
+    accessClientSecret: stored.accessClientSecret,
+  };
+  const cfg = runtimeConfig(process.env, dbSettings); // 内部で §8 数式 + §9 フック・ゲート検証（fail-fast）
   if (testHooksEnabled(process.env)) {
     // §9: テストフック有効化は起動時に監査 1 行（FI-G01 が正確に 1 行を assert）。
     await withWorkerTransaction(async (client) => {

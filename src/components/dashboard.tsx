@@ -19,6 +19,7 @@ import {
   MessageCircleQuestion,
   PanelsTopLeft,
   RefreshCw,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -36,8 +37,9 @@ import {
 } from '@/domain/manual-handoff-sync';
 import { MANUAL_HANDOFF_MESSAGES } from '@/contracts/manual-handoff';
 import { applyStreamEvent } from '@/domain/event-stream';
+import { AdminSettingsPanel } from '@/components/admin-settings';
 
-type ViewId = 'overview' | 'sessions' | 'workflow' | 'tasks' | 'activity';
+type ViewId = 'overview' | 'sessions' | 'workflow' | 'tasks' | 'activity' | 'admin';
 type Interaction = {
   id: string;
   kind: 'question' | 'permission' | 'budget';
@@ -151,6 +153,8 @@ type Approval = {
 type DashboardData = {
   mode: string;
   identity: string;
+  actorId: string;
+  actorRole: 'operator' | 'approver';
   slots: Slot[];
   interactions: Interaction[];
   approvals: Approval[];
@@ -175,6 +179,8 @@ const navItems: { id: ViewId; label: string; icon: typeof PanelsTopLeft }[] = [
   { id: 'tasks', label: '作業キュー', icon: ListTodo },
   { id: 'activity', label: 'アクティビティ', icon: Activity },
 ];
+// Issue #94（PO 指示）: 管理メニューは管理者ロール（approver）を持つ人だけに表示する。
+const adminNavItem: { id: ViewId; label: string; icon: typeof PanelsTopLeft } = { id: 'admin', label: '管理', icon: Settings };
 
 const stateLabels: Record<string, string> = {
   queued: '待機中',
@@ -481,7 +487,8 @@ export function Dashboard() {
   const pendingCount = data?.interactions.length ?? 0;
   const queuedCount = data?.tasks.filter((task) => task.status === 'queued').length ?? 0;
   const staleCount = data?.slots.filter((slot) => slot.session && Date.now() - new Date(slot.session.lastSyncedAt).getTime() > 60000).length ?? 0;
-  const title = navItems.find((item) => item.id === view)?.label ?? 'ダッシュボード';
+  const visibleNavItems = data?.actorRole === 'approver' ? [...navItems, adminNavItem] : navItems;
+  const title = visibleNavItems.find((item) => item.id === view)?.label ?? 'ダッシュボード';
 
   if (loading && !data) {
     return <div className="loading-state" role="status"><LoaderCircle size={19} className="spin" /> 接続状態を確認しています…</div>;
@@ -496,7 +503,7 @@ export function Dashboard() {
         </div>
         <div className="nav-label">WORKSPACE</div>
         <nav className="nav-list">
-          {navItems.map(({ id, label, icon: Icon }) => (
+          {visibleNavItems.map(({ id, label, icon: Icon }) => (
             <button key={id} className={`nav-item ${view === id ? 'active' : ''}`} onClick={() => setView(id)} aria-current={view === id ? 'page' : undefined}>
               <Icon size={16} strokeWidth={1.8} /> <span>{label}</span>
               {id === 'overview' && pendingCount > 0 && <span className="nav-count">{pendingCount}</span>}
@@ -603,6 +610,10 @@ export function Dashboard() {
             const slot = data?.slots.find((item) => item.session?.id === id);
             if (slot) setActiveSlotNumber(slot.slotNumber);
           }} /></section>}
+
+          {view === 'admin' && (data?.actorRole === 'approver'
+            ? <AdminSettingsPanel />
+            : <div className="empty-state">管理者ロールが必要な画面です。</div>)}
 
           <div className="footer-note"><span><Sparkles size={11} /> すべてデモデータ · 外部サービスには接続していません</span><span>時刻表示: Asia/Tokyo · {streamConnected ? 'SSE接続中' : '15秒ごとに再取得'}</span></div>
         </main>

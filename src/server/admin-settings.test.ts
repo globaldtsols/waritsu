@@ -1,0 +1,142 @@
+// Issue #94（PO 指示）: 管理画面による Strata エンドポイント設定の純粋ロジックの単体テスト。
+// DB には接続せず、パッチ適用・DB→env マージ・状態説明（秘密値の非露出）を検証する。
+import { describe, expect, it } from 'vitest';
+import { ApiError } from './api';
+import {
+  STRATA_SETTING_KEYS,
+  applyStrataSettingsPatch,
+  describeStrataSettings,
+  mergeStrataSettings,
+  parseStoredSettings,
+  strataEnvFromProcessEnv,
+  strataSettingsPatchSchema,
+} from './admin-settings';
+
+describe('parseStoredSettings', () => {
+  it('maps known keys and ignores unknown ones', () => {
+    const stored = parseStoredSettings([
+      { setting_key: 'strata.base_url', setting_value: 'http://127.0.0.1:9' },
+      { setting_key: 'unknown.key', setting_value: 'ignored' },
+    ]);
+    expect(stored).toEqual({ baseUrl: 'http://127.0.0.1:9' });
+  });
+});
+
+describe('strataSettingsPatchSchema', () => {
+  it('accepts trimmed non-empty values and null (reset-to-env)', () => {
+    const parsed = strataSettingsPatchSchema.parse({ baseUrl: ' https://example.test ', model: null, timeoutMs: 30000 });
+    expect(parsed.baseUrl).toBe('https://example.test');
+    expect(parsed.model).toBeNull();
+    expect(parsed.timeoutMs).toBe(30000);
+  });
+
+  it('rejects empty strings, non-http baseUrl, and out-of-range timeout', () => {
+    expect(strataSettingsPatchSchema.safeParse({ baseUrl: '' }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ baseUrl: 'ftp://example.test' }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ timeoutMs: 0 }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ timeoutMs: 600_001 }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ apiKey: '   ' }).success).toBe(false);
+  });
+});
+
+describe('mergeStrataSettings (DB overrides env per key)', () => {
+  it('prefers DB values and falls back to env', () => {
+    const merged = mergeStrataSettings(
+      { baseUrl: 'http://db.test', timeoutMs: '15000' },
+      { baseUrl: 'http://env.test', apiKey: 'env-key', timeoutMs: 30_000 },
+    );
+    expect(merged.baseUrl).toBe('http://db.test');
+    expect(merged.apiKey).toBe('env-key');
+    expect(merged.timeoutMs).toBe(15000);
+  });
+});
+
+describe('strataEnvFromProcessEnv', () => {
+  it('trims, treats empty as unset, and parses timeout only when finite', () => {
+    const env = strataEnvFromProcessEnv({
+      AGENTSTACK_STRATA_BASE_URL: ' http://127.0.0.1:9 ',
+      AGENTSTACK_STRATA_API_KEY: '',
+      AGENTSTACK_STRATA_TIMEOUT_MS: 'not-a-number',
+    });
+    expect(env.baseUrl).toBe('http://127.0.0.1:9');
+    expect(env.apiKey).toBeUndefined();
+    expect(env.timeoutMs).toBeUndefined();
+  });
+});
+
+describe('applyStrataSettingsPatch', () => {
+  it('splits upserts and removals and reports the next DB state', () => {
+    const { upserts, removals, next } = applyStrataSettingsPatch(
+      { model: 'old-model', apiKey: 'stored-key' },
+      { model: 'new-model', apiKey: null },
+    );
+    expect(upserts).toEqual([{ key: 'strata.model', value: 'new-model' }]);
+    expect(removals).toEqual(['strata.api_key']);
+    expect(next).toEqual({ model: 'new-model' });
+  });
+
+  it('leaves omitted keys untouched', () => {
+    const { upserts, removals, next } = applyStrataSettingsPatch({ baseUrl: 'http://db.test' }, {});
+    expect(upserts).toEqual([]);
+    expect(removals).toEqual([]);
+    expect(next).toEqual({ baseUrl: 'http://db.test' });
+  });
+
+  it('fails closed when the Cloudflare Access pair becomes incomplete (422)', () => {
+    // DB に片方が残っていて、パッチがもう片方だけ消す場合は拒否。
+    expect(() => applyStrataSettingsPatch(
+      { accessClientId: 'id', accessClientSecret: 'secret' },
+      { accessClientSecret: null },
+    )).toThrow(ApiError);
+    // env 側に片方がある場合も同様に拒否（DB + env 合成で判定）。
+    expect(() => applyStrataSettingsPatch({}, { accessClientId: 'id' }, { accessClientSecret: 'secret' })).not.toThrow();
+    expect(() => applyStrataSettingsPatch({}, { accessClientId: 'id' }, {})).toThrow(ApiError);
+  });
+
+  it('allows resetting both Access fields together', () => {
+    const { removals, next } = applyStrataSettingsPatch(
+      { accessClientId: 'id', accessClientSecret: 'secret' },
+      { accessClientId: null, accessClientSecret: null },
+    );
+    expect(removals).toEqual(['strata.access_client_id', 'strata.access_client_secret']);
+    expect(next).toEqual({});
+  });
+});
+
+describe('describeStrataSettings', () => {
+  it('reports per-field source without ever exposing secret values', () => {
+    const status = describeStrataSettings(
+      { baseUrl: 'http://db.test', apiKey: 'db-secret', timeoutMs: '15000' },
+      { model: 'env-model', accessClientId: 'env-id', accessClientSecret: 'env-secret' },
+    );
+    expect(status.fields.baseUrl).toEqual({ configured: true, source: 'database' });
+    expect(status.fields.apiKey).toEqual({ configured: true, source: 'database' });
+    expect(status.fields.model).toEqual({ configured: true, source: 'environment' });
+    expect(status.fields.accessClientId).toEqual({ configured: true, source: 'environment' });
+    expect(status.fields.timeoutMs).toEqual({ configured: true, source: 'database' });
+    expect(status.timeoutMs).toBe(15000);
+    expect(status.model).toBe('env-model');
+    expect(status.baseUrl).toBe('http://db.test');
+    expect(status.accessClientConfigured).toBe(true);
+    expect(status.accessClientPartial).toBe(false);
+    // 秘密値そのものは応答に含めない。
+    const serialized = JSON.stringify(status);
+    expect(serialized).not.toContain('db-secret');
+    expect(serialized).not.toContain('env-secret');
+  });
+
+  it('flags a partial Access pair (fail-closed at driver startup)', () => {
+    const status = describeStrataSettings({}, { accessClientId: 'only-id' });
+    expect(status.accessClientConfigured).toBe(false);
+    expect(status.accessClientPartial).toBe(true);
+    expect(status.fields.accessClientSecret).toEqual({ configured: false, source: 'unset' });
+  });
+
+  it('covers every Strata setting key with a field entry', () => {
+    const status = describeStrataSettings({}, {});
+    for (const key of Object.values(STRATA_SETTING_KEYS)) {
+      expect(key.startsWith('strata.')).toBe(true);
+    }
+    expect(Object.keys(status.fields)).toHaveLength(Object.keys(STRATA_SETTING_KEYS).length);
+  });
+});

@@ -7,7 +7,8 @@ export const runtime = 'nodejs';
 
 export async function GET(request: Request) {
   try {
-    getLocalActor(request);
+    // Issue #94: 管理メニューの表示可否（approver ロール）を画面に渡すため actor を保持する。
+    const actor = getLocalActor(request);
     await ensureDatabase();
     const [slots, interactions, events, audits] = await Promise.all([
       query(`
@@ -57,6 +58,8 @@ export async function GET(request: Request) {
     return NextResponse.json({
       mode: 'mock',
       identity: 'ローカル開発ユーザー · Approver',
+      actorId: actor.id,
+      actorRole: actor.role,
       slots: slots.rows.map((row) => ({
         slotNumber: Number(row.slot_number),
         role: row.role,
