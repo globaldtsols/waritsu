@@ -12,6 +12,8 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 - 作業開始・レビュー・PR 作成前に必ず `git fetch origin` とし、**差分は常に `origin/main...HEAD` で読む**（陳腐化したローカル `main` を基準にすると既マージの内容がスコープ外混入として誤検出される）。PR 作成前に `git merge-base --is-ancestor origin/main HEAD` が成功することを確認する。
 - ブランチ名は `origin/main` から切る（`git switch -c <topic> origin/main`）。app 管理ブランチ名の変更は `rename_branch`、raw な `git branch -m` は使わない。
 - レビューゲートが依頼に含まれる場合、**指摘ゼロの APPROVE を確認するまで PR を作成しない**。内容のリスクに応じて主担当を決める。実装・設計は `cto` と `principal-software-engineer` または `software-architect`、テストは `qa-engineer`、進捗・横断統制は `pmo`、重大障害は `escalation-engineer` を候補にする。ゲートの組み合わせと指摘対応は依頼者と権限者の承認範囲に従い、本書はレビュー手順ではなくコミット〜main 反映検証を扱う。
+- レビューゲートでは、対象範囲と差分（`origin/main...HEAD`）、必須観点、担当スキル、結果を明示する。各レビュー担当は `APPROVE` または `REQUEST_CHANGES` を出し、指摘にはファイル・行・重大度・根拠・修正案を付ける。
+- `REQUEST_CHANGES` が一件でもある場合は修正してコミットし、修正コミットを push した後、ゲートをやり直す。指摘ゼロで全担当が `APPROVE` になったラウンドだけをゲート通過とする。レビュー担当自身の承認は PR マージ承認とみなさない。
 - レビューコメント対応・CI 修復・コンフリクト解決が必要になった場合は、ゲートを通したうえで本ワークフローへ戻る。二重 push・二重マージを行わない。
 - コミットは依頼スコープのみ。最後のコミット後にレビューを受け直した場合は、そのコミットを push してから PR を作る。
 
