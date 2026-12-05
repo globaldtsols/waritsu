@@ -24,13 +24,14 @@
 **恒久指示（PO）**:
 
 - PR はレビューゲート指摘ゼロ APPROVE＋CI green をもって squash マージする（2026-12-05 恒久指示）。
+- 進捗書は実装 PR と同一 PR 内で in place 更新し、マージ記録追記後の docs 専用 PR は作らない。文書更新は重要変更時のみ行い、軽微修正は次回の重要変更 PR に同梱する（2026-12-05 PO 指示）。
 - 管理画面の Strata エンドポイント設定（#94）は開発指示済み（2026-12-05）→ PR #97 で実装マージ済み（2026-12-05）。管理者＝approver ロール保持者がダッシュボードの管理メニューから操作する。
 
 ## 次セッション引き継ぎ
 
 ### 現在地
 
-- `origin/main` HEAD: squash コミット `61cbe9d`（PR #97＝管理画面からの Strata エンドポイント設定〔Issue #94 実装〕、2026-12-05T09:05:50Z マージ。CI green・レビューゲート 5 担当全員 APPROVE〔2 ラウンド〕）。以降の PR マージ記録は後続 docs PR で本節へ反映する（PR 番号の予測記入はしない）。
+- `origin/main` の内容: 管理画面からの Strata エンドポイント設定（Issue #94: approver 限定の「管理」メニュー・DB `admin_settings` 永続化・worker 起動時上書き・§8-4 保存時検証）と、それに追随する記録（要件 §5.6・設計 §7・措辞是正）がマージ済み。マージ記録（コミット SHA・マージ時刻・CI 状態）の正本は PR 一覧と git 履歴で、本書には記録しない（2026-12-05 規則更新）。
 - **完了（実装・統合まで）**: Issue #94 の管理画面設定は PR #97 でマージ済み。approver ロールがダッシュボードの「管理」メニューから Strata エンドポイント（base URL / API キー / モデル / タイムアウト / Access サービスートークン）を設定できる。設定は `admin_settings` テーブル（migration 013）へ永続化され、ワーカー起動時に環境変数をキー単位で上書きする（反映はワーカー次回起動時）。DB 内の秘密値は平文保持で、Key Vault 等による保管強化は後続課題（2026-11-28 技術判断の射程）。実運用への反映は依頼人 TODO #1（トークン発行と管理画面での設定）。
 - ローカル検証環境（Windows worktree）: ポータブル Node.js v24.23.0（`%TEMP%\node-portable\node-v24.23.0-win-x64`。shell 呼び出しごとに `$env:Path` 先頭へ追加）。検証スクリプトは `--env-file=.env.local` が必要（ローカル `.env.local` にダミー `DATABASE_URL` を置く。コミットしない）。
 
@@ -96,7 +97,7 @@
 | フェーズ分割・入口・出口ゲート | [development-instructions.md](development-instructions.md)（CTO 承認制。承認なしにゲート条件を変えない） |
 | 現在地・引き継ぎ・依頼人の TODO・残課題の状況 | 本書の該当節を**in place で更新** |
 | 日付入りの作業・検証明細 | PR 本文と Issue コメント（本書には要約と参照のみ） |
-| PR マージ記録 | 後続 docs PR で本書「現在地」節の HEAD・CI 行を反映（pr-workflow 手順 8。番号の予測記入はしない） |
+| PR マージ記録 | 本書には記録しない（正本は PR 本文・Issue コメント・git 履歴）。現在地の内容は実装 PR と同一 PR 内で in place 更新（pr-workflow 手順 8） |
 | 残課題・バグ | GitHub Issue のみ（ドキュメントへ二重管理しない） |
 | 過去の追記専用記録 | [development-progress-history.md](development-progress-history.md)（凍結。過去条目は改変しない） |
 
@@ -104,3 +105,4 @@
 
 - 検証: `npm run typecheck`／`npm test`／`npm run build`／`npm run test:integration`／`npm run test:e2e`／`npm run test:acceptance`（ローカル実行時は `--env-file=.env.local` が必要）。
 - PR 作成・レビューゲート・CI 確認・マージ・ブランチ削除は [.github/skills/pr-workflow/SKILL.md](../.github/skills/pr-workflow/SKILL.md) に従う。
+- 本書の更新は重要変更（要件・技術判断・フェーズ／ゲート状態・依頼人 TODO・残課題・現在地を実質的に変える成果物）時のみとし、実装 PR と同一 PR 内で更新する。措辞・リンク等の軽微修正は単独 PR を作らず次回の重要変更 PR に同梱する。
