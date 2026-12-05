@@ -36,7 +36,8 @@ export async function POST(
       const owner = await client.query('SELECT session_id FROM interaction_requests WHERE id = $1', [id]);
       if (owner.rowCount) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [owner.rows[0].session_id]);
       const interaction = await client.query(
-        `SELECT ir.*, se.id AS session_id FROM interaction_requests ir
+        `SELECT ir.*, se.id AS session_id, ir.expires_at > clock_timestamp() AS unexpired
+         FROM interaction_requests ir
          JOIN sessions se ON se.id = ir.session_id WHERE ir.id = $1 FOR UPDATE OF ir`,
         [id],
       );
@@ -46,7 +47,8 @@ export async function POST(
       if (current.state !== 'open' || Number(current.version) !== body.data.expectedVersion) {
         return { stale: true as const };
       }
-      if (new Date(current.expires_at).getTime() <= Date.now()) return { expired: true as const };
+      // Issue #81（P12）: 失効判定は DB 時計（clock_timestamp）基準。
+      if (!current.unexpired) return { expired: true as const };
 
       const commandId = randomUUID();
       await client.query(

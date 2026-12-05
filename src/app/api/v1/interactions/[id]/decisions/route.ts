@@ -4,6 +4,7 @@ import { decisionSchema } from '@/contracts/interactions';
 import { getLocalActor } from '@/server/auth';
 import { ApiError, errorResponse } from '@/server/api';
 import { ensureDatabase, withTransaction } from '@/server/db';
+import { resolveApprovalTtlMinutes } from '@/domain/approval-ttl';
 
 export const runtime = 'nodejs';
 
@@ -37,15 +38,22 @@ export async function POST(
       const owner = await client.query('SELECT session_id FROM interaction_requests WHERE id = $1', [id]);
       if (owner.rowCount) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [owner.rows[0].session_id]);
       const interaction = await client.query(
-        `SELECT ir.*, se.id AS session_id FROM interaction_requests ir
-         JOIN sessions se ON se.id = ir.session_id WHERE ir.id = $1 FOR UPDATE OF ir`,
+        `SELECT ir.*, se.id AS session_id,
+                ir.expires_at > clock_timestamp() AS unexpired,
+                adv.approval_ttl_minutes
+         FROM interaction_requests ir
+         JOIN sessions se ON se.id = ir.session_id
+         LEFT JOIN agent_definition_versions adv ON adv.id = se.agent_definition_version_id
+         WHERE ir.id = $1 FOR UPDATE OF ir`,
         [id],
       );
       if (!interaction.rowCount) return { missing: true as const };
       const current = interaction.rows[0];
       if (!['permission', 'budget'].includes(current.kind)) return { wrongKind: true as const };
       if (current.state !== 'open' || Number(current.version) !== body.data.expectedVersion) return { stale: true as const };
-      if (new Date(current.expires_at).getTime() <= Date.now()) return { expired: true as const };
+      // Issue #81（P12）: 失効判定は DB 時計（clock_timestamp）基準（JS/DB 時計のずれで
+      // 有効期限をすり抜ける・過ぎ越しに誤 410 を出さない）。
+      if (!current.unexpired) return { expired: true as const };
 
       const commandId = randomUUID();
       const commandType = current.kind === 'permission' ? 'permission_decision' : 'budget_decision';
@@ -64,18 +72,26 @@ export async function POST(
         `SELECT id, action_digest FROM tool_calls WHERE interaction_id = $1 AND state = 'approval_pending' FOR UPDATE`,
         [id],
       );
+      let approvalTtlMinutes: number | null = null;
+      let approvalExpiresAt: Date | null = null;
       if (toolCall.rowCount) {
-        await client.query(
+        // Issue #81（P12）: 承認失効は「決定時点＋ピン中定義版の TTL（既定 240 分）」。
+        // interaction の回答期限（提案時点＋TTL）とは別寿命にする。
+        approvalTtlMinutes = resolveApprovalTtlMinutes(current.approval_ttl_minutes);
+        const inserted = await client.query(
           `INSERT INTO tool_approvals (id, tool_call_id, interaction_id, action_digest, decision, human_actor_id, expires_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [randomUUID(), toolCall.rows[0].id, id, toolCall.rows[0].action_digest, body.data.decision, actor.id, current.expires_at],
+           VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp() + make_interval(mins => $7::int))
+           RETURNING expires_at`,
+          [randomUUID(), toolCall.rows[0].id, id, toolCall.rows[0].action_digest, body.data.decision, actor.id, approvalTtlMinutes],
         );
+        approvalExpiresAt = inserted.rows[0].expires_at;
       }
       await client.query('INSERT INTO outbox (command_id) VALUES ($1)', [commandId]);
       await client.query(
         `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
          VALUES ($1, $2, 'approval_decision_submitted', $3, $4::jsonb)`,
-        [actor.id, actor.role, id, JSON.stringify({ commandId, requestVersion: current.version, decision: body.data.decision })],
+        // escalation レビュー対応: 適用した TTL と承認失効時刻を監査に残し、導出根拠を再現可能にする。
+        [actor.id, actor.role, id, JSON.stringify({ commandId, requestVersion: current.version, decision: body.data.decision, approvalTtlMinutes, approvalExpiresAt })],
       );
       await client.query(
         `INSERT INTO session_events (session_id, event_type, summary)

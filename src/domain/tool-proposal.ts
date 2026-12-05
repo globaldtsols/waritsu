@@ -7,6 +7,7 @@ import type { PoolClient } from 'pg';
 import { capabilityEnabled } from '../contracts/agent-adapter';
 import { mockTicketUpdateSchema } from '../contracts/workflow';
 import { actionDigest } from './action-digest';
+import { resolveApprovalTtlMinutes } from './approval-ttl';
 import { ApiError, audit } from '../server/api';
 import { testHooksEnabled } from '../server/test-hooks';
 
@@ -38,7 +39,7 @@ export async function proposeToolCallLocked(
   options: ProposalOptions,
 ): Promise<ProposalResult> {
   const session = await client.query(
-    `SELECT se.state, se.released_at, sl.provider, sl.mode, d.allowed_tools, d.max_tool_calls
+    `SELECT se.state, se.released_at, sl.provider, sl.mode, d.allowed_tools, d.max_tool_calls, d.approval_ttl_minutes
      FROM sessions se JOIN agent_slots sl ON sl.slot_number = se.slot_number
      LEFT JOIN agent_definition_versions d ON d.id = se.agent_definition_version_id
      WHERE se.id = $1 FOR UPDATE OF se`,
@@ -79,10 +80,11 @@ export async function proposeToolCallLocked(
   const digest = actionDigest(body.toolName, Number(tool.rows[0].version), args.data);
   const toolCallId = `toolcall-${randomUUID()}`;
   const interactionId = `request-tool-${randomUUID()}`;
+  // Issue #81（P12）: 失効はピン中定義版の TTL（既定 240 分）で DB 時計基準に算出する。
   await client.query(
     `INSERT INTO interaction_requests (id, session_id, kind, title, prompt, options, state, version, expires_at)
-     VALUES ($1, $2, 'permission', 'Tool実行の承認', $3, '["許可する", "拒否する"]'::jsonb, 'open', 1, NOW() + INTERVAL '1 hour')`,
-    [interactionId, sessionId, `${body.toolName}: ${args.data.ticketId} を ${args.data.status} に更新${args.data.comment ? `（${args.data.comment}）` : ''}。操作digest ${digest.slice(0, 12)}`],
+     VALUES ($1, $2, 'permission', 'Tool実行の承認', $3, '["許可する", "拒否する"]'::jsonb, 'open', 1, clock_timestamp() + make_interval(mins => $4::int))`,
+    [interactionId, sessionId, `${body.toolName}: ${args.data.ticketId} を ${args.data.status} に更新${args.data.comment ? `（${args.data.comment}）` : ''}。操作digest ${digest.slice(0, 12)}`, resolveApprovalTtlMinutes(current.approval_ttl_minutes)],
   );
   await client.query(
     `INSERT INTO tool_calls (id, session_id, tool_name, arguments, action_digest, interaction_id, fault_injection, state)

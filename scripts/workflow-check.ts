@@ -23,7 +23,7 @@ async function main() {
   const { pool, query } = await import('../src/server/db');
   try {
     await run(query);
-    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, approval revocation (HR13), expired-approval consumption refusal (FI-L09), outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
+    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, approval revocation (HR13), expired-approval consumption refusal (FI-L09), per-definition approval TTL (FI-L09d), outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -128,6 +128,8 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   // INSERT→SELECT 読み返しと監査 details をここで押さえる。
   const engWork = await one('SELECT work_type FROM agent_definition_versions WHERE id = $1', [definition.body.id]);
   assert.equal(engWork.work_type, 'code_development', 'defineAgent persists the role-derived work_type (engineer)');
+  // QA #81: approvalTtlMinutes 未指定時はルートが既定 240 を明示 INSERT する（?? 句の除去を無音で通さない）。
+  assert.equal((await one('SELECT approval_ttl_minutes::int AS ttl FROM agent_definition_versions WHERE id = $1', [definition.body.id])).ttl, 240, 'defineAgent defaults approvalTtlMinutes to 240 when omitted');
   const engDraftAudit = await one("SELECT details FROM audit_events WHERE action = 'agent_definition_drafted' AND target_id = $1", [definition.body.id]);
   assert.deepEqual([engDraftAudit.details.maxToolCalls, engDraftAudit.details.workType], [1, 'code_development'], 'drafted audit records approval-relevant maxToolCalls and workType');
   // 非 engineer は列既定値（code_development）と導出値が diverge する唯一の方向。永続化を固定する。
@@ -151,6 +153,59 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [proposal.body.toolCallId])).state, 'succeeded');
   assert.equal((await one("SELECT status FROM mock_tickets WHERE ticket_id = 'DEMO-101'")).status, 'in_progress');
   assert.equal((await call(routes.interactionDecision, proposal.body.interactionId, { expectedVersion: 1, decision: 'allow' })).status, 409, 'approval cannot be reused');
+
+  // FI-L09d（Issue #81 / P12）: 承認失効はピン中定義版の TTL（既定 240 分）で DB 時計基準。
+  // tool_approvals.expires_at は決定時点＋TTL で再計算され、interaction の回答期限と別寿命。
+  const proposalWindow = Number((await one(
+    "SELECT EXTRACT(EPOCH FROM (expires_at - clock_timestamp())) / 60 AS mins FROM interaction_requests WHERE id = $1",
+    [proposal.body.interactionId],
+  )).mins);
+  assert.ok(proposalWindow > 235 && proposalWindow <= 240, `permission interaction expires at the pinned definition TTL (default 240m): ${proposalWindow}`);
+  const approvalWindow = await one(
+    `SELECT ta.expires_at > ir.expires_at AS outlives_interaction,
+            EXTRACT(EPOCH FROM (ta.expires_at - clock_timestamp())) / 60 AS mins
+     FROM tool_approvals ta JOIN interaction_requests ir ON ir.id = ta.interaction_id
+     WHERE ta.tool_call_id = $1`,
+    [proposal.body.toolCallId],
+  );
+  assert.ok(approvalWindow.outlives_interaction, 'tool_approvals expiry is separate from the interaction deadline');
+  assert.ok(approvalWindow.mins > 235 && approvalWindow.mins <= 240, `tool_approvals expiry is decision time + pinned TTL (default 240m): ${approvalWindow.mins}`);
+
+  // TTL は定義版で上書き可能（Issue #81）: ピン中定義を 30 分に変えると提案 interact も 30 分窓。
+  await query('UPDATE agent_definition_versions SET approval_ttl_minutes = 30 WHERE id = (SELECT agent_definition_version_id FROM sessions WHERE id = $1)', [sessionId]);
+  const ttlOverride = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ...ticketArgs, comment: 'TTL 上書き検証' } });
+  assert.equal(ttlOverride.status, 201);
+  const overrideWindow = Number((await one(
+    "SELECT EXTRACT(EPOCH FROM (expires_at - clock_timestamp())) / 60 AS mins FROM interaction_requests WHERE id = $1",
+    [ttlOverride.body.interactionId],
+  )).mins);
+  assert.ok(overrideWindow > 25 && overrideWindow <= 30, `per-definition TTL override applies: ${overrideWindow}`);
+  await call(routes.interactionDecision, ttlOverride.body.interactionId, { expectedVersion: 1, decision: 'allow' });
+  await drain();
+  assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [ttlOverride.body.toolCallId])).state, 'succeeded');
+  await query('UPDATE agent_definition_versions SET approval_ttl_minutes = 240 WHERE id = (SELECT agent_definition_version_id FROM sessions WHERE id = $1)', [sessionId]);
+
+  // QA #81-1: defineAgent API の書き込み経路（TTL の API→DB 配線と drafted 監査の記録値）。
+  // FI-L09d 本体は SQL 直接 UPDATE で上書きを検証しているため、API 側はここで押さえる。
+  const ttlDef = await call(routes.defineAgent, '', { role: 'engineer', instructions: 'TTL API 書き込み検証', model: 'mock-model-v2', allowedTools: ['mock_ticket_update'], maxToolCalls: 0, approvalTtlMinutes: 30 });
+  assert.equal(ttlDef.status, 201);
+  assert.equal((await one('SELECT approval_ttl_minutes::int AS ttl FROM agent_definition_versions WHERE id = $1', [ttlDef.body.id])).ttl, 30, 'defineAgent persists approvalTtlMinutes');
+  const ttlDraftAudit = await one("SELECT details FROM audit_events WHERE action = 'agent_definition_drafted' AND target_id = $1", [ttlDef.body.id]);
+  assert.equal(ttlDraftAudit.details.approvalTtlMinutes, 30, 'drafted audit records the effective approvalTtlMinutes');
+
+  // QA #81-2: 期限済み interaction の拒否は DB 時計基準で permission（decisions）と
+  // question（answers）の両経路とも 410。seed せず一時的に作り、検証後に削除する。
+  const expiredPermissionId = `request-ttl-expired-p-${randomUUID()}`;
+  const expiredQuestionId = `request-ttl-expired-q-${randomUUID()}`;
+  await query(
+    `INSERT INTO interaction_requests (id, session_id, kind, title, prompt, options, state, version, expires_at)
+     VALUES ($1, $2, 'permission', '期限切れ permission', '期限切れ検証', '[]'::jsonb, 'open', 1, clock_timestamp() - interval '1 minute'),
+            ($3, $2, 'question', '期限切れ question', '期限切れ検証', '[]'::jsonb, 'open', 1, clock_timestamp() - interval '1 minute')`,
+    [expiredPermissionId, sessionId, expiredQuestionId],
+  );
+  assert.equal((await call(routes.interactionDecision, expiredPermissionId, { expectedVersion: 1, decision: 'allow' })).status, 410, '期限切れ permission interaction の判定は 410');
+  assert.equal((await call(routes.answer, expiredQuestionId, { expectedVersion: 1, answer: '期限切れ' })).status, 410, '期限切れ question interaction の回答は 410');
+  await query('DELETE FROM interaction_requests WHERE id = ANY($1::text[])', [[expiredPermissionId, expiredQuestionId]]);
 
   const unknown = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'done' }, faultInjection: 'outcome_unknown' });
   assert.equal(unknown.status, 201, JSON.stringify(unknown.body));

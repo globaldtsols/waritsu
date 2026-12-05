@@ -115,6 +115,12 @@ async function run(query: Query) {
     (await one("SELECT kind, state FROM interaction_requests WHERE id = $1", [isolationId])),
     { kind: 'permission', state: 'open' },
   );
+  // Issue #81（P12）: 隔離 interaction の失効もピン中定義版の TTL 基準（既定 240 分・DB 時計）。
+  const isolationWindow = Number((await one(
+    'SELECT EXTRACT(EPOCH FROM (expires_at - clock_timestamp())) / 60 AS mins FROM interaction_requests WHERE id = $1',
+    [isolationId],
+  )).mins);
+  assert.ok(isolationWindow > 235 && isolationWindow <= 240, `isolation interaction expires at the pinned definition TTL (default 240m): ${isolationWindow}`);
   assert.equal((await one("SELECT COUNT(*)::int AS count FROM session_events WHERE session_id = 'session-engineer' AND event_type = 'child_agent_isolated'")).count, 1);
   assert.equal((await one("SELECT state FROM sessions WHERE id = 'session-engineer'")).state, 'waiting_input', 'isolation scopes impact to the child, not the parent session');
 
