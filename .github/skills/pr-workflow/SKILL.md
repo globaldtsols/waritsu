@@ -11,8 +11,8 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 
 - 作業開始・レビュー・PR 作成前に必ず `git fetch origin` とし、**差分は常に `origin/main...HEAD` で読む**（陳腐化したローカル `main` を基準にすると既マージの内容がスコープ外混入として誤検出される）。PR 作成前に `git merge-base --is-ancestor origin/main HEAD` が成功することを確認する。
 - ブランチ名は `origin/main` から切る（`git switch -c <topic> origin/main`）。app 管理ブランチ名の変更は `rename_branch`、raw な `git branch -m` は使わない。
-- レビューゲートが依頼に含まれる場合、**APPROVE（指摘ゼロ）を確認するまで PR を作成しない**。レビュー共通骨格（サブエージェント起動・重大度 3 段階・APPROVE 指摘ゼロまで反復）と**PR 本文のレビュー履歴の書き方の正本は `cto-agent-review`**。ゲート固有の観点・必須項目・蒸し返し禁止事項は各スキルに置く（実装・設計=`cto-agent-review`／テスト=`qa-engineer-review`／進捗書=`pmo-progress-doc`）。**ゲートの組み合わせは `cto-agent-review`「レビュールーティング」に従う**（内容のリスクで決める。文書 PR でも CTO・QA・Escalation の追加を要することがあり、単一ゲート——PMO だけ等——に慣れない）。レビューラウンド数の上限・上限到達時の扱いは `cto-agent-review`「レビューラウンド上限」（共通規約の正本）に従う。本書はレビュー手順を除き、コミット〜main 反映検証を扱う。
-- 『agent merge』機能が有効な場合の `agent-merge` スキルとの役割分担: **レビューコメント対応・CI 修復・コンフリクト解決は `agent-merge`、レビューゲート通過後の PR 作成〜マージ〜ブランチ削除は本書**。機能無効時はレビューコメント対応は手動で実施。同一依頼で両方が該当する場合は発動順を依頼者と確認し、二重 push・二重マージを行わない。
+- レビューゲートが依頼に含まれる場合、**指摘ゼロの APPROVE を確認するまで PR を作成しない**。内容のリスクに応じて主担当を決める。実装・設計は `cto` と `principal-software-engineer` または `software-architect`、テストは `qa-engineer`、進捗・横断統制は `pmo`、重大障害は `escalation-engineer` を候補にする。ゲートの組み合わせと指摘対応は依頼者と権限者の承認範囲に従い、本書はレビュー手順ではなくコミット〜main 反映検証を扱う。
+- レビューコメント対応・CI 修復・コンフリクト解決が必要になった場合は、ゲートを通したうえで本ワークフローへ戻る。二重 push・二重マージを行わない。
 - コミットは依頼スコープのみ。最後のコミット後にレビューを受け直した場合は、そのコミットを push してから PR を作る。
 
 ## 手順
@@ -20,11 +20,11 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 1. **コミット**: conventional prefix（`docs:` / `feat(<scope>):` 等、直近の main 履歴に合わせる）＋本文になぜ・何を＋末尾に
 
    ```
-   Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
+   Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
    ```
 
 2. **push**: `git push -u origin <branch>`
-3. **PR 作成**: PR タイトルには squash 後に main 履歴へ残るため同じ conventional prefix を付ける（レビューラウンド数等はタイトルではなく本文へ）。本文は `cto-agent-review` 手順 5 に従う。
+3. **PR 作成**: PR タイトルには squash 後に main 履歴へ残るため同じ conventional prefix を付ける（レビューラウンド数等はタイトルではなく本文へ）。本文には目的、変更ファイル、実施した検証、レビューゲート結果、残存リスク、承認または判断待ちを分けて記録する。
    - このセッションのブランチ → `create_pull_request` ツール
    - セッション外のブランチ（例: 別ブランチから切ったスキル専用 PR）→ `gh pr create -R globaldtsols/agentstack --base main --head <branch> --title ... --body ...`
 4. **CI 確認**: `gh pr checks <n> -R globaldtsols/agentstack`。全 check pass を確認。失敗時は原因（コード／ flake）を切り分け、flake は再実行 (`gh run rerun <run-id> --failed`) で確認する。コード起因の修復・レビューコメント対応が必要なら（『agent merge』機能有効時は）`agent-merge` の手順へ移る。
