@@ -241,7 +241,7 @@ git push -u origin <topic>
 | [開発進捗書（引き継ぎ文書）](docs/development-progress.md) | 依頼人の TODO・現在地・次セッション引き継ぎ（フェーズ・Gate 状態、残課題の Issue 対応表、主要決定指針） |
 | [開発進捗記録アーカイブ（凍結）](docs/development-progress-history.md) | 旧進捗書の追記専用記録（第1〜29弾とフェーズ別アーカイブ）の逐語保存 |
 
-**書き分けルール**: 要件・受入条件の変更は要件定義書のみ／技術構成・公式技術判断は基本設計書／ゲート条件の変更は開発指示書（CTO 承認なしに不可）／日付入りの作業・検証明細は PR 本文と Issue コメントへ記録し、過去分は development-progress-history.md に凍結（過去条目は改変しない）／残課題・バグは GitHub Issue のみ（二重管理しない）。詳細は[開発進捗書](docs/development-progress.md)冒頭のルール表が正本です。
+**書き分けルール**: 要件・受入条件の変更は要件定義書のみ／技術構成・公式技術判断は基本設計書／ゲート条件の変更は開発指示書（CTO 承認なしに不可）／日付入りの作業・検証明細は PR 本文と Issue コメントへ記録し、過去分は development-progress-history.md に凍結（過去条目は改変しない）／残課題・バグは GitHub Issue のみ（二重管理しない）。詳細は[開発進捗書](docs/development-progress.md)の「文書体系と記録の書き分けルール」節が正本です。
 
 ## ライセンス
 

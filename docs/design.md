@@ -569,7 +569,18 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 - クライアントは 2 ヘッダーが両方設定された場合のみ送信する。片方のみの設定はリクエスト送信前に拒否する（fail-closed・ワーカー起動時検証と送信前検証の二箇所）。シークレットは例外・ログにも出さない。
 - トークン失効は `provider_network_error` として分類される（ネットワーク障害との判別不能）。失効の切り分け手順とローテーションの operator 手順（5 段階）は [runbook-rollback.md](runbook-rollback.md) に記載。
 
-**残る人間・環境作業（エージェントは代行しない）。** Cloudflare サービス トークンの発行、`.env.local` への `AGENTSTACK_STRATA_ACCESS_CLIENT_ID`／`_SECRET` 設定、Azure エンドポイントの疎通確認と `npm run test:contract:strata` の Azure 向け実施・記録（g3-evidence）は PO 側作業として未了。
+**残る人間・環境作業（エージェントは代行しない）。** Cloudflare サービス トークンの発行、`.env.local` への `AGENTSTACK_STRATA_ACCESS_CLIENT_ID`／`_SECRET` 設定、Azure エンドポイントの疎通確認と `npm run test:contract:strata` の Azure 向け実施・記録（g3-evidence）は PO 側作業として未了。（→ 2026-12-05 注記: エンドポイント設定は管理画面方式へ移行。次項の #94 実装を参照。）
+
+### 2026-12-05: 管理画面からの Strata エンドポイント設定（DB 設定・Issue #94）
+
+状態：**PO 開発指示済み（2026-12-05）→ 実装マージ済み（PR #97・squash `61cbe9d`・2026-12-05T09:05:50Z マージ）**。管理者＝approver ロール保持者がダッシュボードの「管理」メニューから操作する。
+
+**構成。**
+- 設定値は新テーブル `admin_settings`（migration 013・setting_key/value のキーバリュー）へ永続化する。秘密値の DB 平文保持は 2026-11-28 の技術判断の射程に含め、Key Vault 等による保管強化は後続課題。
+- API は `/api/v1/admin/settings/strata` の GET／PUT／DELETE（approver 限定・advisory lock・監査ログ付き）。秘密値はレスポンス・監査ログ・画面へ出さず、設定済みフラグと出所（env/DB）のみを返す。DELETE は `strata.*` キーのみを削除する。
+- Strata ワーカーは起動時に DB 設定を読み、env をキー単位で上書きする（未設定キーは従来どおり env のみ。Access トークンの片方設定は fail-closed 維持）。反映はワーカー次回起動時。
+- タイムアウトの保存時は、現行環境のアテンプト期限から算出した §8-4（ph9 設計書）上限で検証し、上限超過は 422 で拒否する。DB 由来の値はワーカー起動時に厳格検証し、破損行は fail-fast する。
+- レビューゲートは 2 ラウンド（escalation-engineer が §8-4 上限検証の MAJOR を指摘 → 修正後 5 担当全員 APPROVE）。
 
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 
