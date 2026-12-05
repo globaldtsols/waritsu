@@ -11,8 +11,16 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 
 - 作業開始・レビュー・PR 作成前に必ず `git fetch origin` とし、**差分は常に `origin/main...HEAD` で読む**（陳腐化したローカル `main` を基準にすると既マージの内容がスコープ外混入として誤検出される）。PR 作成前に `git merge-base --is-ancestor origin/main HEAD` が成功することを確認する。
 - ブランチ名は `origin/main` から切る（`git switch -c <topic> origin/main`）。app 管理ブランチ名の変更は `rename_branch`、raw な `git branch -m` は使わない。
-- レビューゲートが依頼に含まれる場合、**APPROVE（指摘ゼロ）を確認するまで PR を作成しない**。レビュー共通骨格（サブエージェント起動・重大度 3 段階・APPROVE 指摘ゼロまで反復）と**PR 本文のレビュー履歴の書き方の正本は `cto-agent-review`**。ゲート固有の観点・必須項目・蒸し返し禁止事項は各スキルに置く（実装・設計=`cto-agent-review`／テスト=`qa-engineer-review`／進捗書=`pmo-progress-doc`）。**ゲートの組み合わせは `cto-agent-review`「レビュールーティング」に従う**（内容のリスクで決める。文書 PR でも CTO・QA・Escalation の追加を要することがあり、単一ゲート——PMO だけ等——に慣れない）。レビューラウンド数の上限・上限到達時の扱いは `cto-agent-review`「レビューラウンド上限」（共通規約の正本）に従う。本書はレビュー手順を除き、コミット〜main 反映検証を扱う。
-- 『agent merge』機能が有効な場合の `agent-merge` スキルとの役割分担: **レビューコメント対応・CI 修復・コンフリクト解決は `agent-merge`、レビューゲート通過後の PR 作成〜マージ〜ブランチ削除は本書**。機能無効時はレビューコメント対応は手動で実施。同一依頼で両方が該当する場合は発動順を依頼者と確認し、二重 push・二重マージを行わない。
+- レビューゲートが依頼に含まれる場合、**指摘ゼロの APPROVE を確認するまで PR を作成しない**。ゲートは変更のリスクで決め、複数条件に該当する場合は必須ゲートの和集合を実施する。
+  - 実装コード／API／スキーマ: `principal-software-engineer` または `software-engineer` と `software-architect`、`cto` の技術レビュー、続けて `qa-engineer` のテストレビュー。
+  - runtime 接続、フォールト注入、kill switch、台帳整合性、本番・証拠状態の記述: 上記に加えて `escalation-engineer` を必須とする。
+  - 設計書・指示書・承認記録・マージ記録: `cto` と `pmo`。承認者・立会い・CEO 判断・証拠の実施格を含む場合は `escalation-engineer` を加える。
+  - 進捗書の現在地・サマリー・残課題・記録更新: `pmo` を必須とする。
+  - 検証コマンド、実行手順、runbook、受け入れ手順、スキル本文の実行可能性を主張する変更: `qa-engineer` の抽出実走を必須とする。
+  - スキル本文・レビュー骨格・ゲートルール: `cto` に加えて、変更が司るゲートを担当するスキルを必須とする。
+- レビューゲートでは、対象範囲と差分（`origin/main...HEAD`）、必須観点、担当スキル、結果を明示する。各レビュー担当は `APPROVE` または `REQUEST_CHANGES` を出し、指摘にはファイル・行・重大度・根拠・修正案を付ける。
+- `REQUEST_CHANGES` が一件でもある場合は修正してコミットし、修正コミットを push した後、ゲートをやり直す。指摘ゼロで全担当が `APPROVE` になったラウンドだけをゲート通過とする。レビュー担当自身の承認は PR マージ承認とみなさない。
+- レビューコメント対応・CI 修復・コンフリクト解決が必要になった場合は、ゲートを通したうえで本ワークフローへ戻る。二重 push・二重マージを行わない。
 - コミットは依頼スコープのみ。最後のコミット後にレビューを受け直した場合は、そのコミットを push してから PR を作る。
 
 ## 手順
@@ -20,11 +28,11 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 1. **コミット**: conventional prefix（`docs:` / `feat(<scope>):` 等、直近の main 履歴に合わせる）＋本文になぜ・何を＋末尾に
 
    ```
-   Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
+   Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
    ```
 
 2. **push**: `git push -u origin <branch>`
-3. **PR 作成**: PR タイトルには squash 後に main 履歴へ残るため同じ conventional prefix を付ける（レビューラウンド数等はタイトルではなく本文へ）。本文は `cto-agent-review` 手順 5 に従う。
+3. **PR 作成**: PR タイトルには squash 後に main 履歴へ残るため同じ conventional prefix を付ける（レビューラウンド数等はタイトルではなく本文へ）。本文には目的、変更ファイル、実施した検証、レビューゲート結果、残存リスク、承認または判断待ちを分けて記録する。
    - このセッションのブランチ → `create_pull_request` ツール
    - セッション外のブランチ（例: 別ブランチから切ったスキル専用 PR）→ `gh pr create -R globaldtsols/agentstack --base main --head <branch> --title ... --body ...`
 4. **CI 確認**: `gh pr checks <n> -R globaldtsols/agentstack`。全 check pass を確認。失敗時は原因（コード／ flake）を切り分け、flake は再実行 (`gh run rerun <run-id> --failed`) で確認する。コード起因の修復・レビューコメント対応が必要なら（『agent merge』機能有効時は）`agent-merge` の手順へ移る。

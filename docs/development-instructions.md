@@ -221,7 +221,7 @@ graph LR
 
 - マージは `.github/skills/pr-workflow/SKILL.md`（PR #58 `28579a3` でマージ済み）に従い `gh pr merge <n> --squash`。**依頼者（意思決定者）の明示的なマージ指示がないまま実行しない**（GitHub の review approve は指示の代用にならない）。過去注記: PR #6 事故では `-m` を本文と誤用した。`-m` はマージ戦略選択で、件名・本文は `-t`/`-b`（`--merge-message` は存在しない）。
 - 実マージ方式: #50（mergedAt 2026-11-27T17:18:33Z）以降 squash が慣例化し、pr-workflow スキル（PR #58 `28579a3`）で明文化（squash 実績: PR #50 `437a773`、#51 `eb3b269`、#53 `9a560d1`、#56 `daac564`、#57 `4533988`、#58 `28579a3`、#60 `19217d2`）。それ以前の PH7〜PH9 系 PR（#37 `3ef033c`、#38 `77fec2f`、#39 `906c5cb`、#41 `2a69bf6`）はマージコミット方式で、進捗書の `6edcef1` 型のマージコミット表現はこれを反映。本リポジトリは head ブランチの自動削除がオフ（`delete_branch_on_merge=false`）で pr-workflow も `-d/--delete-branch` を付けないため、マージ戦略に関わらず `git ls-remote --heads origin <branch>` で残存確認し `git push origin --delete` で手動削除する（実例: PR #60）。
-- エージェントによる文書レビュー（PMO/CTO ゲート）のループ手順と報告書式は `.github/skills/cto-agent-review/SKILL.md`（PR #57 `4533988` でマージ済み）に準拠する。
+- エージェントによる文書レビューでは、依頼内容に応じて `cto`、`pmo`、`qa-engineer` 等の専門スキルを起動し、指摘の重大度とAPPROVEを明示する。
 - マージ直後に `gh pr view <n> --json state,mergedAt,mergeCommit` を照合してからブランチを削除する。ブランチ先削除はPRを自動CLOSEDする（復旧は同一HEAD再push→`gh pr reopen`→再マージ）。
 - PR本文のIssue参照は原則 `Related to #N`（閉じない）。クローズ意図のある `Closes #N` は人間方針が確定しているIssueのみ。
 - 検証結果の明細はPR本文/コメントに置き、ドキュメントにはコミットSHA・PR番号・日付・結果の要約のみ書く（SHAは短縮形でも検索可能だが実在するもののみ）。
