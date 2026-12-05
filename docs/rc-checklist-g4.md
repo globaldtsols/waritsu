@@ -1,0 +1,63 @@
+# G4 判断材料（RC 時点チェックリスト）
+
+作成日: 2026-12-05。基準: `origin/main`（Issue #69 クラウド LLM 月次予算マージ済み時点）。
+
+> **位置付け**: 本書は Release Gate G4（本番運用可否の判断、要件 v1.3）の**判断材料**であり、ゲート通過の記録ではない。G4 は現行 PH 体系で未分割であり、着手前にフェーズ追加の CTO 承認が必要（[開発指示書](development-instructions.md)「Release Gate 対応」表）。ゲート通過・本番採用の判断は人間（PO・CEO）のみが行う。M2-H R0 運用承認の最終確認（依頼人 TODO）は G2 合格の継続事項であり、G4 前提の追加条件ではない。
+
+## 1. 状態概要（事実）
+
+| Gate | 状態 |
+|---|---|
+| G0 | 合格（2026-11-27。但し書きは 2026-12-03 解消） |
+| G1 | 合格（2026-11-27） |
+| G2 | 通過判定合格（2026-12-03。人間 CTO 承認 2026-12-04 反映） |
+| G3 | 進行中（実環境実施と g3-evidence 記録は PO 側で継続） |
+| G4 | 未着手（本書が判断材料） |
+
+実装完了済みで本番判断材料となる機能（いずれもレビューゲート指摘ゼロ APPROVE＋CI green でマージ済み。記録の正本は PR 本文と git 履歴）:
+
+- 管理画面からの Strata エンドポイント・Cloudflare Access サービス トークン設定（#94、PR #97）
+- Tool 承認有効期限（ピン中定義版ごとの TTL）（#81、PR #100）
+- クラウド LLM 月次予算（既定 100,000 円／ワークスペース・UTC 暦月・`cost_jpy` 台帳・管理者設定・warn→allow/deny・deny で session blocked・claim 側除外）（#69、PR #101）
+
+## 2. G4 着手・通過前提の人間ゲート（エージェントは代行しない）
+
+| # | 項目 | 所在 |
+|---|---|---|
+| 1 | #48 設計 v0（単一ロール）の人間承認（PH10 入口条件） | Issue #48 |
+| 2 | 2026-12-11 稼働条件実測の結果確認（PH8 完了扱い保留の解消） | Issue #68 |
+| 3 | G3 出口項目の実環境実施記録（対象版の契約試験・障害注入・Limited preview・rollback／kill switch）と g3-evidence 補記 | Issue #40 コメント・指示書 G3 行 |
+| 4 | 実施後の残存リスク承認（暫定 PO・CEO） | Issue #40 |
+| 5 | 認証ハードニング方針の決定 | Issue #85 |
+| 6 | Cloudflare サービス トークン発行と管理画面での実運用設定（反映は Strata ワーカー次回起動時） | 進捗書「依頼人の TODO」#1 |
+| 7 | M4 運用採用判断そのもの（G4）と、先行するフェーズ追加の CTO 承認 | 指示書「Release Gate 対応」 |
+
+## 3. 受け入れ済み繰り越し事項（レビューゲート minor・別対応）
+
+以下は実装レビューゲートで major 化されず「別作業へ繰り越し」として受け入れられた指摘。G4 判断時に再検討する。
+
+| 担当 | 内容 | 扱い |
+|---|---|---|
+| PSE | ワークスペース-Level 超過（解放済み session 由来のコスト）は予算強制の候補外 | コスト発生源（プロバイダ単価）接続時に再レビュー |
+| Architect | runbook 注記・管理画面 GET の records 件数表示・ApiError のレイヤリング・「管理者ロール」定義の明文化 | 運用文書・次期イテレーション |
+| CTO | 破損設定行の fail-open 降格挙動 | 既存 `requireStoredTimeoutMs` と同一方針。worker 起動時 fail-fast＋ループ継続で実害は限定的 |
+| Escalation | 警告期限切れ時の運用 notes・kill switch 経路の文書化 | runbook 更新時に同梱 |
+| QA | `responding` 状態の dedup 未テスト・予算 API ルートの HTTP レベル統合テスト未実施 | 既存 strata ルートと同一方針（机上・スクリプト検証で担保） |
+
+## 4. 運用 notes（G4 判断・運用開始時の留意点）
+
+- **予算警告は永続除外**: `request-budget-month-*` 警告が open/responding の間、および deny 後の blocked 中は、判断系以外の command を claim しない（自動進行復帰の防止）。解除は人間の allow 判断または運用による session 解除操作が必要。
+- **計測前提（HR14-05）**: 当月の `cost_jpy` 記録が 0 件の間、「予算内」とは扱わない（強制しない）。プロバイダ単価の計測接続時にこの方針の再レビューが必要。
+- **設定の厳格検証**: `admin_settings` の予算上限は `/^\d+$/` 整数のみ受け入れる。DB 直編集の破損行は worker 起動時に fail-fast する。
+- **秘密値の保管**: `admin_settings` の秘密値（API キー・Access サービス トークン）は平文保持。Key Vault 等による保管強化は後続課題。
+- **予算上限の変更**: 管理画面（approver ロール）から変更でき、変更は監査イベントとして記録される。
+
+## 5. 検証ベースライン（RC 時点・実行済み）
+
+- `npm run typecheck` / `npm test`（109 テスト） / `npm run test:usage` / `npm run test:integration` / `npm run build` — すべて main 相当のコードで green。
+- CI（PR #101）: typecheck / unit / integration / build / e2e (Chromium) pass。
+- E2E flake（#54）は既知の CI 品質課題（ゲート阻塞ではない）。
+
+## 6. Rollback
+
+本番投入後の復帰手順は [runbook-rollback.md](runbook-rollback.md) を正本とする。予算機能の状態は DB マイグレーション（015 の `cost_jpy` 台帳・013 の `admin_settings` 予算行）と `admin_audit_log`、TTL（014・#81）は migration のロールバックで復元するため、ロールバック時はマイグレーションの適用状態と設定行を確認する。
