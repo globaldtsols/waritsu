@@ -127,8 +127,29 @@ async function main() {
       assert.equal((error as { code?: string }).code, '23514', '上界 1440 超過も CHECK 違反として拒否される');
     }
     await client.query('ROLLBACK TO SAVEPOINT approval_ttl_check_upper');
+
+    // Issue #69（P13）: usage_records の metric CHECK に cost_jpy を受け入れる
+    // （クラウド月次予算の記録準備）。旧 metric 値は引き続き拒否される。
+    const costRecord = await client.query(
+      `INSERT INTO usage_records (session_id, metric, quantity, source, evidence)
+       VALUES ($1, 'cost_jpy', 1200, 'worker', '{"provider":"mock"}'::jsonb) RETURNING id`,
+      [sessionId],
+    );
+    assert.equal(costRecord.rowCount, 1, 'cost_jpy は metric CHECK を通過する');
+    await client.query('SAVEPOINT budget_metric_check');
+    try {
+      await client.query(
+        `INSERT INTO usage_records (session_id, metric, quantity, source, evidence)
+         VALUES ($1, 'credits_used', 1, 'worker', '{}'::jsonb)`,
+        [sessionId],
+      );
+      assert.fail('the database must reject metrics outside the allowed set');
+    } catch (error) {
+      assert.equal((error as { code?: string }).code, '23514', '未知の metric は CHECK 違反として拒否される');
+    }
+    await client.query('ROLLBACK TO SAVEPOINT budget_metric_check');
     await client.query('ROLLBACK');
-    console.log('PostgreSQL constraints passed: five-slot limit, reservation exclusivity, request CAS, idempotency, approval TTL CHECK, and outbox atomicity.');
+    console.log('PostgreSQL constraints passed: five-slot limit, reservation exclusivity, request CAS, idempotency, approval TTL CHECK, budget cost_jpy metric CHECK, and outbox atomicity.');
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

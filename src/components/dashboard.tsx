@@ -37,7 +37,7 @@ import {
 } from '@/domain/manual-handoff-sync';
 import { MANUAL_HANDOFF_MESSAGES } from '@/contracts/manual-handoff';
 import { applyStreamEvent } from '@/domain/event-stream';
-import { AdminSettingsPanel } from '@/components/admin-settings';
+import { AdminBudgetPanel, AdminSettingsPanel } from '@/components/admin-settings';
 
 type ViewId = 'overview' | 'sessions' | 'workflow' | 'tasks' | 'activity' | 'admin';
 type Interaction = {
@@ -612,7 +612,7 @@ export function Dashboard() {
           }} /></section>}
 
           {view === 'admin' && (data?.actorRole === 'approver'
-            ? <AdminSettingsPanel />
+            ? <div style={{ display: 'grid', gap: 16 }}><AdminBudgetPanel /><AdminSettingsPanel /></div>
             : <div className="empty-state">管理者ロールが必要な画面です。</div>)}
 
           <div className="footer-note"><span><Sparkles size={11} /> すべてデモデータ · 外部サービスには接続していません</span><span>時刻表示: Asia/Tokyo · {streamConnected ? 'SSE接続中' : '15秒ごとに再取得'}</span></div>

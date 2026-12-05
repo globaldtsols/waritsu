@@ -3,7 +3,7 @@ import { ensureDatabase, workerPool, withWorkerTransaction } from '../src/server
 import { killSwitchActive } from '../src/server/kill-switch';
 import { assertTestHooksAllowed, enabledHookNames, testHooksEnabled } from '../src/server/test-hooks';
 import { audit } from '../src/server/api';
-import { enforceUsageLimits, processOne } from './process';
+import { enforceBudgetLimits, enforceUsageLimits, processOne } from './process';
 
 async function main() {
   // Issue #36 §9（B5）: テストフック env のゲート検証はどんな DB 処理より先（fail-closed）。
@@ -47,6 +47,7 @@ async function main() {
     try {
       const worked = await processOne();
       await enforceUsageLimits();
+      await enforceBudgetLimits();
       if (!worked) await new Promise((resolve) => setTimeout(resolve, 500));
     } catch (error) {
       // EE R4: workerPool の lock_timeout(55P03)/statement_timeout(57014) らの一時的 DB 失敗や

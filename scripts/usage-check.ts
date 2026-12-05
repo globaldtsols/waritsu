@@ -20,7 +20,7 @@ async function main() {
   try {
     await ensureDatabase();
     await run(query);
-    console.log('Usage checks passed: tool call / intervention / active_seconds ledger, intervention wait evidence, P13 approved matrix enforcement（承認セル検証: on_prem×non_code 240分, cloud×code 60分, cloud×non_code 30分, on_prem×code 480分）, LEAST both directions (definition caps matrix and matrix caps definition), fail-safe fallbacks (matrix row missing keeps definition limit; unlimited only when both sides undefined), re-warning after grace window expiry, auto-progression stop, decision bypass, 15-minute extension window, deny keeps session blocked, AT33 outcomes with unmeasured token/cost kept null and overLimitActiveSessions consistency.');
+    console.log('Usage checks passed: tool call / intervention / active_seconds ledger, intervention wait evidence, P13 approved matrix enforcement（承認セル検証: on_prem×non_code 240分, cloud×code 60分, cloud×non_code 30分, on_prem×code 480分）, LEAST both directions (definition caps matrix and matrix caps definition), fail-safe fallbacks (matrix row missing keeps definition limit; unlimited only when both sides undefined), re-warning after grace window expiry, auto-progression stop, decision bypass, 15-minute extension window, deny keeps session blocked, AT33 outcomes with unmeasured token/cost kept null and overLimitActiveSessions consistency, Issue #69 cloud monthly budget (HR14-05 no-records no-enforcement, UTC calendar-month window, 100,000 JPY default, limit-raise boundary clears warning, allow returns running and re-warns, deny keeps session blocked, blocked session claim-side exclusion).');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -31,7 +31,7 @@ async function main() {
 }
 
 async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: Record<string, any>[] }>) {
-  const { enforceUsageLimits, processOne } = await import('../worker/process');
+  const { enforceBudgetLimits, enforceUsageLimits, processOne } = await import('../worker/process');
   const routes = {
     complete: (await import('../src/app/api/v1/sessions/[id]/complete/route')).POST,
     toolCalls: (await import('../src/app/api/v1/sessions/[id]/tool-calls/route')).POST,
@@ -235,6 +235,79 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal(dashboard.usage.interventions, 4);
   assert.ok(Number(dashboard.usage.avgWaitSeconds) >= 0);
   assert.ok(Number(dashboard.usage.activeSeconds) > 7200, 'active_seconds recorded at completion');
+
+  // 7) Issue #69: クラウド LLM 月次予算（cost_jpy 台帳、UTC 暦月、既定 100,000 円）。
+  //    先行セクションの台帳・集計アサートを決壊させないよう最後に検証する。
+  //    当月の cost_jpy 記録が 1 件も無い間は「予算内」と扱わない（HR14-05: 未取得≠0）。
+  //    前月の記録は当月集計に含めない（UTC 暦月窓の回帰検証: 窓が壊れて全期間集計でも検出できる値）。
+  await query(
+    `INSERT INTO usage_records (session_id, metric, quantity, source, evidence, occurred_at)
+     VALUES ('session-pm', 'cost_jpy', 500_000, 'worker', '{"provider":"mock"}'::jsonb,
+       (date_trunc('month', NOW() AT TIME ZONE 'UTC') - INTERVAL '1 second') AT TIME ZONE 'UTC')`,
+  );
+  assert.equal(await enforceBudgetLimits(), 0, '前月の記録のみでは強制しない（UTC 暦月窓）');
+  assert.equal(await enforceBudgetLimits(), 0, 'cost_jpy 記録が無い場合は強制しない（HR14-05）');
+  await query(
+    `INSERT INTO usage_records (session_id, metric, quantity, source, evidence)
+     VALUES ('session-pm', 'cost_jpy', 100_001, 'worker', '{"provider":"mock"}'::jsonb)`,
+  );
+  assert.equal(await enforceBudgetLimits(), 1, '既定 100,000 円超過（100,001 円）で警告');
+  assert.equal((await one("SELECT state FROM sessions WHERE id = 'session-pm'")).state, 'waiting_approval');
+  const budgetRequest = await one("SELECT id, prompt FROM interaction_requests WHERE session_id = 'session-pm' AND id LIKE 'request-budget-month-%' AND state = 'open'");
+  assert.ok(budgetRequest);
+  assert.match(budgetRequest.prompt, /クラウド LLM 月次予算 100000 円/, 'warning text shows the approved 100,000 JPY default');
+  assert.match(budgetRequest.prompt, /100001 円を記録済み/, 'warning text shows the recorded spend');
+  const budgetAudit = await one("SELECT details FROM audit_events WHERE action = 'cloud_budget_exceeded' AND target_id = 'session-pm'");
+  assert.deepEqual([Number(budgetAudit.details.usedJpy), budgetAudit.details.limitJpy], [100_001, 100_000], 'audit records spend and limit');
+  assert.ok((await one("SELECT summary FROM session_events WHERE session_id = 'session-pm' AND event_type = 'limit_reached' ORDER BY created_at DESC")).summary, 'limit_reached event recorded');
+  // 警告保留中の再警告抑止（usage 警告と同じ dedup 方針）。
+  assert.equal(await enforceBudgetLimits(), 0, 'open 警告がある間は再警告しない');
+
+  // 管理画面（admin_settings）で上限を記録額と同額（境界値: 上限等額は警告しない）に引き上げると超過が解消する。
+  await query(
+    `INSERT INTO admin_settings (setting_key, setting_value, updated_by)
+     VALUES ('budget.cloud_monthly_limit_jpy', '100001', 'usage-check')
+     ON CONFLICT (setting_key) DO UPDATE SET setting_value = '100001', updated_by = 'usage-check'`,
+  );
+  await query("UPDATE interaction_requests SET state = 'resolved', resolved_at = NOW() WHERE id = $1", [budgetRequest.id]);
+  await query("UPDATE sessions SET state = 'running', version = version + 1 WHERE id = 'session-pm'");
+  assert.equal(await enforceBudgetLimits(), 0, '上限を記録額と同額（100,001 円の境界値）に引き上げると警告しない');
+
+  // 既定値に戻すと再警告する。人間の allow 判断で Session は running に戻り、
+  // 上限据え置きなら次のループでも再警告される（自動継続ではない）。
+  await query("DELETE FROM admin_settings WHERE setting_key = 'budget.cloud_monthly_limit_jpy'");
+  assert.equal(await enforceBudgetLimits(), 1, '既定 100,000 円に戻すと再警告される');
+  const budgetRequest2 = await one("SELECT id FROM interaction_requests WHERE session_id = 'session-pm' AND id LIKE 'request-budget-month-%' AND state = 'open'");
+  // 再警告 interaction は新規作成なので version は 1（open の現在値）を expectedVersion に使う。
+  assert.equal((await post(routes.decide, budgetRequest2.id, { expectedVersion: 1, decision: 'allow' })).status, 202);
+  // 一回分だけ処理する: pm は Usage 上限超過中だが、判断系 command は両方の claim 除外をバイパスする。
+  assert.equal(await processOne(), true, '判断系 command（allow）は予算超過中も claim される');
+  assert.equal((await one("SELECT state FROM sessions WHERE id = 'session-pm'")).state, 'running', 'allow で Session は running に戻る');
+  assert.equal(await enforceBudgetLimits(), 1, '上限据え置きのままなら allow 後も再警告される（自動継続しない）');
+
+  // 再度 open した警告を deny すると Session は blocked になる（fail-closed）。
+  const budgetRequest3 = await one("SELECT id FROM interaction_requests WHERE session_id = 'session-pm' AND id LIKE 'request-budget-month-%' AND state = 'open'");
+  assert.equal((await post(routes.decide, budgetRequest3.id, { expectedVersion: 1, decision: 'deny' })).status, 202);
+  assert.equal(await processOne(), true, 'deny command も open 警告在有り claim される');
+  assert.equal((await one("SELECT state FROM sessions WHERE id = 'session-pm'")).state, 'blocked', 'deny keeps the session stopped');
+  assert.equal((await one("SELECT COUNT(*)::int AS count FROM audit_events WHERE action = 'cloud_budget_exceeded' AND target_id = 'session-pm'")).count, 3, 'three exceedances are audited');
+
+  // claim 側除外: 予算超過で blocked の Session に対して、キュー待ちの判断系以外の
+  // command（start_task）を claim しても自動進行復帰しない（PSE 指摘への回帰検証）。
+  await query(
+    `INSERT INTO commands (id, session_id, task_id, request_version, command_type, payload, payload_hash, idempotency_key, actor_id, state)
+     VALUES ($1, 'session-pm', NULL, 0, 'start_task', '{}'::jsonb, 'usage-check-budget-claim', $1, 'usage-check', 'pending')`,
+    [`cmd-budget-claim-${randomUUID()}`],
+  );
+  await query(
+    `INSERT INTO outbox (command_id, status)
+     SELECT id, 'pending' FROM commands WHERE idempotency_key LIKE 'cmd-budget-claim-%'`,
+  );
+  // deny 後は open 警告も判断系 command も無く、ブロック中の start_task のみ待ち。
+  // 非判断系 command は claim 除外されるため処理対象は 0 件。
+  assert.equal(await processOne(), false, '予算超過 blocked の Session では判断系以外の command を claim しない');
+  assert.equal((await one("SELECT state FROM commands WHERE idempotency_key LIKE 'cmd-budget-claim-%'")).state, 'pending', '予算超過 blocked の Session の start_task command は claim されない');
+  assert.equal((await one("SELECT state FROM sessions WHERE id = 'session-pm'")).state, 'blocked', 'blocked は未判断 command では running に戻らない');
 }
 
 main().catch((error) => {

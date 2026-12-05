@@ -41,7 +41,7 @@ import { ensureDatabase, workerQuery, withWorkerTransaction, workerPool } from '
 import { parseStoredSettings, requireStoredTimeoutMs, type StrataEnvSettings } from '../src/server/admin-settings';
 import { assertTestHooksAllowed, enabledHookNames, hookMs, hookValue, testHooksEnabled } from '../src/server/test-hooks';
 import { killSwitchActive } from '../src/server/kill-switch';
-import { enforceUsageLimits, processOne } from './process';
+import { enforceBudgetLimits, enforceUsageLimits, processOne } from './process';
 
 const RUNTIME_ACTOR = { id: 'strata-runtime', role: 'system' } as const;
 const COMPLETE_SENTINEL = '[COMPLETE]';
@@ -972,6 +972,7 @@ async function main() {
       const workedTurn = await strataTick(cfg);
       const workedWorker = await processOne();
       await enforceUsageLimits();
+      await enforceBudgetLimits();
       await enforceTurnLimit(cfg);
       if (!workedTurn && !workedWorker) await new Promise((resolve) => setTimeout(resolve, 300));
     } catch (error) {
