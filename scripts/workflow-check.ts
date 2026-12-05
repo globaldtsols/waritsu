@@ -128,6 +128,8 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   // INSERT→SELECT 読み返しと監査 details をここで押さえる。
   const engWork = await one('SELECT work_type FROM agent_definition_versions WHERE id = $1', [definition.body.id]);
   assert.equal(engWork.work_type, 'code_development', 'defineAgent persists the role-derived work_type (engineer)');
+  // QA #81: approvalTtlMinutes 未指定時はルートが既定 240 を明示 INSERT する（?? 句の除去を無音で通さない）。
+  assert.equal((await one('SELECT approval_ttl_minutes::int AS ttl FROM agent_definition_versions WHERE id = $1', [definition.body.id])).ttl, 240, 'defineAgent defaults approvalTtlMinutes to 240 when omitted');
   const engDraftAudit = await one("SELECT details FROM audit_events WHERE action = 'agent_definition_drafted' AND target_id = $1", [definition.body.id]);
   assert.deepEqual([engDraftAudit.details.maxToolCalls, engDraftAudit.details.workType], [1, 'code_development'], 'drafted audit records approval-relevant maxToolCalls and workType');
   // 非 engineer は列既定値（code_development）と導出値が diverge する唯一の方向。永続化を固定する。

@@ -225,11 +225,12 @@ async function executeApprovedTool(client: PoolClient, interactionId: string, de
   // escalation レビュー対応: 消費直前に失効・消費状態を再確認する（SELECT 後・適用前の
   // トランザクション内での失効通過を防ぐ。rowCount 0 なら fail-closed）。
   const consumed = await client.query(
-    'UPDATE tool_approvals SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL AND expires_at > clock_timestamp()',
+    'UPDATE tool_approvals SET consumed_at = clock_timestamp() WHERE id = $1 AND consumed_at IS NULL AND expires_at > clock_timestamp()',
     [call.approval_id],
   );
   if (consumed.rowCount !== 1) {
-    await finish('failed', { reason: 'approval_not_valid_for_action' });
+    // 消費直前の失効・二重消費は SELECT 時判定と異なる原因なので reason を分けてフォレンジックを可能にする。
+    await finish('failed', { reason: 'approval_expired_or_consumed' });
     return { sessionState: 'blocked', toolCallState: 'failed', commandState: 'failed', summary: '承認が無効または失効しているため、Toolを実行せず停止' };
   }
   const applied = await client.query(

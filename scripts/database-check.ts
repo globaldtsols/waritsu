@@ -115,6 +115,18 @@ async function main() {
       assert.equal((error as { code?: string }).code, '23514', 'CHECK 違反（23514）として拒否される');
     }
     await client.query('ROLLBACK TO SAVEPOINT approval_ttl_check');
+    await client.query('SAVEPOINT approval_ttl_check_upper');
+    try {
+      await client.query(
+        `INSERT INTO agent_definition_versions (id, role, version_number, instructions, model, allowed_tools, max_tool_calls, approval_ttl_minutes, work_type, status, created_by)
+         VALUES ($1, 'reviewer', 9902, 'TTL CHECK 上界検証', 'mock-model-v1', '{}', 0, 1441, 'non_code_development', 'draft', 'integration-check')`,
+        [`integration-${randomUUID()}`],
+      );
+      assert.fail('the database must reject approval_ttl_minutes above 1440');
+    } catch (error) {
+      assert.equal((error as { code?: string }).code, '23514', '上界 1440 超過も CHECK 違反として拒否される');
+    }
+    await client.query('ROLLBACK TO SAVEPOINT approval_ttl_check_upper');
     await client.query('ROLLBACK');
     console.log('PostgreSQL constraints passed: five-slot limit, reservation exclusivity, request CAS, idempotency, approval TTL CHECK, and outbox atomicity.');
   } catch (error) {
