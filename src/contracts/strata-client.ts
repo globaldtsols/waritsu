@@ -5,6 +5,10 @@ export type StrataConfig = {
   baseUrl: string;
   apiKey: string;
   model: string;
+  // Cloudflare Access サービス トークン（Issue #40 決定①）。任意。
+  // 設定する場合は両方必須（片方のみは fail-closed で拒否）。
+  accessClientId?: string;
+  accessClientSecret?: string;
 };
 
 export type StrataMessage = { role: 'system' | 'user' | 'assistant'; content: string };
@@ -41,6 +45,17 @@ function withTimeout(signal: AbortSignal | undefined, timeoutMs: number | undefi
   return AbortSignal.any([signal, timeout]);
 }
 
+// サービス トークンの値は例外メッセージにも含めない（fail-closed）。
+function accessHeaders(config: StrataConfig): Record<string, string> {
+  const id = config.accessClientId?.trim() ?? '';
+  const secret = config.accessClientSecret?.trim() ?? '';
+  if (!id && !secret) return {};
+  if (!id || !secret) {
+    throw new Error('CF-Access service token requires both AGENTSTACK_STRATA_ACCESS_CLIENT_ID and AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET');
+  }
+  return { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret };
+}
+
 async function request(config: StrataConfig, path: string, body: Record<string, unknown> | undefined, options: StrataChatOptions = {}): Promise<Response> {
   const signal = withTimeout(options.signal, options.timeoutMs);
   const response = await fetch(endpoint(config.baseUrl, path), {
@@ -48,6 +63,7 @@ async function request(config: StrataConfig, path: string, body: Record<string, 
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${config.apiKey}`,
+      ...accessHeaders(config),
     },
     body: body ? JSON.stringify(body) : undefined,
     signal,
