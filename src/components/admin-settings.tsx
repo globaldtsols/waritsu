@@ -1,0 +1,170 @@
+'use client';
+
+// Issue #94（PO 指示）: 管理者（approver ロール）向けの Strata エンドポイント設定パネル。
+// 秘密値はサーバーから ever 取得しないため、入力欄は空欄＝変更なし、入力時のみ送信する。
+import { LoaderCircle, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+
+type SettingsStatus = {
+  fields: Record<string, { configured: boolean; source: 'database' | 'environment' | 'unset' }>;
+  timeoutMs: number | null;
+  model: string | null;
+  baseUrl: string | null;
+  accessClientConfigured: boolean;
+  accessClientPartial: boolean;
+};
+
+const sourceLabels: Record<string, string> = {
+  database: 'DB（管理画面）',
+  environment: '環境変数',
+  unset: '未設定',
+};
+
+export function AdminSettingsPanel() {
+  const [status, setStatus] = useState<SettingsStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [baseUrl, setBaseUrl] = useState('');
+  const [model, setModel] = useState('');
+  const [timeoutMs, setTimeoutMs] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [accessClientId, setAccessClientId] = useState('');
+  const [accessClientSecret, setAccessClientSecret] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const response = await fetch('/api/v1/admin/settings/strata', { cache: 'no-store' });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? '設定を読み込めません');
+      setStatus(body.settings as SettingsStatus);
+      setError('');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '接続できません');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function request(method: 'PUT' | 'DELETE', payload?: object) {
+    setBusy(true);
+    try {
+      const response = await fetch('/api/v1/admin/settings/strata', {
+        method,
+        headers: payload ? { 'Content-Type': 'application/json' } : undefined,
+        body: payload ? JSON.stringify(payload) : undefined,
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? '操作を受け付けられません');
+      if (payload) {
+        setStatus(body.settings as SettingsStatus);
+        setBaseUrl(''); setModel(''); setTimeoutMs(''); setApiKey('');
+        setAccessClientId(''); setAccessClientSecret('');
+        setMessage('設定を保存しました。Strata ランタイムの driver には再起動後に反映されます。');
+      } else {
+        setBaseUrl(''); setModel(''); setTimeoutMs(''); setApiKey('');
+        setAccessClientId(''); setAccessClientSecret('');
+        setMessage('DB 保存設定をすべて削除しました。driver 起動時は環境変数が使われます。');
+        await load();
+      }
+      setError('');
+      return true;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '操作に失敗しました');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save() {
+    // 空欄＝変更なし、空文字送信は禁止（サーバー側スキーマも same）。秘密値は入力時のみ送信。
+    const timeout = timeoutMs.trim();
+    if (timeout !== '' && (!/^\d+$/.test(timeout) || Number(timeout) <= 0 || Number(timeout) > 600_000)) {
+      setError('タイムアウトは 1〜600000 の整数で指定してください。');
+      return;
+    }
+    if ((accessClientId.trim() === '') !== (accessClientSecret.trim() === '')) {
+      setError('Cloudflare Access のクライアント ID とシークレットは両方入力か両方空にしてください。');
+      return;
+    }
+    const patch: Record<string, unknown> = {};
+    if (baseUrl.trim()) patch.baseUrl = baseUrl.trim();
+    if (model.trim()) patch.model = model.trim();
+    if (timeout !== '') patch.timeoutMs = Number(timeout);
+    if (apiKey.trim()) patch.apiKey = apiKey.trim();
+    if (accessClientId.trim() && accessClientSecret.trim()) {
+      patch.accessClientId = accessClientId.trim();
+      patch.accessClientSecret = accessClientSecret.trim();
+    }
+    if (!Object.keys(patch).length) {
+      setMessage('変更のある項目がありません。');
+      return;
+    }
+    await request('PUT', patch);
+  }
+
+  if (loading && !status) {
+    return <div className="loading-state" role="status"><LoaderCircle size={19} className="spin" /> 設定を読み込んでいます…</div>;
+  }
+
+  const fieldState = (name: string) => {
+    const info = status?.fields[name];
+    if (!info) return '';
+    return info.configured
+      ? `設定済み · 取得元: ${sourceLabels[info.source]}`
+      : '未設定（環境変数も未設定）';
+  };
+
+  return (
+    <section className="section" aria-labelledby="admin-settings-heading">
+      <div className="section-heading">
+        <div>
+          <h2 className="section-title" id="admin-settings-heading"><ShieldCheck size={15} color="#176f5b" /> Strata エンドポイント設定</h2>
+          <p className="section-subtitle">
+            Issue #94。DB に保存した設定は Strata ランタイム driver 起動時に環境変数を上書きします。
+            秘密値は画面に表示・保存されません（送信後の再表示は不可）。（2026-11-28 決定: DB 平文保存、Key Vault 移行は後続課題）
+          </p>
+        </div>
+      </div>
+      {error && <div className="error-banner" role="alert">{error}</div>}
+      {message && <div className="empty-state" role="status">{message}</div>}
+      {status?.accessClientPartial && (
+        <div className="error-banner" role="alert">Cloudflare Access のクライアント ID / シークレットが片方のみ設定されています。driver 起動時に拒否されます。</div>
+      )}
+      <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
+        <div>
+          <label className="field-label" htmlFor="admin-base-url">Strata Base URL（現在: {fieldState('baseUrl')}）</label>
+          <input id="admin-base-url" className="textarea" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder={status?.baseUrl ?? 'https://…（変更する場合のみ入力）'} />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="admin-model">モデル（現在: {fieldState('model')}）</label>
+          <input id="admin-model" className="textarea" value={model} onChange={(event) => setModel(event.target.value)} placeholder={status?.model ?? 'モデル名（変更する場合のみ入力）'} />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="admin-timeout">タイムアウト ms（現在: {fieldState('timeoutMs')}{status?.timeoutMs !== null ? ` · 実効値 ${status?.timeoutMs}` : ''}）</label>
+          <input id="admin-timeout" className="textarea" value={timeoutMs} onChange={(event) => setTimeoutMs(event.target.value)} placeholder="1〜600000 の整数（実効アテンプト期限に応じ上限が制限されます。変更する場合のみ入力）" inputMode="numeric" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="admin-api-key">API キー（現在: {fieldState('apiKey')}）</label>
+          <input id="admin-api-key" type="password" className="textarea" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={status?.fields.apiKey?.configured ? '設定済み（変更する場合のみ入力）' : 'API キーを入力'} autoComplete="off" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="admin-access-client-id">Cloudflare Access クライアント ID（現在: {fieldState('accessClientId')}）</label>
+          <input id="admin-access-client-id" className="textarea" value={accessClientId} onChange={(event) => setAccessClientId(event.target.value)} placeholder={status?.fields.accessClientId?.configured ? '設定済み（変更する場合・両方同時に入力）' : 'クライアント ID（シークレットと両方入力）'} autoComplete="off" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="admin-access-client-secret">Cloudflare Access クライアント シークレット（現在: {fieldState('accessClientSecret')}）</label>
+          <input id="admin-access-client-secret" type="password" className="textarea" value={accessClientSecret} onChange={(event) => setAccessClientSecret(event.target.value)} placeholder={status?.fields.accessClientSecret?.configured ? '設定済み（変更する場合・両方同時に入力）' : 'シークレット（クライアント ID と両方入力）'} autoComplete="off" />
+        </div>
+        <div className="manual-actions">
+          <button className="button" disabled={busy} onClick={() => void save()}>保存</button>
+          <button className="button" disabled={busy} onClick={() => void request('DELETE')} title="DB 保存設定をすべて削除し、環境変数設定に戻します">DB 設定をリセット</button>
+        </div>
+      </div>
+    </section>
+  );
+}
