@@ -78,6 +78,8 @@ export const agentDefinitionSchema = z.object({
   allowedTools: z.array(z.string().min(1).max(80)).max(10).default([]),
   allowedChildAgents: z.array(z.string().min(1).max(100)).max(10).default([]),
   maxToolCalls: z.number().int().min(0).max(20),
+  // P12（Issue #81）: 承認有効期限（分）。未指定時は DB 列既定値 240（migration 014）。
+  approvalTtlMinutes: z.number().int().min(1).max(1440).optional(),
   // P13: 未指定時は role から導出（engineer のみ code_development）。非 engineer が
   // マトリクスの長いセルに既定で転び込むことを防ぐ（Issue #68 CTO レビュー対応）。
   workType: z.enum(['code_development', 'non_code_development']).optional(),

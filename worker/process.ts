@@ -195,7 +195,8 @@ async function executeApprovedTool(client: PoolClient, interactionId: string, de
   const actorLabel = live ? 'Strata実行' : 'モックAI';
   const found = await client.query(
     `SELECT tc.id, tc.tool_name, tc.arguments, tc.action_digest, tc.fault_injection, td.version AS tool_version,
-       ta.id AS approval_id, ta.action_digest AS approved_digest, ta.decision, ta.expires_at, ta.consumed_at
+       ta.id AS approval_id, ta.action_digest AS approved_digest, ta.decision, ta.consumed_at,
+       ta.expires_at > clock_timestamp() AS approval_unexpired
      FROM tool_calls tc
      JOIN tool_definitions td ON td.name = tc.tool_name
      LEFT JOIN tool_approvals ta ON ta.tool_call_id = tc.id
@@ -215,7 +216,8 @@ async function executeApprovedTool(client: PoolClient, interactionId: string, de
     return { sessionState: 'running', toolCallState: 'rejected', commandState: 'delivered_observed', summary: `Tool実行は拒否されました。${actorLabel}は別案で作業を継続` };
   }
   const currentDigest = actionDigest(call.tool_name, Number(call.tool_version), call.arguments);
-  if (call.consumed_at || new Date(call.expires_at).getTime() <= Date.now()
+  // Issue #81（P12）: 承認失効は DB 時計（clock_timestamp）基準で判定する。
+  if (call.consumed_at || !call.approval_unexpired
     || call.approved_digest !== call.action_digest || currentDigest !== call.approved_digest) {
     await finish('failed', { reason: 'approval_not_valid_for_action' });
     return { sessionState: 'blocked', toolCallState: 'failed', commandState: 'failed', summary: '承認内容と操作が一致しないため、Toolを実行せず停止' };

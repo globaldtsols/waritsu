@@ -23,7 +23,7 @@ async function main() {
   const { pool, query } = await import('../src/server/db');
   try {
     await run(query);
-    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, approval revocation (HR13), expired-approval consumption refusal (FI-L09), outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
+    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, approval revocation (HR13), expired-approval consumption refusal (FI-L09), per-definition approval TTL (FI-L09d), outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -151,6 +151,37 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [proposal.body.toolCallId])).state, 'succeeded');
   assert.equal((await one("SELECT status FROM mock_tickets WHERE ticket_id = 'DEMO-101'")).status, 'in_progress');
   assert.equal((await call(routes.interactionDecision, proposal.body.interactionId, { expectedVersion: 1, decision: 'allow' })).status, 409, 'approval cannot be reused');
+
+  // FI-L09d（Issue #81 / P12）: 承認失効はピン中定義版の TTL（既定 240 分）で DB 時計基準。
+  // tool_approvals.expires_at は決定時点＋TTL で再計算され、interaction の回答期限と別寿命。
+  const proposalWindow = Number((await one(
+    "SELECT EXTRACT(EPOCH FROM (expires_at - clock_timestamp())) / 60 AS mins FROM interaction_requests WHERE id = $1",
+    [proposal.body.interactionId],
+  )).mins);
+  assert.ok(proposalWindow > 235 && proposalWindow <= 240, `permission interaction expires at the pinned definition TTL (default 240m): ${proposalWindow}`);
+  const approvalWindow = await one(
+    `SELECT ta.expires_at > ir.expires_at AS outlives_interaction,
+            EXTRACT(EPOCH FROM (ta.expires_at - clock_timestamp())) / 60 AS mins
+     FROM tool_approvals ta JOIN interaction_requests ir ON ir.id = ta.interaction_id
+     WHERE ta.tool_call_id = $1`,
+    [proposal.body.toolCallId],
+  );
+  assert.ok(approvalWindow.outlives_interaction, 'tool_approvals expiry is separate from the interaction deadline');
+  assert.ok(approvalWindow.mins > 235 && approvalWindow.mins <= 240, `tool_approvals expiry is decision time + pinned TTL (default 240m): ${approvalWindow.mins}`);
+
+  // TTL は定義版で上書き可能（Issue #81）: ピン中定義を 30 分に変えると提案 interact も 30 分窓。
+  await query('UPDATE agent_definition_versions SET approval_ttl_minutes = 30 WHERE id = (SELECT agent_definition_version_id FROM sessions WHERE id = $1)', [sessionId]);
+  const ttlOverride = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ...ticketArgs, comment: 'TTL 上書き検証' } });
+  assert.equal(ttlOverride.status, 201);
+  const overrideWindow = Number((await one(
+    "SELECT EXTRACT(EPOCH FROM (expires_at - clock_timestamp())) / 60 AS mins FROM interaction_requests WHERE id = $1",
+    [ttlOverride.body.interactionId],
+  )).mins);
+  assert.ok(overrideWindow > 25 && overrideWindow <= 30, `per-definition TTL override applies: ${overrideWindow}`);
+  await call(routes.interactionDecision, ttlOverride.body.interactionId, { expectedVersion: 1, decision: 'allow' });
+  await drain();
+  assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [ttlOverride.body.toolCallId])).state, 'succeeded');
+  await query('UPDATE agent_definition_versions SET approval_ttl_minutes = 240 WHERE id = (SELECT agent_definition_version_id FROM sessions WHERE id = $1)', [sessionId]);
 
   const unknown = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'done' }, faultInjection: 'outcome_unknown' });
   assert.equal(unknown.status, 201, JSON.stringify(unknown.body));

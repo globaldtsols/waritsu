@@ -5,6 +5,7 @@ import { childAgentReportSchema } from '@/contracts/workflow';
 import { accepted, ApiError, audit, errorResponse, hashPayload, idempotencyKeyOf, idempotent, parseBody } from '@/server/api';
 import { getLocalActor } from '@/server/auth';
 import { ensureDatabase, withTransaction } from '@/server/db';
+import { resolveApprovalTtlMinutes } from '@/domain/approval-ttl';
 
 export const runtime = 'nodejs';
 
@@ -22,7 +23,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const result = await withTransaction((client) => idempotent(client, actor.id, key, hashPayload({ op: 'child_agent', id, body }), async () => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [id]);
       const session = await client.query(
-        `SELECT se.state, se.released_at, sl.provider, d.id AS definition_id, d.allowed_child_agents
+        `SELECT se.state, se.released_at, sl.provider, d.id AS definition_id, d.allowed_child_agents, d.approval_ttl_minutes
          FROM sessions se JOIN agent_slots sl ON sl.slot_number = se.slot_number
          LEFT JOIN agent_definition_versions d ON d.id = se.agent_definition_version_id
          WHERE se.id = $1 FOR UPDATE OF se`,
@@ -85,10 +86,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       }
 
       const interactionId = `request-child-${randomUUID()}`;
+      // Issue #81（P12）: 失効はピン中定義版の TTL（既定 240 分）で DB 時計基準に算出する。
       await client.query(
         `INSERT INTO interaction_requests (id, session_id, kind, title, prompt, options, state, version, expires_at)
-         VALUES ($1, $2, 'permission', '予期せぬ子エージェントの検知', $3, '["許可（都度根拠を与える）", "拒否（隔離を維持）"]'::jsonb, 'open', 1, NOW() + INTERVAL '1 hour')`,
-        [interactionId, id, `抑制根拠のない子エージェント（${body.childKind}・${body.childRef}）を検知し、隔離しました。許可する場合のみ今後の同種発生に対して都度の抑制根拠を与えます。`],
+         VALUES ($1, $2, 'permission', '予期せぬ子エージェントの検知', $3, '["許可（都度根拠を与える）", "拒否（隔離を維持）"]'::jsonb, 'open', 1, clock_timestamp() + make_interval(mins => $4::int))`,
+        [interactionId, id, `抑制根拠のない子エージェント（${body.childKind}・${body.childRef}）を検知し、隔離しました。許可する場合のみ今後の同種発生に対して都度の抑制根拠を与えます。`, resolveApprovalTtlMinutes(current.approval_ttl_minutes)],
       );
       await client.query(
         `INSERT INTO child_agent_events (id, session_id, provider, child_ref, child_kind, state, interaction_id)
