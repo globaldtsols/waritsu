@@ -1,6 +1,6 @@
 # AgentStack 汎用AIエージェントハーネス 基本設計書
 
-- 更新日：2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。同日その後ろ: §7 の 2026-12-01 実行レベル lease／fencing 項を意思決定者承認へ追随（DR-LEASE-01 付与・U1〜U3 暫定追随適用・Issue #36 クローズ済み・Tier0 実装は PR #82 マージで反映）。同日その後ろ: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。§7 の 2026-12-01 項末尾の確認未了注記を追随）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み））
+- 更新日：2026-12-05（§7 に 2026-12-05 の決定①項を新設——#40・Strata Azure エンドポイント認証方式＝Cloudflare Access サービス トークン対応（PO 決定・実装は PR #89 squash `e6bcd62`・2026-12-05T04:13:16Z マージで main 反映済み）。前改版 2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。同日その後ろ: §7 の 2026-12-01 実行レベル lease／fencing 項を意思決定者承認へ追随（DR-LEASE-01 付与・U1〜U3 暫定追随適用・Issue #36 クローズ済み・Tier0 実装は PR #82 マージで反映）。同日その後ろ: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。§7 の 2026-12-01 項末尾の確認未了注記を追随）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み）））
 - 対応要件：[要件定義書](requirements.md) 文書版1.3（2026-11-27）
 - 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[開発指示書（フェーズごと）](development-instructions.md)。
 - 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
@@ -557,6 +557,19 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 試験は QA の drill 23 本（数え方と ID の一覧は ph9 文書 §12。個別 ID では 28）と契約試験 CX 9 本を Tier 0〜3 に配置し、新しい check script を 2 本追加する。モックが緑であることは G3 の証拠にならない。
 
 **別 Issue に切り出すもの。** P12 の 4 時間化と設定可能化（コードは 1 時間固定）、および revoked（#61）を外部 Tool live のゲートにすることは、別 Issue とする。また、2026-11-27（Issue #11）の項にある「lease 導入はこのケースも同時に解消する」は誤りである。worker のハングは可用性の問題であり、lease では解消しない。本項をもってこの記述を訂正し、該当文の末尾に訂正の注記を付けた（別 Issue にはしない）。
+
+### 2026-12-05: Strata Azure エンドポイント認証方式 決定①（Cloudflare Access サービス トークン対応）（Issue #40）
+
+状態：**PO 決定（2026-12-05・Issue #40 の決定記録コメント）**。実装は PR #89（squash `e6bcd62`・2026-12-05T04:13:16Z マージ）で main 反映済み。実施の経緯記録は進捗書第27弾が正本で、本項は基本設計書の技術決定記録の追随。
+
+**背景。** Issue #40（PH10/M3 実ランタイムゲート）の実環境実施について PO がエンドポイント 2 件を提供した: ローカル ネットワーク用 `http://tinaba3:8080`（OpenAI 互換 `/v1`・API キー付きで疎通確認済み・契約プローブ PASS=7／FAIL=0／SKIPPED=1）と Azure 展開用 `https://llm-harumi-01l.globaldtsols.com/`（Cloudflare Access 背後・未認証時は Access ログインへ 302 リダイレクト）。Azure エンドポイントの認証方式について PO が決定①「strata-client に Cloudflare Access サービス トークン対応（`CF-Access-Client-Id`／`CF-Access-Client-Secret` ヘッダー）を追加する」を採択。決定②「Access ポリシー／WAF 側の回避構成」は非採択（回避は防衛層を剥がし、バイパス条件の誤設定で `/v1` が素通りするリスクがあるため）。
+
+**採用方式の設計。**
+- サービス トークンは Cloudflare Access の公式なマシン間認証で、エッジ検証により fail-closed。失効・ローテーションを Access 側で一元管理できる。
+- クライアントは 2 ヘッダーが両方設定された場合のみ送信する。片方のみの設定はリクエスト送信前に拒否する（fail-closed・ワーカー起動時検証と送信前検証の二箇所）。シークレットは例外・ログにも出さない。
+- トークン失効は `provider_network_error` として分類される（ネットワーク障害との判別不能）。失効の切り分け手順とローテーションの operator 手順（5 段階）は [runbook-rollback.md](runbook-rollback.md) に記載。
+
+**残る人間・環境作業（エージェントは代行しない）。** Cloudflare サービス トークンの発行、`.env.local` への `AGENTSTACK_STRATA_ACCESS_CLIENT_ID`／`_SECRET` 設定、Azure エンドポイントの疎通確認と `npm run test:contract:strata` の Azure 向け実施・記録（g3-evidence）は PO 側作業として未了。
 
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 
