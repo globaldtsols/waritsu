@@ -1292,8 +1292,8 @@ PO より Strata エンドポイント（公開 HTTPS・OpenAI 互換）と API 
 
 ### 検証結果
 
-- レビューゲート（設計書・指示書 → cto＋pmo、実施格・証拠状態の記述 → escalation-engineer）: （実行後に記録）
-- CI: （実行後に記録）
+- レビューゲート（設計書・指示書 → cto＋pmo、実施格・証拠状態の記述 → escalation-engineer）: ラウンド1は cto APPROVE・escalation-engineer APPROVE・pmo REQUEST_CHANGES（blocking 1件＝README の #40 OPEN 記述との不整合、他 8 件 INFO）→ コミット `9ce9713` で README 追随（開発の現状 2 行・#40 行クローズ注記・#94 行追加）と INFO 指摘を解消 → ラウンド2で **cto APPROVE・pmo APPROVE・escalation-engineer APPROVE（全担当ブロッキング指摘ゼロ）**。残る INFO（指示書 PH9 行のインライン注記等）は次弾の記録追随候補。
+- CI: （PR check run は PR 本文に記録し、マージ後に GREEN を確認する。push run は次弾で記録）
 
 ### ゲート判定
 
