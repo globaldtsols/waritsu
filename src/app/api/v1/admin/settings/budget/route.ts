@@ -28,7 +28,8 @@ export async function GET(request: Request) {
         `SELECT COALESCE(SUM(quantity), 0)::numeric AS used_jpy
          FROM usage_records
          WHERE metric = 'cost_jpy'
-           AND occurred_at >= date_trunc('month', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
+           AND occurred_at >= date_trunc('month', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+           AND occurred_at < (date_trunc('month', NOW() AT TIME ZONE 'UTC') + INTERVAL '1 month') AT TIME ZONE 'UTC'`,
       );
       return {
         settings: describeBudgetSettings(setting.rowCount ? String(setting.rows[0].setting_value) : undefined),

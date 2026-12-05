@@ -34,6 +34,8 @@ describe('resolveCloudMonthlyBudgetJpy', () => {
     expect(() => resolveCloudMonthlyBudgetJpy('1.5')).toThrow(/budget.cloud_monthly_limit_jpy/);
     expect(() => resolveCloudMonthlyBudgetJpy('0')).toThrow(/budget.cloud_monthly_limit_jpy/);
     expect(() => resolveCloudMonthlyBudgetJpy('-10')).toThrow(/budget.cloud_monthly_limit_jpy/);
+    expect(() => resolveCloudMonthlyBudgetJpy('1e5')).toThrow(/budget.cloud_monthly_limit_jpy/);
+    expect(() => resolveCloudMonthlyBudgetJpy(' 50000 ')).toThrow(/budget.cloud_monthly_limit_jpy/);
     expect(() => resolveCloudMonthlyBudgetJpy(String(CLOUD_MONTHLY_BUDGET_MAX_JPY + 1))).toThrow(/budget.cloud_monthly_limit_jpy/);
   });
 });

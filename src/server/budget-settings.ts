@@ -23,7 +23,8 @@ export type BudgetSettingsPatch = z.infer<typeof budgetSettingsPatchSchema>;
 // DB 値の厳格検証。DB 直編集などの破損行は worker 起動/強制時に fail-fast する
 // （admin-settings.ts の requireStoredTimeoutMs と同じ方針）。
 export function requireStoredBudgetJpy(value: string): number {
-  const parsed = Number(value);
+  // 正規の桁列のみ受け入れる（Number は '1e5' 等を通過させるため、UI/API と同じ厳格さで守る）。
+  const parsed = /^\d+$/.test(value) ? Number(value) : Number.NaN;
   if (!Number.isInteger(parsed) || parsed < 1 || parsed > CLOUD_MONTHLY_BUDGET_MAX_JPY) {
     throw new Error(
       `admin_settings: ${BUDGET_SETTING_KEY} must be an integer in 1..${CLOUD_MONTHLY_BUDGET_MAX_JPY}, got '${value}'`,

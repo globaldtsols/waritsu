@@ -43,6 +43,18 @@ export async function processOne(): Promise<boolean> {
                     WHEN d.max_active_minutes = 0 THEN p.max_active_minutes
                     ELSE LEAST(d.max_active_minutes, p.max_active_minutes) END) * INTERVAL '1 minute')
         )
+        -- Issue #69: クラウド予算超過警告（request-budget-month-*）が open/responding の間、
+        -- および deny で Session が blocked になった後は、判断系以外の command を claim しない
+        -- （フォールバック UPDATE で waiting_approval/blocked が running に戻るのを防ぐ）。
+        -- 判断系 command_type（permission/budget_decision）は人間の判断として常に claim する。
+        AND (
+          c.command_type IN ('permission_decision', 'budget_decision')
+          OR NOT EXISTS (
+            SELECT 1 FROM interaction_requests ibr
+            WHERE ibr.session_id = se.id AND ibr.id LIKE 'request-budget-month-%'
+              AND (ibr.state IN ('open', 'responding') OR se.state = 'blocked')
+          )
+        )
       ORDER BY o.created_at
         FOR UPDATE OF o SKIP LOCKED
       LIMIT 1
@@ -334,7 +346,8 @@ export async function enforceBudgetLimits(): Promise<number> {
       `SELECT COUNT(*)::int AS records, COALESCE(SUM(quantity), 0)::numeric AS used_jpy
        FROM usage_records
        WHERE metric = 'cost_jpy'
-         AND occurred_at >= date_trunc('month', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
+         AND occurred_at >= date_trunc('month', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+         AND occurred_at < (date_trunc('month', NOW() AT TIME ZONE 'UTC') + INTERVAL '1 month') AT TIME ZONE 'UTC'`,
     );
     if (!usage.rows[0].records) return 0;
     const usedJpy = Number(usage.rows[0].used_jpy);
@@ -348,6 +361,7 @@ export async function enforceBudgetLimits(): Promise<number> {
           SELECT 1 FROM usage_records ur
           WHERE ur.session_id = se.id AND ur.metric = 'cost_jpy'
             AND ur.occurred_at >= date_trunc('month', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+            AND ur.occurred_at < (date_trunc('month', NOW() AT TIME ZONE 'UTC') + INTERVAL '1 month') AT TIME ZONE 'UTC'
         )
         AND NOT EXISTS (
           SELECT 1 FROM interaction_requests ir
