@@ -7,11 +7,13 @@ export const APPROVAL_TTL_DEFAULT_MINUTES = 240;
 export const APPROVAL_TTL_MIN_MINUTES = 1;
 export const APPROVAL_TTL_MAX_MINUTES = 1440;
 
-// DB 値が NULL・非数値・範囲外・非整数のときは既定 240 分にフォールバックする。
+// DB 値が数値でない・NULL・範囲外・非整数のときは既定 240 分にフォールバックする。
+// 文字列などの型変換（Number('30') 等）は契約外（pg は INTEGER 列を number で返す）
+// として不正値扱いにする（escalation レビュー対応）。
 export function resolveApprovalTtlMinutes(value: unknown): number {
-  const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < APPROVAL_TTL_MIN_MINUTES || parsed > APPROVAL_TTL_MAX_MINUTES) {
+  if (typeof value !== 'number' || !Number.isInteger(value)
+    || value < APPROVAL_TTL_MIN_MINUTES || value > APPROVAL_TTL_MAX_MINUTES) {
     return APPROVAL_TTL_DEFAULT_MINUTES;
   }
-  return parsed;
+  return value;
 }

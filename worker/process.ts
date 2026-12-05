@@ -222,7 +222,16 @@ async function executeApprovedTool(client: PoolClient, interactionId: string, de
     await finish('failed', { reason: 'approval_not_valid_for_action' });
     return { sessionState: 'blocked', toolCallState: 'failed', commandState: 'failed', summary: '承認内容と操作が一致しないため、Toolを実行せず停止' };
   }
-  await client.query('UPDATE tool_approvals SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL', [call.approval_id]);
+  // escalation レビュー対応: 消費直前に失効・消費状態を再確認する（SELECT 後・適用前の
+  // トランザクション内での失効通過を防ぐ。rowCount 0 なら fail-closed）。
+  const consumed = await client.query(
+    'UPDATE tool_approvals SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL AND expires_at > clock_timestamp()',
+    [call.approval_id],
+  );
+  if (consumed.rowCount !== 1) {
+    await finish('failed', { reason: 'approval_not_valid_for_action' });
+    return { sessionState: 'blocked', toolCallState: 'failed', commandState: 'failed', summary: '承認が無効または失効しているため、Toolを実行せず停止' };
+  }
   const applied = await client.query(
     `UPDATE mock_tickets SET status = $2, comment = $3, applied_by_tool_call = $4, updated_at = NOW() WHERE ticket_id = $1`,
     [call.arguments.ticketId, call.arguments.status, call.arguments.comment ?? '', call.id],

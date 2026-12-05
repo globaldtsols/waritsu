@@ -6,7 +6,7 @@ import { APPROVAL_TTL_DEFAULT_MINUTES, APPROVAL_TTL_MAX_MINUTES, resolveApproval
 
 describe('resolveApprovalTtlMinutes（FI-L09d: 既定値とフォールバック）', () => {
   it('DB 値が欠落・不正のときは既定 240 分にフォールバックする', () => {
-    for (const value of [null, undefined, NaN, 0, -30, 1.5, 1441, 'abc']) {
+    for (const value of [null, undefined, NaN, 0, -30, 1.5, 1441, 'abc', '30', true]) {
       expect(resolveApprovalTtlMinutes(value)).toBe(APPROVAL_TTL_DEFAULT_MINUTES);
     }
   });

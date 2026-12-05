@@ -72,20 +72,26 @@ export async function POST(
         `SELECT id, action_digest FROM tool_calls WHERE interaction_id = $1 AND state = 'approval_pending' FOR UPDATE`,
         [id],
       );
+      let approvalTtlMinutes: number | null = null;
+      let approvalExpiresAt: Date | null = null;
       if (toolCall.rowCount) {
         // Issue #81（P12）: 承認失効は「決定時点＋ピン中定義版の TTL（既定 240 分）」。
         // interaction の回答期限（提案時点＋TTL）とは別寿命にする。
-        await client.query(
+        approvalTtlMinutes = resolveApprovalTtlMinutes(current.approval_ttl_minutes);
+        const inserted = await client.query(
           `INSERT INTO tool_approvals (id, tool_call_id, interaction_id, action_digest, decision, human_actor_id, expires_at)
-           VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp() + make_interval(mins => $7::int))`,
-          [randomUUID(), toolCall.rows[0].id, id, toolCall.rows[0].action_digest, body.data.decision, actor.id, resolveApprovalTtlMinutes(current.approval_ttl_minutes)],
+           VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp() + make_interval(mins => $7::int))
+           RETURNING expires_at`,
+          [randomUUID(), toolCall.rows[0].id, id, toolCall.rows[0].action_digest, body.data.decision, actor.id, approvalTtlMinutes],
         );
+        approvalExpiresAt = inserted.rows[0].expires_at;
       }
       await client.query('INSERT INTO outbox (command_id) VALUES ($1)', [commandId]);
       await client.query(
         `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
          VALUES ($1, $2, 'approval_decision_submitted', $3, $4::jsonb)`,
-        [actor.id, actor.role, id, JSON.stringify({ commandId, requestVersion: current.version, decision: body.data.decision })],
+        // escalation レビュー対応: 適用した TTL と承認失効時刻を監査に残し、導出根拠を再現可能にする。
+        [actor.id, actor.role, id, JSON.stringify({ commandId, requestVersion: current.version, decision: body.data.decision, approvalTtlMinutes, approvalExpiresAt })],
       );
       await client.query(
         `INSERT INTO session_events (session_id, event_type, summary)

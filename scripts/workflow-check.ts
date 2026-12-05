@@ -183,6 +183,28 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [ttlOverride.body.toolCallId])).state, 'succeeded');
   await query('UPDATE agent_definition_versions SET approval_ttl_minutes = 240 WHERE id = (SELECT agent_definition_version_id FROM sessions WHERE id = $1)', [sessionId]);
 
+  // QA #81-1: defineAgent API の書き込み経路（TTL の API→DB 配線と drafted 監査の記録値）。
+  // FI-L09d 本体は SQL 直接 UPDATE で上書きを検証しているため、API 側はここで押さえる。
+  const ttlDef = await call(routes.defineAgent, '', { role: 'engineer', instructions: 'TTL API 書き込み検証', model: 'mock-model-v2', allowedTools: ['mock_ticket_update'], maxToolCalls: 0, approvalTtlMinutes: 30 });
+  assert.equal(ttlDef.status, 201);
+  assert.equal((await one('SELECT approval_ttl_minutes::int AS ttl FROM agent_definition_versions WHERE id = $1', [ttlDef.body.id])).ttl, 30, 'defineAgent persists approvalTtlMinutes');
+  const ttlDraftAudit = await one("SELECT details FROM audit_events WHERE action = 'agent_definition_drafted' AND target_id = $1", [ttlDef.body.id]);
+  assert.equal(ttlDraftAudit.details.approvalTtlMinutes, 30, 'drafted audit records the effective approvalTtlMinutes');
+
+  // QA #81-2: 期限済み interaction の拒否は DB 時計基準で permission（decisions）と
+  // question（answers）の両経路とも 410。seed せず一時的に作り、検証後に削除する。
+  const expiredPermissionId = `request-ttl-expired-p-${randomUUID()}`;
+  const expiredQuestionId = `request-ttl-expired-q-${randomUUID()}`;
+  await query(
+    `INSERT INTO interaction_requests (id, session_id, kind, title, prompt, options, state, version, expires_at)
+     VALUES ($1, $2, 'permission', '期限切れ permission', '期限切れ検証', '[]'::jsonb, 'open', 1, clock_timestamp() - interval '1 minute'),
+            ($3, $2, 'question', '期限切れ question', '期限切れ検証', '[]'::jsonb, 'open', 1, clock_timestamp() - interval '1 minute')`,
+    [expiredPermissionId, sessionId, expiredQuestionId],
+  );
+  assert.equal((await call(routes.interactionDecision, expiredPermissionId, { expectedVersion: 1, decision: 'allow' })).status, 410, '期限切れ permission interaction の判定は 410');
+  assert.equal((await call(routes.answer, expiredQuestionId, { expectedVersion: 1, answer: '期限切れ' })).status, 410, '期限切れ question interaction の回答は 410');
+  await query('DELETE FROM interaction_requests WHERE id = ANY($1::text[])', [[expiredPermissionId, expiredQuestionId]]);
+
   const unknown = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'done' }, faultInjection: 'outcome_unknown' });
   assert.equal(unknown.status, 201, JSON.stringify(unknown.body));
   await call(routes.interactionDecision, unknown.body.interactionId, { expectedVersion: 1, decision: 'allow' });
