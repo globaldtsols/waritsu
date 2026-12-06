@@ -1,0 +1,46 @@
+# Runbook: IdP（Entra ID）設定手順（Issue #48 Phase 1）
+
+作成日: 2026-12-06。根拠: 承認済み設計（[design.md](design.md) §7 の 2026-12-06 項・Issue #48 承認記録コメント 7453051866）。
+対象: Phase 1（単一最上位ロール・Entra ID を OIDC ゲートウェイとする方式 (a)）。
+
+> **注意**: AgentStack 側の OIDC 検証・マッピング台帳・provider 許可リストは**未実装**（Phase 1 実装待ち）のため、本手順の「AgentStack 側」は実装完了まで参考情報。Entra ID 側の手順は先行して準備できる。
+
+## 0. 前提・依頼人指定情報
+
+| 項目 | 値 | 所在 |
+|---|---|---|
+| IdP ゲートウェイ | Entra ID（方式 (a)・2026-11-27 PO 承認） | Issue #48 コメント |
+| 上流 IdP（SAML） | Entra ID の SAML 外部 ID フェデレーションで吸収（AgentStack は SAML SP を持たない） | Issue #48 本文 |
+| 対象セキュリティグループ | `RMG_Waritsu_admin` | 依頼人指定（2026-12-06） |
+| 識別子 | UPN（依頼人指定。実装時の claim 評価詳細は実装フェーズで CTO と確定） | 依頼人指定（2026-12-06） |
+| Limited preview 期間 | 当分の間（終了日未定。決定時は別途記録） | 依頼人指定（2026-12-06） |
+| ロール構成 | 最上位ロール 1 つ（仮称 `admin`）のみ | 2026-12-03 PO 決定・2026-12-06 承認 |
+
+## 1. Entra ID 側（先行準備可能）
+
+1. **セキュリティグループの確認／作成**: グループ `RMG_Waritsu_admin` を Entra ID に作成（または既存グループを確認）。種別はセキュリティグループ（グループベースのアクセス制御用）。
+2. **ユーザー→グループ割当**: 対象ユーザーを `RMG_Waritsu_admin` に割り当てる（IdP 側の責務。AgentStack 側では行わない）。
+3. **上流 IdP（AD FS 等）のフェデレーション**: 対象ユーザーの SAML 連携を Entra ID の外部 ID にフェデレーションし、Entra ID が最終 IdP となる構成にする。
+4. **App registration の作成**: AgentStack 用の App registration を作成し、以下を設定。
+   - 認証: Web（redirect URI は AgentStack の OIDC callback。実装完了時に確定）。
+   - トークンVersion: 2.0（ID トークン使用）。
+5. **groups claim の発行**: App registration の manifest（または Token configuration）で ID トークンへグループ claim を optional 追加し、グループの識別子（ID / UPN・name）を含めるよう設定する。依頼人指定では識別子に UPN を使う。
+6. **条件付きアクセス・MFA**: Entra 側ポリシーで Multi-factor Authentication／条件付きアクセスの導入は推奨とする（認証ハードニング方針そのものの決定は未済で、MFA 代替等を含む方針決定は Issue #85 で追跡。エージェントは IdP 設定を代行しない。実施は依頼人・IdP 管理者）。
+
+## 2. AgentStack 側（Phase 1 実装完了後に適用）
+
+1. **OIDC 接続設定**: 環境変数で Entra テナント ID・client ID・redirect URI・issuer を設定（変数名は実装時に確定し、本 runbook を更新する）。production では fail-closed（OIDC 検証失敗はログイン拒否）。
+2. **マッピング台帳 registration**: グループ `RMG_Waritsu_admin` → ロール `admin` を台帳に登録。台帳にひも付かないグループ／claim なしのログインは権限なし（fail-closed）。マッピング変更は監査イベント化。
+3. **ロール→provider 許可リスト**: ロール `admin` × 許可用 provider（初期: mock／Strata）を明示登録。**未設定は拒否**。
+4. **過渡措置の撤去**: PR #51 の管理者アカウントログイン（`AGENTSTACK_ADMIN_USERNAME` 等）と環境変数による管理者定義を置き換え・削除する（design.md「スキーマと認証」）。
+5. **検証（出口条件）**:
+   - 許可 group のログイン → UC 実行成功＋監査記録
+   - 非許可 group・group claim なしのログイン拒否
+   - 許可行なし provider の起動拒否＋`llm_permission_denied` 監査記録
+   - 権限なし provider 起動拒否の契約試験セル（#40 PASS⑤ 拡張）
+
+## 3. 運用 notes
+
+- マッピング・許可リストの変更は監査イベント（前後値・操作者・日時）として `audit_events` に残る。
+- タスク起動時のスナップショット方式のため、実行中のマッピング変更は次起動から反映される。即時反映が必要なら該当 Session を停止する。
+- preview 終了日や一般ロール（Phase 2）の着手時期が決定した場合、本 runbook と design.md §7 を更新する。

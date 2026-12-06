@@ -1,6 +1,6 @@
 # AgentStack 汎用AIエージェントハーネス 基本設計書
 
-- 更新日：2026-12-05（§7 に 2026-12-05 の決定①項を新設——#40・Strata Azure エンドポイント認証方式＝Cloudflare Access サービス トークン対応（PO 決定・実装は PR #89 squash `e6bcd62`・2026-12-05T04:13:16Z マージで main 反映済み）。前改版 2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。同日その後ろ: §7 の 2026-12-01 実行レベル lease／fencing 項を意思決定者承認へ追随（DR-LEASE-01 付与・U1〜U3 暫定追随適用・Issue #36 クローズ済み・Tier0 実装は PR #82 マージで反映）。同日その後ろ: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。§7 の 2026-12-01 項末尾の確認未了注記を追随）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み）））
+- 更新日：2026-12-06（§7 に 2026-12-06 項を新設——Issue #48 設計提案 v0 の PO 承認を反映（Phase 1・単一最上位ロール・Entra ID ゲートウェイ・provider 許可リスト fail-closed。承認記録は Issue #48 の承認記録コメント 7453051866）。Entra ID 設定手順を docs/runbook-idp-setup.md として新規作成（依頼人指示）。スキーマと認証の過渡措置段落に #48 承認済み設計への参照を追記。前改版 2026-12-05（§7 に 2026-12-05 の決定①項を新設——#40・Strata Azure エンドポイント認証方式＝Cloudflare Access サービス トークン対応（PO 決定・実装は PR #89 squash `e6bcd62`・2026-12-05T04:13:16Z マージで main 反映済み）。前改版 2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。同日その後ろ: §7 の 2026-12-01 実行レベル lease／fencing 項を意思決定者承認へ追随（DR-LEASE-01 付与・U1〜U3 暫定追随適用・Issue #36 クローズ済み・Tier0 実装は PR #82 マージで反映）。同日その後ろ: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。§7 の 2026-12-01 項末尾の確認未了注記を追随）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み））））
 - 対応要件：[要件定義書](requirements.md) 文書版1.3（2026-11-27）
 - 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[開発指示書（フェーズごと）](development-instructions.md)。
 - 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
@@ -68,6 +68,7 @@ Task開始はトランザクション内で空き枠をロックし、Session・
 
 `MOCK_AUTH_ENABLED=true`は非production環境でのみ受け付ける。ローカル開発ユーザーはApprover権限を持ち、Entra ID/実RBACの代替ではない。productionでは全ローカル認証APIを拒否する。
 IdP 連携（Issue #48）が整うまでの過渡措置として、production では**管理者アカウント 1 名のみ**のパスワードログインを許可する。認証情報は環境変数で注入し（`AGENTSTACK_ADMIN_USERNAME`、`AGENTSTACK_ADMIN_PASSWORD_HASH`、`AGENTSTACK_SESSION_SECRET`）、リポジトリ・DB には置かない。パスワードは scrypt（N=16384, r=8, p=1）ハッシュのみを保存し、平文は残さない。セッションは HMAC-SHA256 署名付きの HttpOnly / SameSite=Lax Cookie（既定12時間、改変は復号前に拒否）で、同じ IP・ユーザー名では 15 分以内の失敗 5 回まで試行を許可する。監査イベントはアプリから追記し、ダッシュボードと`GET /api/v1/audit-events`で閲覧できる。
+IdP 連携本体（Issue #48・Phase 1＝単一最上位ロール）の設計は 2026-12-06 に PO 承認済み（§7 の 2026-12-06 項・実装は未着手）。Entra ID 側の設定手順は [runbook-idp-setup.md](runbook-idp-setup.md) を参照。#48 実装完了時に上記過渡措置の管理者ログインと環境変数による管理者定義は置き換え・削除する。
 
 ### 運用境界
 
@@ -581,6 +582,23 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 - Strata ワーカーは起動時に DB 設定を読み、env をキー単位で上書きする（未設定キーは従来どおり env のみ。Access トークンの片方設定は fail-closed 維持）。反映はワーカー次回起動時。
 - タイムアウトの保存時は、現行環境のアテンプト期限から算出した §8-4（ph9 設計書）上限で検証し、上限超過は 422 で拒否する。DB 由来の値はワーカー起動時に厳格検証し、破損行は fail-fast する。
 - レビューゲートは 2 ラウンド（escalation-engineer が §8-4 上限検証の MAJOR を指摘 → 修正後 5 担当全員 APPROVE）。
+
+### 2026-12-06: Issue #48 IdP グループ→ロール→LLM 利用許可マッピング設計 Phase 1 確定（PO 承認）
+
+状態：**設計提案 v0 は PO 承認済み（2026-12-06・承認記録は Issue #48 の承認記録コメント 7453051866）**。実装（Phase 1）は未着手。確定版の要約は本节、IdP（Entra ID）側の設定手順は [runbook-idp-setup.md](runbook-idp-setup.md) が正本。
+
+**背景。** 2026-11-27 に方式 (a)「Entra ID を OIDC ゲートウェイとする構成」が PO 承認済み（上流 SAML IdP → Entra ID フェデレーション → AgentStack は OIDC・groups claim）。2026-12-03 に PO が初期設計を最上位ロール 1 つのみと決定（コメント 7376348765）。2026-12-06 に PO が設計提案 v0 を承認し、Phase 1 の設計を確定した。
+
+**確定した設計（Phase 1）。**
+- **スコープ**: ロールは最上位ロール 1 つ（仮称 `admin`）のみ。一般ロール・provider 別・モデル粒度の細分は Phase 2（着手時期は別枠で調整）。
+- **マッピング台帳**: Entra OIDC のグループ claim → AgentStack ロール（初期は対象グループ 1 対 1）。ユーザー→グループ割当は IdP 側、グループ→ロールは AgentStack 側。マッピングの追加・変更・削除は監査イベント化（前後値・操作者・日時）。
+- **ロール→LLM 許可**: `RoleProviderAllowlist`（ロール × provider の allow-list）。**未設定は拒否（fail-closed・Q04 ゼロトラスト）**。初期データは mock／Strata の許可行を明示登録。
+- **実行時**: provider 起動前に claim → ロール → 許可行の順で検証。拒否時は実行せず `llm_permission_denied`（新設監査イベント）を記録（actorId・provider・reason・traceId・roleSnapshotId）。
+- **PH7 ACL との統合**: 新 Permission（仮称 `llm:use`）を既存 Permission 体系へ追加。既存の ProviderAccess ポリシーの意味は変更しない。
+- **スナップショット整合**: タスク起動時にロール／provider 許可の version・digest を記録。実行中のマッピング変更は次起動から反映。
+- **出口条件**: 許可 group のログイン→UC 実行成功／非許可 group・claim なしの拒否／許可行なし provider の拒否の E2E＋監査確認、権限なし provider 起動拒否の契約試験セル（#40 PASS⑤ 拡張）、ロール×provider 許可マトリクスの PO 人間承認。マトリクスの PO 承認は承認記録コメント 7453051866 のとおり**未完の人間ゲート**として残る（初期マトリクスが mock／Strata の許可行のみでも、実装後に別途 PO 承認を要する。本設計承認はこれを含ない）。
+
+**依頼人が供給した設定情報（2026-12-06）:** 対象セキュリティグループ `RMG_Waritsu_admin`、識別子は UPN（依頼人指定）、Limited preview の期間は「当分の間」（終了日未定・決定時は別途更新）。IdP 設定詳細手順は別文書化（PO 指示）→ [runbook-idp-setup.md](runbook-idp-setup.md)。
 
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 

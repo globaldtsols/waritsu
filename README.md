@@ -199,7 +199,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 
 ## 制約と既知の問題
 
-- 認証は IdP 連携前のもので、パスワードローテーション、セッションの即時失効、有効期限切れ時の自動ログアウト、MFA の代替はありません（#48 はまず最上位ロール 1 つの利用許可マッピング設計＝v0 提案・人間承認待ち。ローテーション・即時失効・自動ログアウト・MFA の代替は #48 の解消範囲外で、別途 Issue #85 に追跡）。
+- 認証は IdP 連携前のもので、パスワードローテーション、セッションの即時失効、有効期限切れ時の自動ログアウト、MFA の代替はありません（#48 はまず最上位ロール 1 つの利用許可マッピング設計＝v0 提案は 2026-12-06 に PO 承認済み・Phase 1 実装待ち。ローテーション・即時失効・自動ログアウト・MFA の代替は #48 の解消範囲外で、別途 Issue #85 に追跡）。
 - 利用量の token・費用は未取得の場合 `null` のまま表示します。
 - ワーカーはローカルプロセスであり、クラッシュ時の自動再起動はありません。
 - 5 枠以外の同時実行制御、マルチテナント分離、暗文保存、バックアップ手順は未実装です。
@@ -209,7 +209,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 | Issue | 内容 |
 |---|---|
 | [#40](https://github.com/globaldtsols/agentstack/issues/40) | ~~PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施）~~ 2026-12-05T06:14:25Z に PO 決定でクローズ済み（エンドポイント設定は管理画面方式＝#94・実環境実施は PO 側担当・立会い不要。g3-evidence 記録は PO 側実施後に補記） |
-| [#48](https://github.com/globaldtsols/agentstack/issues/48) | IdP グループ → ロール → LLM（provider）利用許可マッピングの設計（2026-12-03 PO 決定: 一番権限の強いロール 1 つだけで先行設計。v0 提示・人間承認待ち） |
+| [#48](https://github.com/globaldtsols/agentstack/issues/48) | IdP グループ → ロール → LLM（provider）利用許可マッピングの設計（2026-12-03 PO 決定: 一番権限の強いロール 1 つだけで先行設計。v0 は 2026-12-06 に PO 承認済み・Phase 1 実装待ち。設定手順は [docs/runbook-idp-setup.md](docs/runbook-idp-setup.md)） |
 | [#54](https://github.com/globaldtsols/agentstack/issues/54) | E2E flake: resilience.spec.ts の決策ダイアログ試験が CI で不定期に失敗（タイムアウト緩和済み・未完全解消） |
 | [#68](https://github.com/globaldtsols/agentstack/issues/68) | P13 承認値の実装（稼働上限の環境×作業種別条件化・Tool 呼出し 5 は 2026-11-30 実装部反映済み。残は 2026-12-11 稼働条件実測） |
 | [#69](https://github.com/globaldtsols/agentstack/issues/69) | クラウド LLM 月次予算（既定 10 万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面） |
