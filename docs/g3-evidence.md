@@ -28,7 +28,7 @@
 
 ### 0. 前提（エンドポイント設定・進捗書の依頼人 TODO #1）
 
-1. Cloudflare Zero Trust でサービス トークンを発行する。
+1. Cloudflare Zero Trust でサービス トークンを発行する（2026-12-06 PO 決定の更新: Cloudflare Zero Trust 不使用のため Cloudflare Access サービス トークンの発行は不要——Issue #94 コメント 7458263201・7458451238 参照。本手順の記述は決定時点より前のものがあり、矛盾する場合は決定を優先のこと）。
 2. Strata エンドポイント（base URL `https://llm-harumi-01l.globaldtsols.com/` と上記トークン）を管理画面（ダッシュボード「管理」メニュー・approver ロール）で設定する。設定は `admin_settings` へ永続化され、Strata ワーカー起動時に環境変数をキー単位で上書きする（反映は次回起動時）。
 3. スクリプト直打ちの実測（下記 1・2）は `admin_settings` を読まないため、`.env.local` にも同じ値（`AGENTSTACK_STRATA_BASE_URL` / `AGENTSTACK_STRATA_API_KEY` / `AGENTSTACK_STRATA_MODEL` / `AGENTSTACK_STRATA_ACCESS_CLIENT_ID` / `AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET`）を設定して実行する。`.env.local` はコミットしない。
 
@@ -55,9 +55,9 @@
 
 ### 5. Limited preview
 
-- 前提: 承認済み範囲と対象ユーザー（Entra ID security groups・2026-11-28 決定）の定義（進捗書の依頼人 TODO）。計画（対象範囲・対象者・期間・監査）を定義した後に実施する。
+- 前提: 承認済み範囲と対象ユーザー（Entra ID security groups・2026-11-28 決定）の定義（進捗書の依頼人 TODO・Issue #112）。計画（対象範囲・対象者・期間・監査）を定義した後に実施する。
 - 記録: 上表「Limited preview」行に実施記録を新設して追記。
 
 ### 6. 残存リスクの人間承認とゲート判定
 
-- 1〜5 の記録（＝進捗書の依頼人 TODO #3・#4）が揃った後に PO・CEO が残存リスクを承認する。承認記録は Issue #40 と指示書 G3 行へ書き、G3 合否と PH10 の完了扱いは人間が判定する。
+- 1〜5 の記録（＝進捗書の依頼人 TODO #3・#4）が揃った後に PO・CEO が残存リスクを承認する。承認記録は Issue #114（Issue #40 後続の受け皿）と指示書 G3 行へ書き、G3 合否と PH10 の完了扱いは人間が判定する。

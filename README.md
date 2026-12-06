@@ -203,23 +203,32 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 
 ## 制約と既知の問題
 
-- 認証は IdP 連携前のもので、パスワードローテーション、セッションの即時失効、有効期限切れ時の自動ログアウト、MFA の代替はありません（#48 はまず最上位ロール 1 つの利用許可マッピング設計＝v0 提案は 2026-12-06 に PO 承認済み・Phase 1 実装待ち。上記の認証穴は 2026-12-06 に PO が #85 で方針決定済み——ローテーション不採用・セッション失効 UI・自動ログアウト・カスタム認証 MFA 必須。実装待ちで Issue #85 に追跡）。
+- 認証は IdP 連携前のもので、パスワードローテーション、セッションの即時失効、有効期限切れ時の自動ログアウト、MFA の代替はありません（IdP グループ→ロール→LLM 利用許可マッピング（#48）は PR #105 で実装済み・クローズ済み。上記の認証穴は 2026-12-06 に PO が #85 で方針決定済み——ローテーション不採用・セッション失効 UI・自動ログアウト・カスタム認証 MFA 必須。実装待ちで Issue #85 に追跡）。
 - 利用量の token・費用は未取得の場合 `null` のまま表示します。
 - ワーカーはローカルプロセスであり、クラッシュ時の自動再起動はありません。
 - 5 枠以外の同時実行制御、マルチテナント分離、暗文保存、バックアップ手順は未実装です。
 
-未決事項・残課題は GitHub Issue が正本です。
+未決事項・残課題は GitHub Issue が正本です。タスク・進捗管理は 2026-12-06 より GitHub Issues 正本（PO 指示）で、リリース工程（G3 → G4 → 本番リリース）は [#119](https://github.com/globaldtsols/agentstack/issues/119) でトラッキングします。
 
 | Issue | 内容 |
 |---|---|
 | [#40](https://github.com/globaldtsols/agentstack/issues/40) | ~~PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施）~~ 2026-12-05T06:14:25Z に PO 決定でクローズ済み（エンドポイント設定は管理画面方式＝#94・実環境実施は PO 側担当・立会い不要。g3-evidence 記録は PO 側実施後に補記） |
-| [#48](https://github.com/globaldtsols/agentstack/issues/48) | IdP グループ → ロール → LLM（provider）利用許可マッピングの設計（2026-12-03 PO 決定: 一番権限の強いロール 1 つだけで先行設計。v0 は 2026-12-06 に PO 承認済み・Phase 1 実装待ち。設定手順は [docs/runbook-idp-setup.md](docs/runbook-idp-setup.md)） |
+| [#48](https://github.com/globaldtsols/agentstack/issues/48) | ~~IdP グループ → ロール → LLM（provider）利用許可マッピングの設計~~ 2026-12-06 クローズ済み（v0 PO 承認・Phase 1 実装マージ PR #105・ロール×provider 許可マトリクス PO 承認済み。設定手順は [docs/runbook-idp-setup.md](docs/runbook-idp-setup.md)） |
 | [#54](https://github.com/globaldtsols/agentstack/issues/54) | E2E flake: resilience.spec.ts の決策ダイアログ試験が CI で不定期に失敗（タイムアウト緩和済み・未完全解消） |
 | [#68](https://github.com/globaldtsols/agentstack/issues/68) | P13 承認値の実装（稼働上限の環境×作業種別条件化・Tool 呼出し 5 は 2026-11-30 実装部反映済み。残は 2026-12-11 稼働条件実測） |
-| [#69](https://github.com/globaldtsols/agentstack/issues/69) | クラウド LLM 月次予算（既定 10 万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面） |
-| [#81](https://github.com/globaldtsols/agentstack/issues/81) | P12 承認期限の実装（approval_ttl_minutes 既定 240・DB 時計判定・FI-L09d。#36 設計書 B6 に基づく） |
+| [#69](https://github.com/globaldtsols/agentstack/issues/69) | ~~クラウド LLM 月次予算（既定 10 万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面）~~ クローズ済み（PR #101 で実装マージ） |
+| [#81](https://github.com/globaldtsols/agentstack/issues/81) | ~~P12 承認期限の実装（approval_ttl_minutes 既定 240・DB 時計判定・FI-L09d。#36 設計書 B6 に基づく）~~ クローズ済み（PR #100 で実装マージ）。管理画面の TTL 設定 UI は [#116](https://github.com/globaldtsols/agentstack/issues/116) で別追跡 |
 | [#85](https://github.com/globaldtsols/agentstack/issues/85) | 認証ハードニング（パスワードローテーション・セッション即時失効・有効期限切れ自動ログアウト・MFA 代替。#48 の射程外項目の受け皿。2026-12-06 PO 方針決定済み・実装待ち。記録は Issue の決定コメント） |
-| [#94](https://github.com/globaldtsols/agentstack/issues/94) | 管理画面からの Strata エンドポイント・Cloudflare Access サービス トークン設定（#40 クローズ決定の PO 方針に基づく 2026-12-05 起票。PO が同日開発を指示済み・開発中。当面は環境変数設定） |
+| [#94](https://github.com/globaldtsols/agentstack/issues/94) | 管理画面からの Strata エンドポイント・Cloudflare Access サービス トークン設定（#40 クローズ決定の PO 方針に基づく 2026-12-05 起票。実装は PR #97・秘密値の Azure Key Vault 対応は PR #109 でマージ済み。OPEN 維持＝実環境検証と実運用設定） |
+| [#111](https://github.com/globaldtsols/agentstack/issues/111) | M2-H ゲート充足確認（R0 承認状況の最終確認・PH10 入口条件） |
+| [#112](https://github.com/globaldtsols/agentstack/issues/112) | Limited preview の範囲・対象ユーザー定義と公開計画の策定（G3 実施の前提） |
+| [#113](https://github.com/globaldtsols/agentstack/issues/113) | G3 出口項目の実環境実施と g3-evidence 記録補記（PO 作業） |
+| [#114](https://github.com/globaldtsols/agentstack/issues/114) | G3 残存リスク承認と G3 完了判定（PH10 完了扱い） |
+| [#115](https://github.com/globaldtsols/agentstack/issues/115) | P16/P19 判断提案の承認待ち（判断欄記入）と承認後反映 |
+| [#116](https://github.com/globaldtsols/agentstack/issues/116) | 承認 TTL（approval_ttl_minutes）の管理画面設定 UI |
+| [#117](https://github.com/globaldtsols/agentstack/issues/117) | G4（M4 運用採用）準備：先行フェーズ追加の CTO 承認と運用採用判断 |
+| [#118](https://github.com/globaldtsols/agentstack/issues/118) | レビューゲート繰り越し minor 事項的一括対応（rc-checklist-g4 §3） |
+| [#119](https://github.com/globaldtsols/agentstack/issues/119) | リリース工程トラッキング（G3 → G4 → 本番リリース） |
 
 ## 開発への参加
 
