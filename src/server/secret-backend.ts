@@ -42,6 +42,10 @@ export const createAzureKeyVaultProvider: SecretProviderFactory = async (env) =>
   };
 };
 
+// 空白のみの値は未設定とみなす（strataEnvFromProcessEnv の trim 意味と揃える）。
+const nonEmpty = (value?: string): string | undefined =>
+  value !== undefined && value.trim() !== '' ? value : undefined;
+
 // 起動時 API キー解決（worker/管理系起動の純粋部分。provider は注入可能でテストする）。
 // fail-closed 方針:
 // - db モード: stored ?? env の平文（従来動作）。
@@ -56,19 +60,21 @@ export async function resolveStartupApiKey(input: {
   env: Record<string, string | undefined>;
   providerFactory?: SecretProviderFactory;
 }): Promise<string | undefined> {
+  const storedApiKey = nonEmpty(input.storedApiKey);
+  const envApiKey = nonEmpty(input.envApiKey);
   if (input.backend === 'db') {
-    return input.storedApiKey ?? input.envApiKey;
+    return storedApiKey ?? envApiKey;
   }
-  const plaintextSource = input.storedApiKey !== undefined
+  const plaintextSource = storedApiKey !== undefined
     ? 'admin_settings の strata.api_key'
-    : input.envApiKey !== undefined ? 'AGENTSTACK_STRATA_API_KEY' : undefined;
+    : envApiKey !== undefined ? 'AGENTSTACK_STRATA_API_KEY' : undefined;
   if (plaintextSource !== undefined) {
     throw new Error(
       `AGENTSTACK_SECRET_BACKEND=azure-keyvault では平文 API キーを${plaintextSource}から使用できません。` +
       '秘密値は Key Vault に保管し、strata.api_key_secret_ref（または AGENTSTACK_STRATA_API_KEY_SECRET_REF）にシークレット名を設定してください。',
     );
   }
-  const secretRef = (input.storedSecretRef ?? input.envSecretRef ?? '').trim();
+  const secretRef = (nonEmpty(input.storedSecretRef) ?? nonEmpty(input.envSecretRef) ?? '').trim();
   if (secretRef === '') {
     throw new Error(
       'AGENTSTACK_SECRET_BACKEND=azure-keyvault では API キーのシークレット名（strata.api_key_secret_ref / AGENTSTACK_STRATA_API_KEY_SECRET_REF）が必須です。',

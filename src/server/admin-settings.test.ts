@@ -165,6 +165,27 @@ describe('apiKeySecretRef（Issue #94: Key Vault シークレット名）', () =
     expect(() => applyStrataSettingsPatch({}, { apiKey: 'plaintext' }, {}, {})).not.toThrow();
   });
 
+  it('blocks other updates while a plaintext row remains in azure-keyvault mode', () => {
+    const kvEnv = { AGENTSTACK_SECRET_BACKEND: 'azure-keyvault' };
+    // 既存の平文行を残したまま他フィールドだけ更新することは不可（422）。
+    expect(() => applyStrataSettingsPatch(
+      { apiKey: 'plaintext-row' }, { model: 'gpt-x' }, {}, kvEnv,
+    )).toThrow(ApiError);
+    // 平文行の削除（apiKey: null）は許可。
+    expect(() => applyStrataSettingsPatch(
+      { apiKey: 'plaintext-row' }, { apiKey: null }, {}, kvEnv,
+    )).not.toThrow();
+  });
+
+  it('validates apiKeySecretRef against Key Vault naming rules', () => {
+    // 不正名（英数・ハイフン以外／英数始まりでない／128 文字超）はスキーマで拒否（ルート層で 422）。
+    expect(strataSettingsPatchSchema.safeParse({ apiKeySecretRef: 'bad_name' }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ apiKeySecretRef: '-leading-hyphen' }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ apiKeySecretRef: 'x'.repeat(128) }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ apiKeySecretRef: 'strata-api-key-1' }).success).toBe(true);
+    expect(strataSettingsPatchSchema.safeParse({ apiKeySecretRef: null }).success).toBe(true);
+  });
+
   it('reports the secret backend and ref in status without exposing secrets', () => {
     const status = describeStrataSettings(
       { apiKeySecretRef: 'strata-api-key' },

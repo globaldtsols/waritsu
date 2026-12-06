@@ -161,7 +161,7 @@ export function AdminSettingsPanel() {
           <label className="field-label" htmlFor="admin-api-key-secret-ref">API キー シークレット名（Key Vault・現在: {fieldState('apiKeySecretRef')}{status?.apiKeySecretRef ? ` · ${status.apiKeySecretRef}` : ''}）</label>
           <input id="admin-api-key-secret-ref" className="textarea" value={apiKeySecretRef} onChange={(event) => setApiKeySecretRef(event.target.value)} placeholder={status?.fields.apiKeySecretRef?.configured ? '設定済み（変更する場合のみ入力）' : 'Key Vault のシークレット名（例: strata-api-key）'} autoComplete="off" />
           <p className="section-subtitle" style={{ margin: '4px 0 0' }}>
-            AGENTSTACK_SECRET_BACKEND=azure-keyvault の場合、driver 起動時にこのシークレット名で Key Vault から API キーを取得します。秘密値本体は DB に保存されません。
+            AGENTSTACK_SECRET_BACKEND=azure-keyvault の場合、driver 起動時にこのシークレット名で Key Vault から API キーを取得します（シークレット名は英数字とハイフンのみ・英字または数字で始まり最大 127 文字）。秘密値本体は DB に保存されません。
           </p>
         </div>
         <div>

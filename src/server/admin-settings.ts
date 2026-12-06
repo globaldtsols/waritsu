@@ -31,7 +31,8 @@ export const strataSettingsPatchSchema = z.object({
     'baseUrl must start with http:// or https://',
   ).nullish(),
   apiKey: z.string().trim().min(1).max(4096).nullish(),
-  apiKeySecretRef: z.string().trim().min(1).max(512).nullish(),
+  // Key Vault シークレット名の命名規則（英数・ハイフン・1〜127文字・英数始まり）で保存時ゲートする。
+  apiKeySecretRef: z.string().trim().min(1).max(127).regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/).nullish(),
   model: z.string().trim().min(1).max(256).nullish(),
   timeoutMs: z.number().int().positive().max(600_000).nullish(),
   accessClientId: z.string().trim().min(1).max(1024).nullish(),
@@ -171,11 +172,13 @@ export function applyStrataSettingsPatch(
   }
 
   // fail-closed（PO 決定 2026-12-06）: azure-keyvault バックエンドでは平文 API キーを
-  // DB に保存できない（秘密値は PaaS 側で管理。DB にはシークレット名のみ）。
-  if (secretBackendFromEnv(runtimeEnv) === 'azure-keyvault' && typeof patch.apiKey === 'string') {
+  // DB に残せない（秘密値は PaaS 側で管理。DB にはシークレット名のみ）。
+  // 新規 upsert だけでなく、既存の平文行を残したまま他フィールドだけ更新する
+  // 経路も拒否する（apiKey: null による削除は許可）。
+  if (secretBackendFromEnv(runtimeEnv) === 'azure-keyvault' && next.apiKey !== undefined) {
     throw new ApiError(
       422,
-      'AGENTSTACK_SECRET_BACKEND=azure-keyvault: plaintext strata.api_key cannot be stored; set apiKeySecretRef (Key Vault secret name) instead',
+      'AGENTSTACK_SECRET_BACKEND=azure-keyvault: plaintext strata.api_key cannot remain in the database; remove it (set apiKey to null or DELETE) and set apiKeySecretRef (Key Vault secret name) instead',
     );
   }
   return { upserts, removals, next: next as StoredStrataSettings };
