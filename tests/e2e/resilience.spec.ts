@@ -50,6 +50,8 @@ test('failed decision input survives closing and reopening the dialog', async ({
   // #54: ワーカーの resolved 遷移が UI の responding 描画より先に反映されると項目が
   // queue から消失し（element(s) not found）、無効ボタンが残らないため、
   // 「処理中」無効ボタンと queue からの消失のいずれかの終端を許容する。
+  // 不変条件: 判断送信後の最終状態は「終端状態への到達」（無効ボタン or queue 消失）のみを
+  // 主張する。中間状態（responding）は競合でスキップされ得るためあえて主張しない。
   await expect
     .poll(async () => {
       if ((await item.count()) === 0) return true;
