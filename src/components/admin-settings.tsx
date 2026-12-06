@@ -10,6 +10,8 @@ type SettingsStatus = {
   timeoutMs: number | null;
   model: string | null;
   baseUrl: string | null;
+  apiKeySecretRef: string | null;
+  secretBackend: 'db' | 'azure-keyvault';
   accessClientConfigured: boolean;
   accessClientPartial: boolean;
 };
@@ -30,6 +32,7 @@ export function AdminSettingsPanel() {
   const [model, setModel] = useState('');
   const [timeoutMs, setTimeoutMs] = useState('');
   const [apiKey, setApiKey] = useState('');
+  const [apiKeySecretRef, setApiKeySecretRef] = useState('');
   const [accessClientId, setAccessClientId] = useState('');
   const [accessClientSecret, setAccessClientSecret] = useState('');
 
@@ -61,11 +64,11 @@ export function AdminSettingsPanel() {
       if (!response.ok) throw new Error(body.error ?? '操作を受け付けられません');
       if (payload) {
         setStatus(body.settings as SettingsStatus);
-        setBaseUrl(''); setModel(''); setTimeoutMs(''); setApiKey('');
+        setBaseUrl(''); setModel(''); setTimeoutMs(''); setApiKey(''); setApiKeySecretRef('');
         setAccessClientId(''); setAccessClientSecret('');
         setMessage('設定を保存しました。Strata ランタイムの driver には再起動後に反映されます。');
       } else {
-        setBaseUrl(''); setModel(''); setTimeoutMs(''); setApiKey('');
+        setBaseUrl(''); setModel(''); setTimeoutMs(''); setApiKey(''); setApiKeySecretRef('');
         setAccessClientId(''); setAccessClientSecret('');
         setMessage('DB 保存設定をすべて削除しました。driver 起動時は環境変数が使われます。');
         await load();
@@ -96,6 +99,7 @@ export function AdminSettingsPanel() {
     if (model.trim()) patch.model = model.trim();
     if (timeout !== '') patch.timeoutMs = Number(timeout);
     if (apiKey.trim()) patch.apiKey = apiKey.trim();
+    if (apiKeySecretRef.trim()) patch.apiKeySecretRef = apiKeySecretRef.trim();
     if (accessClientId.trim() && accessClientSecret.trim()) {
       patch.accessClientId = accessClientId.trim();
       patch.accessClientSecret = accessClientSecret.trim();
@@ -126,7 +130,8 @@ export function AdminSettingsPanel() {
           <h2 className="section-title" id="admin-settings-heading"><ShieldCheck size={15} color="#176f5b" /> Strata エンドポイント設定</h2>
           <p className="section-subtitle">
             Issue #94。DB に保存した設定は Strata ランタイム driver 起動時に環境変数を上書きします。
-            秘密値は画面に表示・保存されません（送信後の再表示は不可）。（2026-11-28 決定: DB 平文保存、Key Vault 移行は後続課題）
+            秘密値は画面に表示・保存されません（送信後の再表示は不可）。
+            シークレットの保管先は環境変数 AGENTSTACK_SECRET_BACKEND で選択します（db=DB 平文・ローカル開発向け / azure-keyvault=秘密値は Key Vault 管理、DB にはシークレット名のみ保存）。
           </p>
         </div>
       </div>
@@ -149,8 +154,15 @@ export function AdminSettingsPanel() {
           <input id="admin-timeout" className="textarea" value={timeoutMs} onChange={(event) => setTimeoutMs(event.target.value)} placeholder="1〜600000 の整数（実効アテンプト期限に応じ上限が制限されます。変更する場合のみ入力）" inputMode="numeric" />
         </div>
         <div>
-          <label className="field-label" htmlFor="admin-api-key">API キー（現在: {fieldState('apiKey')}）</label>
+          <label className="field-label" htmlFor="admin-api-key">API キー（現在: {fieldState('apiKey')}{status?.secretBackend === 'azure-keyvault' ? ' · azure-keyvault バックエンドでは保存不可' : ''}）</label>
           <input id="admin-api-key" type="password" className="textarea" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={status?.fields.apiKey?.configured ? '設定済み（変更する場合のみ入力）' : 'API キーを入力'} autoComplete="off" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="admin-api-key-secret-ref">API キー シークレット名（Key Vault・現在: {fieldState('apiKeySecretRef')}{status?.apiKeySecretRef ? ` · ${status.apiKeySecretRef}` : ''}）</label>
+          <input id="admin-api-key-secret-ref" className="textarea" value={apiKeySecretRef} onChange={(event) => setApiKeySecretRef(event.target.value)} placeholder={status?.fields.apiKeySecretRef?.configured ? '設定済み（変更する場合のみ入力）' : 'Key Vault のシークレット名（例: strata-api-key）'} autoComplete="off" />
+          <p className="section-subtitle" style={{ margin: '4px 0 0' }}>
+            AGENTSTACK_SECRET_BACKEND=azure-keyvault の場合、driver 起動時にこのシークレット名で Key Vault から API キーを取得します（シークレット名は英数字とハイフンのみ・英字または数字で始まり最大 127 文字）。秘密値本体は DB に保存されません。
+          </p>
         </div>
         <div>
           <label className="field-label" htmlFor="admin-access-client-id">Cloudflare Access クライアント ID（現在: {fieldState('accessClientId')}）</label>

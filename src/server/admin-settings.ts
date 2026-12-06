@@ -5,11 +5,16 @@
 // 秘密値の取扱い: API/画面には値を返さず「設定済み」フラグと取得元のみ返す。
 import { z } from 'zod';
 import { ApiError } from './api';
+import { secretBackendFromEnv } from './secret-backend';
 import { testHooksEnabled } from './test-hooks';
 
 export const STRATA_SETTING_KEYS = {
   baseUrl: 'strata.base_url',
   apiKey: 'strata.api_key',
+  // Issue #94（PO 決定 2026-12-06）: Key Vault シークレット名（参照）。秘密値本体は
+  // AGENTSTACK_SECRET_BACKEND=azure-keyvault 時に Key Vault から取得する。
+  // ここにはシークレット名のみを保存し、秘密値は置かない。
+  apiKeySecretRef: 'strata.api_key_secret_ref',
   model: 'strata.model',
   timeoutMs: 'strata.timeout_ms',
   accessClientId: 'strata.access_client_id',
@@ -26,6 +31,8 @@ export const strataSettingsPatchSchema = z.object({
     'baseUrl must start with http:// or https://',
   ).nullish(),
   apiKey: z.string().trim().min(1).max(4096).nullish(),
+  // Key Vault シークレット名の命名規則（英数・ハイフン・1〜127文字・英数始まり）で保存時ゲートする。
+  apiKeySecretRef: z.string().trim().min(1).max(127).regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/).nullish(),
   model: z.string().trim().min(1).max(256).nullish(),
   timeoutMs: z.number().int().positive().max(600_000).nullish(),
   accessClientId: z.string().trim().min(1).max(1024).nullish(),
@@ -55,6 +62,7 @@ export function parseStoredSettings(rows: SettingRow[]): StoredStrataSettings {
 export type StrataEnvSettings = {
   baseUrl?: string;
   apiKey?: string;
+  apiKeySecretRef?: string;
   model?: string;
   timeoutMs?: number;
   accessClientId?: string;
@@ -85,6 +93,7 @@ export function mergeStrataSettings(stored: StoredStrataSettings, env: StrataEnv
   return {
     baseUrl: stored.baseUrl ?? env.baseUrl,
     apiKey: stored.apiKey ?? env.apiKey,
+    apiKeySecretRef: stored.apiKeySecretRef ?? env.apiKeySecretRef,
     model: stored.model ?? env.model,
     // 破損行（非正整数）は表示上 env へフォールバックする。worker 側は別関数で fail-fast。
     timeoutMs:
@@ -108,6 +117,7 @@ export function strataEnvFromProcessEnv(env: Record<string, string | undefined>)
   return {
     baseUrl: trim(env.AGENTSTACK_STRATA_BASE_URL),
     apiKey: trim(env.AGENTSTACK_STRATA_API_KEY),
+    apiKeySecretRef: trim(env.AGENTSTACK_STRATA_API_KEY_SECRET_REF),
     model: trim(env.AGENTSTACK_STRATA_MODEL),
     timeoutMs,
     accessClientId: trim(env.AGENTSTACK_STRATA_ACCESS_CLIENT_ID),
@@ -160,6 +170,17 @@ export function applyStrataSettingsPatch(
   if (Boolean(merged.accessClientId) !== Boolean(merged.accessClientSecret)) {
     throw new ApiError(422, 'strata.access_client_id and strata.access_client_secret must be set together');
   }
+
+  // fail-closed（PO 決定 2026-12-06）: azure-keyvault バックエンドでは平文 API キーを
+  // DB に残せない（秘密値は PaaS 側で管理。DB にはシークレット名のみ）。
+  // 新規 upsert だけでなく、既存の平文行を残したまま他フィールドだけ更新する
+  // 経路も拒否する（apiKey: null による削除は許可）。
+  if (secretBackendFromEnv(runtimeEnv) === 'azure-keyvault' && next.apiKey !== undefined) {
+    throw new ApiError(
+      422,
+      'AGENTSTACK_SECRET_BACKEND=azure-keyvault: plaintext strata.api_key cannot remain in the database; remove it (set apiKey to null or DELETE) and set apiKeySecretRef (Key Vault secret name) instead',
+    );
+  }
   return { upserts, removals, next: next as StoredStrataSettings };
 }
 
@@ -171,12 +192,19 @@ export type StrataSettingsStatus = {
   timeoutMs: number | null;
   model: string | null;
   baseUrl: string | null;
+  apiKeySecretRef: string | null;
+  secretBackend: 'db' | 'azure-keyvault';
   accessClientConfigured: boolean;
   accessClientPartial: boolean;
 };
 
 // 管理画面向けの状態。秘密値（apiKey / accessClientSecret）は値を返さずフラグのみ。
-export function describeStrataSettings(stored: StoredStrataSettings, env: StrataEnvSettings): StrataSettingsStatus {
+// apiKeySecretRef はシークレット名（参照）であり秘密値ではないため実値を返す。
+export function describeStrataSettings(
+  stored: StoredStrataSettings,
+  env: StrataEnvSettings,
+  runtimeEnv: Record<string, string | undefined> = {},
+): StrataSettingsStatus {
   const field = (name: keyof typeof STRATA_SETTING_KEYS): { configured: boolean; source: 'database' | 'environment' | 'unset' } => {
     if (stored[name] !== undefined) return { configured: true, source: 'database' };
     if (env[name] !== undefined) return { configured: true, source: 'environment' };
@@ -187,6 +215,7 @@ export function describeStrataSettings(stored: StoredStrataSettings, env: Strata
     fields: {
       baseUrl: field('baseUrl'),
       apiKey: field('apiKey'),
+      apiKeySecretRef: field('apiKeySecretRef'),
       model: field('model'),
       timeoutMs: field('timeoutMs'),
       accessClientId: field('accessClientId'),
@@ -195,6 +224,8 @@ export function describeStrataSettings(stored: StoredStrataSettings, env: Strata
     timeoutMs: merged.timeoutMs ?? null,
     model: merged.model ?? null,
     baseUrl: merged.baseUrl ?? null,
+    apiKeySecretRef: merged.apiKeySecretRef ?? null,
+    secretBackend: secretBackendFromEnv(runtimeEnv),
     accessClientConfigured: Boolean(merged.accessClientId) && Boolean(merged.accessClientSecret),
     accessClientPartial: Boolean(merged.accessClientId) !== Boolean(merged.accessClientSecret),
   };

@@ -142,6 +142,67 @@ describe('describeStrataSettings', () => {
     expect(Object.keys(status.fields)).toHaveLength(Object.keys(STRATA_SETTING_KEYS).length);
   });
 });
+describe('apiKeySecretRef（Issue #94: Key Vault シークレット名）', () => {
+  it('parses and merges per key (DB overrides env)', () => {
+    const stored = parseStoredSettings([{ setting_key: 'strata.api_key_secret_ref', setting_value: 'strata-api-key' }]);
+    expect(stored.apiKeySecretRef).toBe('strata-api-key');
+    const merged = mergeStrataSettings(
+      { apiKeySecretRef: 'db-ref' },
+      { apiKeySecretRef: 'env-ref' },
+    );
+    expect(merged.apiKeySecretRef).toBe('db-ref');
+    expect(strataEnvFromProcessEnv({ AGENTSTACK_STRATA_API_KEY_SECRET_REF: ' env-ref ' }).apiKeySecretRef).toBe('env-ref');
+  });
+
+  it('rejects plaintext apiKey with 422 when backend is azure-keyvault', () => {
+    expect(() => applyStrataSettingsPatch(
+      {}, { apiKey: 'plaintext' }, {}, { AGENTSTACK_SECRET_BACKEND: 'azure-keyvault' },
+    )).toThrow(ApiError);
+    // シークレット名の保存は許容。db バックエンドでは平文も従来どおり許容。
+    expect(() => applyStrataSettingsPatch(
+      {}, { apiKeySecretRef: 'strata-api-key' }, {}, { AGENTSTACK_SECRET_BACKEND: 'azure-keyvault' },
+    )).not.toThrow();
+    expect(() => applyStrataSettingsPatch({}, { apiKey: 'plaintext' }, {}, {})).not.toThrow();
+  });
+
+  it('blocks other updates while a plaintext row remains in azure-keyvault mode', () => {
+    const kvEnv = { AGENTSTACK_SECRET_BACKEND: 'azure-keyvault' };
+    // 既存の平文行を残したまま他フィールドだけ更新することは不可（422）。
+    expect(() => applyStrataSettingsPatch(
+      { apiKey: 'plaintext-row' }, { model: 'gpt-x' }, {}, kvEnv,
+    )).toThrow(ApiError);
+    // 平文行の削除（apiKey: null）は許可。
+    expect(() => applyStrataSettingsPatch(
+      { apiKey: 'plaintext-row' }, { apiKey: null }, {}, kvEnv,
+    )).not.toThrow();
+  });
+
+  it('validates apiKeySecretRef against Key Vault naming rules', () => {
+    // 不正名（英数・ハイフン以外／英数始まりでない／128 文字超）はスキーマで拒否（ルート層で 422）。
+    expect(strataSettingsPatchSchema.safeParse({ apiKeySecretRef: 'bad_name' }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ apiKeySecretRef: '-leading-hyphen' }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ apiKeySecretRef: 'x'.repeat(128) }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ apiKeySecretRef: 'strata-api-key-1' }).success).toBe(true);
+    expect(strataSettingsPatchSchema.safeParse({ apiKeySecretRef: null }).success).toBe(true);
+  });
+
+  it('reports the secret backend and ref in status without exposing secrets', () => {
+    const status = describeStrataSettings(
+      { apiKeySecretRef: 'strata-api-key' },
+      {},
+      { AGENTSTACK_SECRET_BACKEND: 'azure-keyvault' },
+    );
+    expect(status.secretBackend).toBe('azure-keyvault');
+    expect(status.apiKeySecretRef).toBe('strata-api-key');
+    expect(status.fields.apiKeySecretRef).toEqual({ configured: true, source: 'database' });
+    expect(describeStrataSettings({}, {}).secretBackend).toBe('db');
+  });
+
+  it('fails fast on an unknown secret backend when describing status', () => {
+    expect(() => describeStrataSettings({}, {}, { AGENTSTACK_SECRET_BACKEND: 'vault' })).toThrow(/must be one of/);
+  });
+});
+
 describe('strataTimeoutUpperBoundMs / §8-4 制約（レビュー指摘対応）', () => {
   it('defaults to floor((150000-30000)/4)=30000 with the default attempt deadline', () => {
     expect(strataTimeoutUpperBoundMs({})).toBe(30_000);

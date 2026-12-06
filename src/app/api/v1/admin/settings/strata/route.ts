@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     await ensureDatabase();
     const stored = await withTransaction(async (client) => readStored(client));
     // env は同一ホストの worker と共有するため、取得元の表示にも反映する。
-    return NextResponse.json({ settings: describeStrataSettings(stored, strataEnvFromProcessEnv(process.env)) });
+    return NextResponse.json({ settings: describeStrataSettings(stored, strataEnvFromProcessEnv(process.env), process.env) });
   } catch (error) {
     return errorResponse(error, 'Strata settings unavailable');
   }
@@ -68,9 +68,9 @@ export async function PUT(request: Request) {
       await audit(client, actor, 'admin_strata_settings_updated', 'strata', {
         updatedKeys: upserts.map((entry) => entry.key),
         removedKeys: removals,
-        status: describeStrataSettings(next, env),
+        status: describeStrataSettings(next, env, process.env),
       });
-      return describeStrataSettings(next, env);
+      return describeStrataSettings(next, env, process.env);
     });
     return NextResponse.json({ settings });
   } catch (error) {
