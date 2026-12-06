@@ -32,7 +32,7 @@
 - `origin/main` の内容: 管理画面からの Strata エンドポイント設定（Issue #94: approver 限定の「管理」メニュー・DB `admin_settings` 永続化・worker 起動時上書き・§8-4 保存時検証）と、それに追随する記録（要件 §5.6・設計 §7・措辞是正）がマージ済み。マージ記録（コミット SHA・マージ時刻・CI 状態）の正本は PR 一覧と git 履歴で、本書には記録しない（2026-12-05 規則更新）。
 - **実装完了（2026-12-05）**: Issue #69（クラウド LLM 月次予算: `cost_jpy` 台帳・UTC 暦月窓・既定 100,000 円・`admin_settings` での上限変更・warn→allow/d）・Issue #81（P12 承認期限: `approval_ttl_minutes`・migration 014）はいずれもレビューゲート指摘ゼロ APPROVE＋CI green でマージ済み（記録の正本は PR 本文と git 履歴）。予算超過警告 open/blocked 中は判断系以外の command を claim しない除外を worker 実装済み。TTL・予算上限の管理画面設定 UI は実装済み（#69 は Budget パネル、TTL 設定 UI の追加は別 Issue 予定・未起票）。
 - **G4 判断材料**: [rc-checklist-g4.md](rc-checklist-g4.md) を新設（RC 時点の状態概要・人間ゲート一覧・受け入れ済み繰り越し minor・運用 notes・検証ベースライン）。G4 本体（M4 運用採用判断）は未着手・人間判断。
-- **完了（2026-12-06）**: Issue #48 の設計提案 v0（単一最上位ロール・Entra ID ゲートウェイ・provider 許可リスト fail-closed）が PO 承認済み。Entra ID 設定手順を [runbook-idp-setup.md](runbook-idp-setup.md) として新規作成（依頼人指示・Entra ID でまとめる）。次作業は Phase 1 実装（承認記録は Issue #48 コメント）。
+- **完了（2026-12-06）**: Issue #48 の設計提案 v0（単一最上位ロール・Entra ID ゲートウェイ・provider 許可リスト fail-closed）が PO 承認済み。Entra ID 設定手順を [runbook-idp-setup.md](runbook-idp-setup.md) として新規作成（依頼人指示・Entra ID でまとめる）。次作業は Phase 1 実装（承認記録は Issue #48 の承認記録コメント 7453051866）。
 - **完了（実装・統合まで）**: Issue #94 の管理画面設定は PR #97 でマージ済み。approver ロールがダッシュボードの「管理」メニューから Strata エンドポイント（base URL / API キー / モデル / タイムアウト / Access サービスートークン）を設定できる。設定は `admin_settings` テーブル（migration 013）へ永続化され、ワーカー起動時に環境変数をキー単位で上書きする（反映はワーカー次回起動時）。DB 内の秘密値は平文保持で、Key Vault 等による保管強化は後続課題（2026-11-28 技術判断の射程）。実運用への反映は依頼人 TODO #1（トークン発行と管理画面での設定）。
 - ローカル検証環境（Windows worktree）: ポータブル Node.js v24.23.0（`%TEMP%\node-portable\node-v24.23.0-win-x64`。shell 呼び出しごとに `$env:Path` 先頭へ追加）。検証スクリプトは `--env-file=.env.local` が必要（ローカル `.env.local` にダミー `DATABASE_URL` を置く。コミットしない）。
 
@@ -59,7 +59,7 @@
 | G3 | **進行中** | 実環境実施と g3-evidence 記録は PO 側で継続（#40 後続処理）。管理画面設定（#94）は実装済み（PR #97）、実運用への反映待ち |
 | G4 | 未着手 | PH10 出口以降。判断材料は [rc-checklist-g4.md](rc-checklist-g4.md)（M4 運用採用判断は人間・先行のフェーズ追加は CTO 承認制） |
 
-### 残課題（OPEN・2026-12-05 時点）
+### 残課題（OPEN・2026-12-06 時点）
 
 詳細は GitHub Issue が正本。クローズ分の履歴は[アーカイブ](development-progress-history.md)「残課題の所在（履歴）」表。
 
@@ -75,7 +75,7 @@
 
 | 日付 | 決定 | 詳細の所在 |
 |---|---|---|
-| 2026-12-06 | #48 設計提案 v0 を PO 承認（3 点一括）。Entra ID 設定手順は別文書化（runbook-idp-setup.md）。対象グループ `RMG_Waritsu_admin`・識別子 UPN・preview 期間「当分の間」（依頼人指定） | Issue #48 承認記録コメント・design.md §7 |
+| 2026-12-06 | #48 設計提案 v0 を PO 承認（3 点一括）。Entra ID 設定手順は別文書化（runbook-idp-setup.md）。対象グループ `RMG_Waritsu_admin`・識別子 UPN・preview 期間「当分の間」（依頼人指定） | Issue #48 承認記録コメント 7453051866（原文転記）・design.md §7 |
 | 2026-12-05 | Issue #40 クローズ: エンドポイント設定は管理画面方式（#94）、実環境実施は PO 側担当・立会い不要 | Issue #40 コメント 7433204674（原文転記） |
 | 2026-12-05 | 管理画面（#94）の開発指示。管理者＝approver ロール | Issue #94・本書「依頼人の TODO」 |
 | 2026-12-05 | 恒久指示: レビューゲート APPROVE＋CI green で PR をマージ | アーカイブ第28弾 |

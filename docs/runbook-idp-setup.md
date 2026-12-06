@@ -1,6 +1,6 @@
 # Runbook: IdP（Entra ID）設定手順（Issue #48 Phase 1）
 
-作成日: 2026-12-06。根拠: 承認済み設計（[design.md](design.md) §7 の 2026-12-06 項・Issue #48 承認記録コメント）。
+作成日: 2026-12-06。根拠: 承認済み設計（[design.md](design.md) §7 の 2026-12-06 項・Issue #48 承認記録コメント 7453051866）。
 対象: Phase 1（単一最上位ロール・Entra ID を OIDC ゲートウェイとする方式 (a)）。
 
 > **注意**: AgentStack 側の OIDC 検証・マッピング台帳・provider 許可リストは**未実装**（Phase 1 実装待ち）のため、本手順の「AgentStack 側」は実装完了まで参考情報。Entra ID 側の手順は先行して準備できる。
@@ -25,7 +25,7 @@
    - 認証: Web（redirect URI は AgentStack の OIDC callback。実装完了時に確定）。
    - トークンVersion: 2.0（ID トークン使用）。
 5. **groups claim の発行**: App registration の manifest（または Token configuration）で ID トークンへグループ claim を optional 追加し、グループの識別子（ID / UPN・name）を含めるよう設定する。依頼人指定では識別子に UPN を使う。
-6. **条件付きアクセス・MFA**: Entra 側ポリシーで Multi-factor Authentication／条件付きアクセスを有効化するのが既定方針（エージェントは IdP 設定を代行しない。実施は依頼人・IdP 管理者）。
+6. **条件付きアクセス・MFA**: Entra 側ポリシーで Multi-factor Authentication／条件付きアクセスの導入は推奨とする（認証ハードニング方針そのものの決定は未済で、MFA 代替等を含む方針決定は Issue #85 で追跡。エージェントは IdP 設定を代行しない。実施は依頼人・IdP 管理者）。
 
 ## 2. AgentStack 側（Phase 1 実装完了後に適用）
 
