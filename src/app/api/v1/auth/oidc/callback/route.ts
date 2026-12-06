@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server';
 import { ApiError, audit, errorResponse } from '@/server/api';
 import {
   cookieValueOf,
+  issueSession,
   sessionCookie,
-  signSession,
   type LocalActor,
 } from '@/server/auth';
 import { ensureDatabase, withTransaction } from '@/server/db';
+import { registerSession } from '@/server/session-registry';
 import { exchangeCodeForIdentity, OidcVerificationError, unsealFlowState } from '@/server/oidc';
 import { OIDC_FLOW_COOKIE_NAME } from '../start/route';
 
@@ -52,6 +53,22 @@ export async function GET(request: Request) {
       role: mappedRole,
       idpGroups: identity.groups,
     };
+    // #85: サーバー側セッションレジストリへ登録（fail-closed: 登録失敗＝ログイン失敗）。
+    const issued = issueSession(actor);
+    try {
+      await ensureDatabase();
+      await registerSession({
+        sid: issued.sid,
+        userId: actor.id,
+        role: actor.role,
+        authMethod: 'oidc',
+        userAgent: request.headers.get('user-agent'),
+        expiresAt: issued.expiresAt,
+      });
+    } catch (error) {
+      console.error('[auth] session registration failed', { message: String(error) });
+      throw new ApiError(503, 'Sign-in is temporarily unavailable');
+    }
     try {
       await ensureDatabase();
       await withTransaction((client) =>
@@ -67,7 +84,7 @@ export async function GET(request: Request) {
     }
 
     const response = NextResponse.redirect(new URL('/', request.url).toString(), 302);
-    response.headers.append('Set-Cookie', sessionCookie(signSession(actor)));
+    response.headers.append('Set-Cookie', sessionCookie(issued.token));
     response.headers.append('Set-Cookie', clearFlowCookie());
     return response;
   } catch (error) {

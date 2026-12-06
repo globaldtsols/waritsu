@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { base32Decode, verifyTotpCode } from './totp';
 
 export type LocalActor = {
   id: string;
@@ -29,6 +30,31 @@ export function adminUsername(): string {
 
 export function adminAccountConfigured(): boolean {
   return Boolean(process.env.AGENTSTACK_ADMIN_PASSWORD_HASH?.trim());
+}
+
+// #85（PO 決定④: MFA 必須）: カスタム認証の TOTP シークレット（base32）。
+// 未設定・不正なシークレットは「未設定」として扱い、緊急ログインを 503 で拒否する（fail-closed）。
+export function adminTotpSecret(): string | undefined {
+  const secret = process.env.AGENTSTACK_ADMIN_TOTP_SECRET?.trim();
+  return secret || undefined;
+}
+
+export function adminMfaConfigured(): boolean {
+  const secret = adminTotpSecret();
+  if (!secret) return false;
+  try {
+    base32Decode(secret);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// #85: 管理者アカウントの TOTP コード検証。シークレット未設定・不正時は false（fail-closed）。
+export function verifyTotpCodeForAdmin(code: string): boolean {
+  const secret = adminTotpSecret();
+  if (!secret) return false;
+  return verifyTotpCode(secret, code);
 }
 
 /**
@@ -105,16 +131,36 @@ function sign(payload: string, secret: string): string {
   return createHmac('sha256', secret).update(payload).digest('base64url');
 }
 
-export function signSession(actor: LocalActor, maxAgeMs = SESSION_MAX_AGE_MS): string {
+export type IssuedSession = { token: string; sid: string; expiresAt: number };
+
+// #85: ランダム sid 付きトークンを発行し、レジストリ登録に必要な情報を返す。
+// ログイン経路（緊急・OIDC）は sid を auth_sessions に登録し、登録失敗時は
+// ログイン失敗として扱う（fail-closed: 失効管理の裏取りができないセッションを許可しない）。
+export function issueSession(actor: LocalActor, maxAgeMs = SESSION_MAX_AGE_MS): IssuedSession {
   const secret = sessionSecret();
   if (!secret) throw new AuthenticationError('AGENTSTACK_SESSION_SECRET is not configured');
-  const payloadObject: Record<string, unknown> = { uid: actor.id, role: actor.role, exp: Date.now() + maxAgeMs };
+  const sid = randomBytes(16).toString('hex');
+  const expiresAt = Date.now() + maxAgeMs;
+  const payloadObject: Record<string, unknown> = { uid: actor.id, role: actor.role, exp: expiresAt, sid };
   if (actor.idpGroups !== undefined) payloadObject.g = actor.idpGroups;
   const payload = Buffer.from(JSON.stringify(payloadObject)).toString('base64url');
-  return `${TOKEN_PREFIX}.${payload}.${sign(payload, secret)}`;
+  return { token: `${TOKEN_PREFIX}.${payload}.${sign(payload, secret)}`, sid, expiresAt };
 }
 
-export function verifySessionToken(token: string | undefined | null): LocalActor | null {
+export function signSession(actor: LocalActor, maxAgeMs = SESSION_MAX_AGE_MS): string {
+  return issueSession(actor, maxAgeMs).token;
+}
+
+export type SessionTokenDetails = {
+  actor: LocalActor;
+  /** #85: トークン内のレジストリ sid。 legacy トークンでは undefined。 */
+  sid: string | undefined;
+  expiresAt: number;
+};
+
+// 署名・期限・role・ペイロード形の完全検証。sid（#85）が有れば返す。
+// 呼び出し側: proxy は sid 缺失を失効扱い（fail-closed）、各ルートは actor のみを使う。
+export function sessionTokenDetails(token: string | undefined | null): SessionTokenDetails | null {
   if (!token) return null;
   const secret = sessionSecret();
   if (!secret) return null;
@@ -131,7 +177,7 @@ export function verifySessionToken(token: string | undefined | null): LocalActor
     return null;
   }
   if (typeof parsed !== 'object' || parsed === null) return null;
-  const record = parsed as { uid?: unknown; role?: unknown; exp?: unknown; g?: unknown };
+  const record = parsed as { uid?: unknown; role?: unknown; exp?: unknown; g?: unknown; sid?: unknown };
   if (typeof record.uid !== 'string' || typeof record.exp !== 'number' || record.exp <= Date.now()) return null;
   if (record.role !== 'operator' && record.role !== 'approver') return null;
   const actor: LocalActor = { id: record.uid, role: record.role };
@@ -147,7 +193,12 @@ export function verifySessionToken(token: string | undefined | null): LocalActor
     if (totalBytes > MAX_IDP_GROUPS_TOTAL_BYTES) return null;
     actor.idpGroups = record.g as string[];
   }
-  return actor;
+  const sid = typeof record.sid === 'string' && /^[0-9a-f]{32}$/.test(record.sid) ? record.sid : undefined;
+  return { actor, sid, expiresAt: record.exp };
+}
+
+export function verifySessionToken(token: string | undefined | null): LocalActor | null {
+  return sessionTokenDetails(token)?.actor ?? null;
 }
 
 // グループクレームの上限（#48）。値は llm-permissions.ts（sanitizeIdpGroups）も共有する。
