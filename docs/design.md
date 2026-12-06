@@ -596,7 +596,7 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 - **実行時**: provider 起動前に claim → ロール → 許可行の順で検証。拒否時は実行せず `llm_permission_denied`（新設監査イベント）を記録（actorId・provider・reason・traceId・roleSnapshotId）。
 - **PH7 ACL との統合**: 新 Permission（仮称 `llm:use`）を既存 Permission 体系へ追加。既存の ProviderAccess ポリシーの意味は変更しない。
 - **スナップショット整合**: タスク起動時にロール／provider 許可の version・digest を記録。実行中のマッピング変更は次起動から反映。
-- **出口条件**: 許可 group のログイン→UC 実行成功／非許可 group・claim なしの拒否／許可行なし provider の拒否の E2E＋監査確認、権限なし provider 起動拒否の契約試験セル（#40 PASS⑤ 拡張）。出口条件中のロール×provider 許可マトリクスの PO 人間承認は、本項の PO 承認（2026-12-06・コメント 7453051866）でもって充足とみなす（初期マトリクスは mock／Strata の許可行明示登録のみで構成が単純なため）。
+- **出口条件**: 許可 group のログイン→UC 実行成功／非許可 group・claim なしの拒否／許可行なし provider の拒否の E2E＋監査確認、権限なし provider 起動拒否の契約試験セル（#40 PASS⑤ 拡張）、ロール×provider 許可マトリクスの PO 人間承認。マトリクスの PO 承認は承認記録コメント 7453051866 のとおり**未完の人間ゲート**として残る（初期マトリクスが mock／Strata の許可行のみでも、実装後に別途 PO 承認を要する。本設計承認はこれを含ない）。
 
 **依頼人が供給した設定情報（2026-12-06）:** 対象セキュリティグループ `RMG_Waritsu_admin`、識別子は UPN（依頼人指定）、Limited preview の期間は「当分の間」（終了日未定・決定時は別途更新）。IdP 設定詳細手順は別文書化（PO 指示）→ [runbook-idp-setup.md](runbook-idp-setup.md)。
 
