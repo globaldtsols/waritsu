@@ -75,7 +75,7 @@
 
 | 日付 | 決定 | 詳細の所在 |
 |---|---|---|
-| 2026-12-06 | ローカル管理者ログインを正式な緊急ログイン（break-glass・#106）へ正式化。`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` 既定 off | Issue #106・runbook-idp-setup.md §3・design.md §7 |
+| 2026-12-06 | ローカル管理者ログインを正式な緊急ログイン（break-glass・#106）へ正式化。`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` 既定 off | Issue #106 本文（PO 決定の原文転記）・runbook-idp-setup.md §3・design.md §7 |
 | 2026-12-06 | ロール×provider 許可マトリクスを PO 承認（初期マトリクス・#48 クローズ） | Issue #48 コメント 7455405312 |
 | 2026-12-06 | 秘密値の保管先を DB 平文からシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）へ変更。タイムアウト制約と保存後非再表示は承認 | Issue #94 決定コメント 7453917451（原文転記）・design.md §7 |
 | 2026-12-06 | 認証ハードニング方針: ローテーション不採用・セッション即時失効 UI・自動ログアウト・カスタム認証 MFA 必須 | Issue #85 決定コメント 7453916312（原文転記）・design.md §7 |

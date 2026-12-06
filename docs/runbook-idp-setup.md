@@ -57,8 +57,9 @@ IdP（Entra ID）が使用できず通常経路でログインできない場合
 1. **事前準備（平常時に一度だけ）**: `npm run auth:generate -- <username>` で認証情報を生成し、シークレットストア（本番は Key Vault 等）へ `AGENTSTACK_ADMIN_USERNAME`・`AGENTSTACK_ADMIN_PASSWORD_HASH`・`AGENTSTACK_SESSION_SECRET` を保管する。平文パスワードは当方で密に保管する（リポジトリ・DB には置かない）。
 2. **有効化（緊急時に）**: `AGENTSTACK_EMERGENCY_LOGIN_ENABLED=true` を設定してアプリを再起動する。フラグが `true`（前後空白・大文字小文字を区別しない）の場合のみログインが受理される。未設定・`true` 以外は 503（fail-closed）。
 3. **使用**: `POST /api/v1/auth/login`（username/password）でログインする。成败は監査イベント `auth.login` / `auth.login_failed` に `emergency: true` が付いて記録される（`GET /api/v1/audit-events` で確認可能）。同一 IP・ユーザー名の失敗は 15 分間に 5 回でブロック（429）。
-4. **監査確認（使用後）**: `auth.login`（`emergency: true`）の記録、発行者・日時・後続操作を確認する。不要なセッションがあれば管理者 UI のセッション管理から即時失効する。
-5. **無効化（作業後・至急）**: `AGENTSTACK_EMERGENCY_LOGIN_ENABLED` を未設定（または `true` 以外）に戻して再起動する。フラグは無効化済み新規ログインのゲートにのみ作用し、発行済みセッション（既定12時間）は失効しないため、手順 4 のセッション失効もあわせて実施する。
+4. **監査確認（使用後）**: `auth.login`（`emergency: true`）の記録、発行者・日時・後続操作を確認する。
+5. **無効化（作業後・至急）**: `AGENTSTACK_EMERGENCY_LOGIN_ENABLED` を未設定（または `true` 以外）に戻して再起動する。フラグは無効化済み新規ログインのゲートにのみ作用し、発行済みセッション（既定12時間）は失効しない。
+   - **発行済みセッションの失効について**: セッションの個別即時失効 UI／API は未実装（#85 で追跡）のため、現状は次のいずれかで対応する。(a) セッション TTL（既定12時間）を待つ。(b) `AGENTSTACK_SESSION_SECRET` をローテーションしてアプリを再起動する（全署名 Cookie — OIDC セッションを含む — を一括無効化し、全ユーザーの再ログインを伴う）。
 
 ## 4. 運用 notes
 

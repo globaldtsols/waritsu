@@ -16,7 +16,7 @@ const TOKEN_PREFIX = 'as1';
 // ---- ローカル管理者アカウント（#106: IdP 障害時の緊急ログイン・break-glass） ----
 // IdP が使用できない状況での単独ログインを想定する正式な緊急経路。
 // 平常時は AGENTSTACK_EMERGENCY_LOGIN_ENABLED を無効（未設定）にし、fail-closed を保つ。
-// パスワードはハッシュのみ保持する。生成: npm run auth:generate-admin-password
+// パスワードはハッシュのみ保持する。生成: npm run auth:generate
 
 const SCRYPT_COST = 16384;
 const SCRYPT_BLOCK_SIZE = 8;
