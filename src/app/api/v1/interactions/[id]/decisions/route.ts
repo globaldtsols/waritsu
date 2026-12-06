@@ -4,7 +4,7 @@ import { decisionSchema } from '@/contracts/interactions';
 import { getLocalActor } from '@/server/auth';
 import { ApiError, errorResponse } from '@/server/api';
 import { ensureDatabase, withTransaction } from '@/server/db';
-import { resolveApprovalTtlMinutes } from '@/domain/approval-ttl';
+import { APPROVAL_TTL_SETTING_KEY, resolveEffectiveApprovalTtlMinutes } from '@/server/ttl-settings';
 
 export const runtime = 'nodejs';
 
@@ -75,9 +75,14 @@ export async function POST(
       let approvalTtlMinutes: number | null = null;
       let approvalExpiresAt: Date | null = null;
       if (toolCall.rowCount) {
-        // Issue #81（P12）: 承認失効は「決定時点＋ピン中定義版の TTL（既定 240 分）」。
-        // interaction の回答期限（提案時点＋TTL）とは別寿命にする。
-        approvalTtlMinutes = resolveApprovalTtlMinutes(current.approval_ttl_minutes);
+        // Issue #116: ワークスペース オーバーライド（admin_settings 'approval.ttl_minutes'）を
+        // 優先し、行がなければ Issue #81（P12）どおり「決定時点＋ピン中定義版の TTL
+        // （既定 240 分）」。interaction の回答期限（提案時点＋TTL）とは別寿命にする。
+        const ttlSetting = await client.query('SELECT setting_value FROM admin_settings WHERE setting_key = $1', [APPROVAL_TTL_SETTING_KEY]);
+        approvalTtlMinutes = resolveEffectiveApprovalTtlMinutes(
+          ttlSetting.rowCount ? String(ttlSetting.rows[0].setting_value) : undefined,
+          current.approval_ttl_minutes,
+        );
         const inserted = await client.query(
           `INSERT INTO tool_approvals (id, tool_call_id, interaction_id, action_digest, decision, human_actor_id, expires_at)
            VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp() + make_interval(mins => $7::int))

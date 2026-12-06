@@ -7,8 +7,8 @@ import type { PoolClient } from 'pg';
 import { capabilityEnabled } from '../contracts/agent-adapter';
 import { mockTicketUpdateSchema } from '../contracts/workflow';
 import { actionDigest } from './action-digest';
-import { resolveApprovalTtlMinutes } from './approval-ttl';
 import { ApiError, audit } from '../server/api';
+import { APPROVAL_TTL_SETTING_KEY, resolveEffectiveApprovalTtlMinutes } from '../server/ttl-settings';
 import { testHooksEnabled } from '../server/test-hooks';
 
 const argumentSchemas = { mock_ticket_update: mockTicketUpdateSchema } as const;
@@ -80,11 +80,14 @@ export async function proposeToolCallLocked(
   const digest = actionDigest(body.toolName, Number(tool.rows[0].version), args.data);
   const toolCallId = `toolcall-${randomUUID()}`;
   const interactionId = `request-tool-${randomUUID()}`;
-  // Issue #81（P12）: 失効はピン中定義版の TTL（既定 240 分）で DB 時計基準に算出する。
+  // Issue #116: ワークスペース オーバーライド（admin_settings 'approval.ttl_minutes'）を
+  // 優先し、行がなければ Issue #81（P12）どおりピン中定義版の TTL（既定 240 分）で
+  // DB 時計基準に算出する。
+  const ttlSetting = await client.query('SELECT setting_value FROM admin_settings WHERE setting_key = $1', [APPROVAL_TTL_SETTING_KEY]);
   await client.query(
     `INSERT INTO interaction_requests (id, session_id, kind, title, prompt, options, state, version, expires_at)
      VALUES ($1, $2, 'permission', 'Tool実行の承認', $3, '["許可する", "拒否する"]'::jsonb, 'open', 1, clock_timestamp() + make_interval(mins => $4::int))`,
-    [interactionId, sessionId, `${body.toolName}: ${args.data.ticketId} を ${args.data.status} に更新${args.data.comment ? `（${args.data.comment}）` : ''}。操作digest ${digest.slice(0, 12)}`, resolveApprovalTtlMinutes(current.approval_ttl_minutes)],
+    [interactionId, sessionId, `${body.toolName}: ${args.data.ticketId} を ${args.data.status} に更新${args.data.comment ? `（${args.data.comment}）` : ''}。操作digest ${digest.slice(0, 12)}`, resolveEffectiveApprovalTtlMinutes(ttlSetting.rowCount ? String(ttlSetting.rows[0].setting_value) : undefined, current.approval_ttl_minutes)],
   );
   await client.query(
     `INSERT INTO tool_calls (id, session_id, tool_name, arguments, action_digest, interaction_id, fault_injection, state)

@@ -33,7 +33,7 @@
 ### 現在地
 
 - `origin/main` の内容: 管理画面からの Strata エンドポイント設定（Issue #94: approver 限定の「管理」メニュー・DB `admin_settings` 永続化・worker 起動時上書き・§8-4 保存時検証）と、それに追随する記録（要件 §5.6・設計 §7・措辞是正）がマージ済み。マージ記録（コミット SHA・マージ時刻・CI 状態）の正本は PR 一覧と git 履歴で、本書には記録しない（2026-12-05 規則更新）。
-- **実装完了（2026-12-05）**: Issue #69（クラウド LLM 月次予算: `cost_jpy` 台帳・UTC 暦月窓・既定 100,000 円・`admin_settings` での上限変更・warn→allow/d）・Issue #81（P12 承認期限: `approval_ttl_minutes`・migration 014）はいずれもレビューゲート指摘ゼロ APPROVE＋CI green でマージ済み（記録の正本は PR 本文と git 履歴）。予算超過警告 open/blocked 中は判断系以外の command を claim しない除外を worker 実装済み。TTL・予算上限の管理画面設定 UI は実装済み（#69 は Budget パネル、TTL 設定 UI は Issue #116 で追跡）。
+- **実装完了（2026-12-05）**: Issue #69（クラウド LLM 月次予算: `cost_jpy` 台帳・UTC 暦月窓・既定 100,000 円・`admin_settings` での上限変更・warn→allow/d）・Issue #81（P12 承認期限: `approval_ttl_minutes`・migration 014）はいずれもレビューゲート指摘ゼロ APPROVE＋CI green でマージ済み（記録の正本は PR 本文と git 履歴）。予算超過警告 open/blocked 中は判断系以外の command を claim しない除外を worker 実装済み。TTL・予算上限の管理画面設定 UI は実装済み（#69 は Budget パネル、TTL 設定 UI は #116 で実装・PR 待ち）。
 - **G4 判断材料**: [rc-checklist-g4.md](rc-checklist-g4.md) を新設（RC 時点の状態概要・人間ゲート一覧・受け入れ済み繰り越し minor・運用 notes・検証ベースライン）。G4 本体（M4 運用採用判断）は未着手・人間判断。
 - **完了（2026-12-06）**: Issue #48（IdP グループ→ロール→LLM 利用許可マッピング・Phase 1）は PO 承認済み（設計 v0: 承認記録コメント 7453051866）→ 実装マージ済み（PR #105・migration 016・OIDC コールバック・管理 API・起動時 fail-closed 検証・E2E）→ ロール×provider 許可マトリクス PO 承認済み（コメント 7455405312）→ **クローズ済み**。設定手順は [runbook-idp-setup.md](runbook-idp-setup.md)。
 - **完了（2026-12-06）**: Issue #106——PR #51 の管理者ログインを「暫定（過渡措置）」から**正式な緊急ログイン（break-glass）**へ正式化（PO 決定: IdP 障害時の単独ログインを想定）。`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` フラグ（既定 off・fail-closed）でのみ有効、監査に `emergency: true` を付与。手順は runbook-idp-setup.md §3。
@@ -79,7 +79,7 @@
 | #113 | G3 出口項目の実環境実施と g3-evidence 記録補記（PO 作業・Issue #40 後続の受け皿） | PH10（G3） |
 | #114 | G3 残存リスク承認と G3 完了判定（PH10 完了扱い・Issue #40 後続の受け皿） | PH10（G3） |
 | #115 | P16/P19 判断提案の承認待ち（判断欄記入）と承認後反映 | PH7 繰り越し |
-| #116 | 承認 TTL（approval_ttl_minutes）の管理画面設定 UI | PH10 繰り越し |
+| #116 | 承認 TTL（approval_ttl_minutes）の管理画面設定 UI。**実装済み（PR 待ち・2026-12-07）**: 管理画面上のワークスペース単位オーバーライド（`admin_settings['approval.ttl_minutes']`・行ありなら厳格検証でその値、行なしならピン中定義版 TTL にフォールバック。破損行は worker 起動時と消費経路で fail-fast）。オーバーライド優先順の妥当性は PO/CTO 確認待ち（Issue #116 コメント） | PH10 繰り越し |
 | #117 | G4（M4 運用採用）準備：先行フェーズ追加の CTO 承認と運用採用判断 | G4 |
 | #118 | レビューゲート繰り越し minor 事項的一括対応（rc-checklist-g4 §3） | G4 繰り越し |
 | #119 | リリース工程トラッキング（G3 → G4 → 本番リリース） | 全体 |

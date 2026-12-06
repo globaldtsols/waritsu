@@ -3,6 +3,7 @@ import { ensureDatabase, workerPool, withWorkerTransaction } from '../src/server
 import { killSwitchActive } from '../src/server/kill-switch';
 import { assertTestHooksAllowed, enabledHookNames, testHooksEnabled } from '../src/server/test-hooks';
 import { audit } from '../src/server/api';
+import { APPROVAL_TTL_SETTING_KEY, requireStoredApprovalTtlMinutes } from '../src/server/ttl-settings';
 import { enforceBudgetLimits, enforceUsageLimits, processOne } from './process';
 
 async function main() {
@@ -16,6 +17,12 @@ async function main() {
         { hooks: enabledHookNames(process.env) });
     });
   }
+  // Issue #116: admin_settings の承認 TTL 破損行は起動時 fail-fast（#69・#81 の既存方針と
+  // 整合: 破損行を黙ってフォールバックせず、起動時に顕在化させて起動前に気付けるようにする）。
+  await withWorkerTransaction(async (client) => {
+    const setting = await client.query('SELECT setting_value FROM admin_settings WHERE setting_key = $1', [APPROVAL_TTL_SETTING_KEY]);
+    if (setting.rowCount) requireStoredApprovalTtlMinutes(String(setting.rows[0].setting_value));
+  });
   const healthServer = createServer((request, response) => {
     if (request.url !== '/health') {
       response.writeHead(404).end();

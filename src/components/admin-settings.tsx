@@ -2,7 +2,7 @@
 
 // Issue #94（PO 指示）: 管理者（approver ロール）向けの Strata エンドポイント設定パネル。
 // 秘密値はサーバーから ever 取得しないため、入力欄は空欄＝変更なし、入力時のみ送信する。
-import { LoaderCircle, ShieldCheck, Wallet } from 'lucide-react';
+import { LoaderCircle, ShieldCheck, Timer, Wallet } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
 type SettingsStatus = {
@@ -290,6 +290,121 @@ export function AdminBudgetPanel() {
         <div className="manual-actions">
           <button className="button" disabled={busy} onClick={() => void save()}>予算を保存</button>
           <button className="button" disabled={busy} onClick={() => void reset()} title="DB 保存設定を削除し、既定値に戻します">既定値に戻す</button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// Issue #116: 承認 TTL パネル。
+// ワークスペース単位のオーバーライド（#81 承認値: 既定 240 分）。未設定時は
+// ピン中エージェント定義版の approval_ttl_minutes が使われる。
+type ApprovalTtlStatus = {
+  minutes: number;
+  source: 'database' | 'default';
+  minMinutes: number;
+  maxMinutes: number;
+  defaultMinutes: number;
+};
+
+export function AdminTtlPanel() {
+  const [status, setStatus] = useState<ApprovalTtlStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [ttlInput, setTtlInput] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const response = await fetch('/api/v1/admin/settings/ttl', { cache: 'no-store' });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? '設定を読み込めません');
+      setStatus(body.settings as ApprovalTtlStatus);
+      setError('');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '接続できません');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function save() {
+    // 厳格検証はサーバー側スキーマ（整数 1〜1440）と同じ基準でクライアントでも行う。
+    const value = ttlInput.trim();
+    if (!/^\d+$/.test(value) || Number(value) < (status?.minMinutes ?? 1) || Number(value) > (status?.maxMinutes ?? 1440)) {
+      setError(`承認 TTL は ${(status?.minMinutes ?? 1)}〜${(status?.maxMinutes ?? 1440)} 分の整数で指定してください。`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch('/api/v1/admin/settings/ttl', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approvalTtlMinutes: Number(value) }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? '操作を受け付けられません');
+      setStatus(body.settings as ApprovalTtlStatus);
+      setTtlInput('');
+      setMessage('承認 TTL を保存しました。今後の提案・判定から新しい TTL が使われます（発行済みの失効時刻は変わりません）。');
+      setError('');
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '操作に失敗しました');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reset() {
+    setBusy(true);
+    try {
+      const response = await fetch('/api/v1/admin/settings/ttl', { method: 'DELETE' });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? '操作を受け付けられません');
+      setTtlInput('');
+      setMessage('DB 保存のオーバーライドを削除し、定義版 TTL / 既定値に戻しました。');
+      setError('');
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '操作に失敗しました');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading && !status) {
+    return <div className="loading-state" role="status"><LoaderCircle size={19} className="spin" /> 設定を読み込んでいます…</div>;
+  }
+
+  return (
+    <section className="section" aria-labelledby="admin-ttl-heading">
+      <div className="section-heading">
+        <div>
+          <h2 className="section-title" id="admin-ttl-heading"><Timer size={15} color="#176f5b" /> 承認 TTL</h2>
+          <p className="section-subtitle">
+            Issue #116。Tool 実行承認の失効期限のワークスペース単位のオーバーライドです（#81: 既定 {status?.defaultMinutes ?? 240} 分）。
+            オーバーライド未設定のあいだはピン中エージェント定義版の TTL が使われます。
+          </p>
+        </div>
+      </div>
+      {error && <div className="error-banner" role="alert">{error}</div>}
+      {message && <div className="empty-state" role="status">{message}</div>}
+      <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
+        <p style={{ margin: 0 }}>
+          現在の TTL: <strong>{status?.minutes.toLocaleString('ja-JP')} 分</strong>
+          （取得元: {status?.source === 'database' ? 'DB（管理画面）' : `既定値 ${status?.defaultMinutes} 分（オーバーライドなし・定義版 TTL に従う）`}）
+        </p>
+        <div>
+          <label className="field-label" htmlFor="admin-ttl-minutes">新しい承認 TTL（分）</label>
+          <input id="admin-ttl-minutes" className="textarea" value={ttlInput} onChange={(event) => setTtlInput(event.target.value)} placeholder={`${status?.minMinutes ?? 1}〜${status?.maxMinutes ?? 1440} の整数（変更する場合のみ入力）`} inputMode="numeric" />
+        </div>
+        <div className="manual-actions">
+          <button className="button" disabled={busy} onClick={() => void save()}>TTL を保存</button>
+          <button className="button" disabled={busy} onClick={() => void reset()} title="DB 保存のオーバーライドを削除し、定義版 TTL / 既定値に戻します">既定値に戻す</button>
         </div>
       </div>
     </section>
