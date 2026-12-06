@@ -28,7 +28,7 @@
 | 2 | 2026-12-11 稼働条件実測の結果確認（PH8 完了扱い保留の解消） | Issue #68 |
 | 3 | G3 出口項目の実環境実施記録（対象版の契約試験・障害注入・Limited preview・rollback／kill switch）と g3-evidence 補記 | Issue #40 コメント・指示書 G3 行 |
 | 4 | 実施後の残存リスク承認（暫定 PO・CEO） | Issue #40 |
-| 5 | 認証ハードニング方針の決定 | Issue #85 |
+| 5 | ~~認証ハードニング方針の決定~~ **決定済み（2026-12-06・PO。記録は Issue #85 コメント 7453916312・design.md §7）**。残は実装タスク（PH・ゲート割当未定・CTO 承認制） | Issue #85 |
 | 6 | Cloudflare サービス トークン発行と管理画面での実運用設定（反映は Strata ワーカー次回起動時） | 進捗書「依頼人の TODO」#1 |
 | 7 | M4 運用採用判断そのもの（G4）と、先行するフェーズ追加の CTO 承認 | 指示書「Release Gate 対応」 |
 
@@ -49,7 +49,7 @@
 - **予算警告は永続除外**: `request-budget-month-*` 警告が open/responding の間、および deny 後の blocked 中は、判断系以外の command を claim しない（自動進行復帰の防止）。解除は人間の allow 判断または運用による session 解除操作が必要。
 - **計測前提（HR14-05）**: 当月の `cost_jpy` 記録が 0 件の間、「予算内」とは扱わない（強制しない）。プロバイダ単価の計測接続時にこの方針の再レビューが必要。
 - **設定の厳格検証**: `admin_settings` の予算上限は `/^\d+$/` 整数のみ受け入れる。DB 直編集の破損行は worker 起動時に fail-fast する。
-- **秘密値の保管**: `admin_settings` の秘密値（API キー・Access サービス トークン）は平文保持。Key Vault 等による保管強化は後続課題。
+- **秘密値の保管**: `admin_settings` の秘密値（API キー・Access サービス トークン）は現行 DB 平文保持。2026-12-06 PO 決定によりシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）への移行を確定（未実装・Issue #94 コメント 7453917451）。
 - **予算上限の変更**: 管理画面（approver ロール）から変更でき、変更は監査イベントとして記録される。
 
 ## 5. 検証ベースライン（RC 時点・実行済み）
