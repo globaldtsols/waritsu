@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getLocalActor } from '@/server/auth';
 import { ApiError, audit, errorResponse, parseBody, requireApprover } from '@/server/api';
 import { ensureDatabase, withTransaction } from '@/server/db';
+import { requireIdpLedgerAccess } from '@/server/llm-permissions';
 
 export const runtime = 'nodejs';
 
@@ -24,11 +25,12 @@ export async function GET(request: Request) {
     const actor = getLocalActor(request);
     requireApprover(actor);
     await ensureDatabase();
-    const result = await withTransaction((client) =>
-      client.query(
+    const result = await withTransaction(async (client) => {
+      await requireIdpLedgerAccess(client, actor);
+      return client.query(
         'SELECT group_id, role, created_by, created_at, updated_by, updated_at FROM idp_group_mappings ORDER BY group_id',
-      ),
-    );
+      );
+    });
     return NextResponse.json({ mappings: result.rows });
   } catch (error) {
     return errorResponse(error, 'IdP group mappings unavailable');
@@ -42,6 +44,7 @@ export async function POST(request: Request) {
     const body = await parseBody(request, upsertSchema);
     await ensureDatabase();
     await withTransaction(async (client) => {
+      await requireIdpLedgerAccess(client, actor);
       // 同時更新の直列化（台帳は小テーブル。ロックキーは固定）。
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['idp-group-mappings']);
       const before = await client.query('SELECT role FROM idp_group_mappings WHERE group_id = $1', [body.groupId]);
@@ -73,6 +76,7 @@ export async function DELETE(request: Request) {
     const body = await parseBody(request, deleteSchema);
     await ensureDatabase();
     await withTransaction(async (client) => {
+      await requireIdpLedgerAccess(client, actor);
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['idp-group-mappings']);
       const before = await client.query('SELECT role FROM idp_group_mappings WHERE group_id = $1', [body.groupId]);
       if (!before.rowCount) throw new ApiError(404, 'IdP group mapping not found');

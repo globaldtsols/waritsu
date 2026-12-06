@@ -4,6 +4,7 @@ import { providerCapabilities } from '@/contracts/agent-adapter';
 import { getLocalActor } from '@/server/auth';
 import { ApiError, audit, errorResponse, parseBody, requireApprover } from '@/server/api';
 import { ensureDatabase, withTransaction } from '@/server/db';
+import { requireIdpLedgerAccess } from '@/server/llm-permissions';
 
 export const runtime = 'nodejs';
 
@@ -25,11 +26,12 @@ export async function GET(request: Request) {
     const actor = getLocalActor(request);
     requireApprover(actor);
     await ensureDatabase();
-    const result = await withTransaction((client) =>
-      client.query(
+    const result = await withTransaction(async (client) => {
+      await requireIdpLedgerAccess(client, actor);
+      return client.query(
         'SELECT role, provider, allowed, updated_by, updated_at FROM role_provider_allowlist ORDER BY role, provider',
-      ),
-    );
+      );
+    });
     return NextResponse.json({ allowlist: result.rows });
   } catch (error) {
     return errorResponse(error, 'Role provider allowlist unavailable');
@@ -43,6 +45,7 @@ export async function PUT(request: Request) {
     const body = await parseBody(request, putSchema);
     await ensureDatabase();
     await withTransaction(async (client) => {
+      await requireIdpLedgerAccess(client, actor);
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['role-provider-allowlist']);
       const before = await client.query(
         'SELECT allowed FROM role_provider_allowlist WHERE role = $1 AND provider = $2',

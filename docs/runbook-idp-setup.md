@@ -22,7 +22,7 @@
 2. **ユーザー→グループ割当**: 対象ユーザーを `RMG_Waritsu_admin` に割り当てる（IdP 側の責務。AgentStack 側では行わない）。
 3. **上流 IdP（AD FS 等）のフェデレーション**: 対象ユーザーの SAML 連携を Entra ID の外部 ID にフェデレーションし、Entra ID が最終 IdP となる構成にする。
 4. **App registration の作成**: AgentStack 用の App registration を作成し、以下を設定。
-   - 認証: Web（redirect URI は AgentStack の OIDC callback。実装完了時に確定）。
+   - 認証: Web。redirect URI は AgentStack の OIDC callback `https://<AgentStack ホスト>/api/v1/auth/oidc/callback`（実装済み。`AGENTSTACK_OIDC_REDIRECT_URI` で固定した場合はその値を Entra 側に相同で登録する。未設定時はリクエスト Origin から組み立てられるが、固定値の登録を推奨）。
    - トークンVersion: 2.0（ID トークン使用）。
 5. **groups claim の発行**: App registration の manifest（または Token configuration）で ID トークンへグループ claim を optional 追加し、グループの識別子（ID / UPN・name）を含めるよう設定する。依頼人指定では識別子に UPN を使う。
 6. **条件付きアクセス・MFA**: Entra 側ポリシーで Multi-factor Authentication／条件付きアクセスの導入は推奨とする（認証ハードニング方針は 2026-12-06 に PO 決定済み——MFA はカスタム認証ユーザー必須ほか。記録は Issue #85 コメント 7453916312・design.md §7。実装は未着手。エージェントは IdP 設定を代行しない。実施は依頼人・IdP 管理者）。
@@ -39,9 +39,11 @@
    | `AGENTSTACK_OIDC_GROUPS_CLAIM` | 任意 | グループ claim 名（デフォルト `groups`） |
 
    issuer / client ID の両方が揃うと OIDC ログインが有効になる（未設定時は従来認証のみ）。production では fail-closed（discovery・JWKS 検証・state/PKCE 失敗はログイン拒否）。client secret は不要（public client + PKCE S256）。
+   - **併存する既存認証の秘密値**: 管理者ログイン（PR #51 の過渡措置）は `AGENTSTACK_SESSION_SECRET` が必須。未設定だと OIDC ログイン有効時に Cookie 署名鍵を欠きログイン系 API が無効になるため、併存期間中は必ず設定する。
+   - **トラブルシュート（issuer 不一致）**: Entra ID の issuer はテナントにより `https://login.microsoftonline.com/<tenant>/v2.0` と `https://sts.windows.net/<tenant>/v2.0` の表記が異なる。ID トークンの `iss` が `AGENTSTACK_OIDC_ISSUER` と完全一致しない場合 fail-closed でログイン拒否となる。拒否時は discovery（`/.well-known/openid-configuration` の `issuer` 値）を起点に環境変数を揃える。actorId は `idp:<UPN>`（UPN claim 欠如時は email→sub の順にフォールバック）。
 2. **マッピング台帳 registration**: グループ `RMG_Waritsu_admin` → ロール `admin` は migration 016 で seed 済み。追加・変更は管理者向けのマッピング API（`/api/v1/admin/idp-group-mappings`）から行う。台帳にひも付かないグループ／claim なしのログインは権限なし（fail-closed）。マッピング変更は監査イベント化（`idp_group_mapping_changed`）。
 3. **ロール→provider 許可リスト**: `admin` × mock／strata_onprem は migration 016 で `allowed=true` として seed 済み。変更は `/api/v1/admin/role-provider-allowlist`。**未設定（行なし）は拒否**。変更は `role_provider_allowlist_changed` として監査。
-4. **過渡措置の扱い**: PR #51 の管理者アカウントログイン（`AGENTSTACK_ADMIN_USERNAME` 等）は**当面併存**させる（IDP .actorId `idp:<UPN>` の移行期間扱いとして監査に記録）。撤去判断はロール×provider マトリクスの PO 人間承認（未完ゲート）とあわせて行う（design.md「スキーマと認証」）。
+4. **過渡措置の扱い**: PR #51 の管理者アカウントログイン（`AGENTSTACK_ADMIN_USERNAME` 等）は**当面併存**させる（IdP actorId `idp:<UPN>` の移行期間扱いとして監査に記録）。併存は 2026-12-06 の依頼人による PdM 委譲（「判断と承認は PdM に委任します」）を根拠に PdM が判断する。撤去判断はロール×provider マトリクスの PO 人間承認（未完ゲート）とあわせて行う（design.md「スキーマと認証」）。
 5. **検証（出口条件）**:
    - 許可 group のログイン → UC 実行成功＋監査記録
    - 非許可 group・group claim なしのログイン拒否
@@ -52,4 +54,6 @@
 
 - マッピング・許可リストの変更は監査イベント（前後値・操作者・日時）として `audit_events` に残る。
 - タスク起動時のスナップショット方式のため、実行中のマッピング変更は次起動から反映される。即時反映が必要なら該当 Session を停止する。
+- `role_permission_snapshots`（起動時の権限スナップショット）は自動 purge していない。保持期間・削除運用が必要になった場合のみ別途検討する（現状は監査・再現用途として無期限保持）。
+- 権限台帳・許可リストの管理 API は、IdP アクター调用時にクレームと台帳の live 照合を行い、IdP 側でグループ剥奪済みなら 403 で拒否する（セッションロールの最大 12 時間の古さを補正）。
 - preview 終了日や一般ロール（Phase 2）の着手時期が決定した場合、本 runbook と design.md §7 を更新する。

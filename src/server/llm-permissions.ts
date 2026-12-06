@@ -1,6 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import type { LocalActor } from './auth';
+import {
+  MAX_IDP_GROUP_LENGTH,
+  MAX_IDP_GROUPS,
+  MAX_IDP_GROUPS_TOTAL_BYTES,
+  type LocalActor,
+} from './auth';
+import { ApiError } from './api';
+
+// 上限の正本は auth.ts（セッション cookie の 'g' クレームと共有）。再エクスポートして互換を保つ。
+export { MAX_IDP_GROUP_LENGTH, MAX_IDP_GROUPS, MAX_IDP_GROUPS_TOTAL_BYTES };
 
 // Issue #48 Phase 1: IdPグループ→ロール→provider 利用許可の判定（fail-closed）。
 // Task 起動時にのみ評価する。実行中セッションには後から影響させないため、
@@ -21,9 +30,6 @@ export type LlmPermissionDecision = {
   allowlistDigest?: string;
   transitional?: boolean; // 過渡措置（管理者ログイン/開発用モック認証）由来の role 判定か
 };
-
-export const MAX_IDP_GROUPS = 50;
-const MAX_GROUP_ID_LENGTH = 256;
 
 export type MappingRow = { groupId: string; role: string };
 export type AllowlistRow = { role: string; provider: string; allowed: boolean };
@@ -118,6 +124,20 @@ export function isTransitionalAdminIdentity(actorId: string): boolean {
   return actorId === 'local-developer' || actorId.startsWith('admin:');
 }
 
+// 権限台帳管理 API の IdP アクター调用時の live 照合（レビュー指摘への修正）。
+// セッションの role は最大 12 時間古い値であり得る（セッション即時失効は #85 で追跡）。
+// IdP 側でグループ剥奪されたアクターが台帳・許可リスト自身を操作できないよう、
+// クレームと台帳を突合して現在のロールを再評価する。過渡措置の管理者ログインは
+// 人間のゲートで制御するため live 照合の対象外。
+export async function requireIdpLedgerAccess(client: PoolClient, actor: LocalActor): Promise<void> {
+  if (!actor.id.startsWith('idp:')) return;
+  const mappings = await loadMappings(client);
+  const role = resolveIdpRole(actor.idpGroups ?? [], mappings);
+  if (role !== 'admin') {
+    throw new ApiError(403, 'Current IdP role no longer permits ledger management');
+  }
+}
+
 // 起動時の評価: 判定 → 許可ならダイジェスト算出＋スナップショット記録。
 export async function evaluateLlmUse(
   client: PoolClient,
@@ -168,17 +188,33 @@ export async function evaluateLlmUse(
   };
 }
 
-// 検証用: グループ値を安全な配列へ正規化（不正なものは除外・上限で切り詰め）。
+// 検証用: グループ値を安全な配列へ正規化（不正なものは除外・件数と総バイト数で切り詰め）。
+// 総バイト予算はセッション cookie に 'g' クレームを収めるため（auth.ts の定数を共有）。
 export function sanitizeIdpGroups(value: unknown): string[] | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value)) return undefined;
   const groups: string[] = [];
+  let totalBytes = 0;
+  let truncated = false;
   for (const item of value) {
     if (typeof item !== 'string') continue;
     const trimmed = item.trim();
-    if (!trimmed || trimmed.length > MAX_GROUP_ID_LENGTH) continue;
+    if (!trimmed || trimmed.length > MAX_IDP_GROUP_LENGTH) continue;
+    const bytes = Buffer.byteLength(trimmed);
+    if (totalBytes + bytes > MAX_IDP_GROUPS_TOTAL_BYTES) {
+      truncated = true;
+      continue;
+    }
     if (!groups.includes(trimmed)) groups.push(trimmed);
+    totalBytes += bytes;
     if (groups.length >= MAX_IDP_GROUPS) break;
+  }
+  if (truncated) {
+    // cookie 予算超過による黙った破棄を防ぐため明示ログを残す。
+    console.warn('[oidc] idp groups truncated to session cookie budget', {
+      kept: groups.length,
+      budgetBytes: MAX_IDP_GROUPS_TOTAL_BYTES,
+    });
   }
   return groups;
 }

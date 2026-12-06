@@ -145,7 +145,8 @@ export function unsealFlowState(sealed: string | undefined | null): OidcFlowStat
   return parsed;
 }
 
-// ---- id_token 検証（RS256 のみ。JWKS は issuer に固定し SSRF を防ぐ） ----
+// ---- id_token 検証（RS256 のみ。JWKS は設定済み issuer の discovery から取得し、
+// issuer / iss / aud 検証と併用する。取得先は discovery の jwks_uri に限定） ----
 
 type Jwk = { kid?: string; kty?: string; n?: string; e?: string; use?: string };
 

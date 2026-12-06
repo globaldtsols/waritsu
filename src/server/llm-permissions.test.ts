@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import type { PoolClient } from 'pg';
 import {
   allowlistDigestOf,
   decideLlmPermission,
   isTransitionalAdminIdentity,
   mappingsDigestOf,
+  requireIdpLedgerAccess,
   resolveIdpRole,
   sanitizeIdpGroups,
   MAX_IDP_GROUPS,
+  MAX_IDP_GROUPS_TOTAL_BYTES,
   type MappingRow,
 } from './llm-permissions';
+import { ApiError } from './api';
+import type { LocalActor } from './auth';
 
 const MAPPINGS: MappingRow[] = [
   { groupId: 'RMG_Waritsu_admin', role: 'admin' },
@@ -139,5 +144,59 @@ describe('sanitizeIdpGroups', () => {
     expect(result!.length).toBeLessThanOrEqual(MAX_IDP_GROUPS);
     expect(result![0]).toBe('RMG_Waritsu_admin');
     expect(new Set(result).size).toBe(result!.length);
+  });
+
+  it('caps the total byte size so the session cookie stays within browser limits', () => {
+    // 128 バイトのグループを並べると件数上限（50×128=6400B）を超える。
+    // バイト予算で切り詰め、予算を超えないことを確認する。
+    const input = Array.from({ length: MAX_IDP_GROUPS }, (_, i) => `g${i}-`.padEnd(128, 'x'));
+    const result = sanitizeIdpGroups(input);
+    expect(result).toBeDefined();
+    const totalBytes = result!.reduce((sum, group) => sum + Buffer.byteLength(group), 0);
+    expect(totalBytes).toBeLessThanOrEqual(MAX_IDP_GROUPS_TOTAL_BYTES);
+    expect(result!.length).toBeLessThan(MAX_IDP_GROUPS);
+  });
+
+  it('keeps multi-byte groups within the byte budget (UTF-8 counts as multiple bytes)', () => {
+    const input = Array.from({ length: MAX_IDP_GROUPS }, () => 'グループ'.repeat(20)); // 各 180B
+    const result = sanitizeIdpGroups(input);
+    const totalBytes = result!.reduce((sum, group) => sum + Buffer.byteLength(group), 0);
+    expect(totalBytes).toBeLessThanOrEqual(MAX_IDP_GROUPS_TOTAL_BYTES);
+  });
+});
+
+describe('requireIdpLedgerAccess (live 照合)', () => {
+  const mappingClient = {
+    query: async (sql: string) => {
+      if (sql.includes('idp_group_mappings')) {
+        return { rows: [{ group_id: 'RMG_Waritsu_admin', role: 'admin' }] };
+      }
+      return { rows: [] };
+    },
+  } as unknown as PoolClient;
+
+  it('allows an IdP actor whose current groups still resolve to admin', async () => {
+    const actor = { id: 'idp:alice@example.com', role: 'approver', idpGroups: ['RMG_Waritsu_admin'] } as LocalActor;
+    await expect(requireIdpLedgerAccess(mappingClient, actor)).resolves.toBeUndefined();
+  });
+
+  it('rejects an IdP actor whose group was revoked from the IdP side', async () => {
+    const actor = { id: 'idp:alice@example.com', role: 'approver', idpGroups: ['OtherGroup'] } as LocalActor;
+    await expect(requireIdpLedgerAccess(mappingClient, actor)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(requireIdpLedgerAccess(mappingClient, actor)).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('rejects an IdP actor without any group claim', async () => {
+    const actor = { id: 'idp:alice@example.com', role: 'approver' } as LocalActor;
+    await expect(requireIdpLedgerAccess(mappingClient, actor)).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('does not live-check transitional admin identities (human-gated)', async () => {
+    const actor = { id: 'admin:admin', role: 'approver' } as LocalActor;
+    await expect(requireIdpLedgerAccess(mappingClient, actor)).resolves.toBeUndefined();
+    const mockActor = { id: 'local-developer', role: 'approver' } as LocalActor;
+    await expect(requireIdpLedgerAccess(mappingClient, mockActor)).resolves.toBeUndefined();
   });
 });
