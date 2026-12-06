@@ -10,9 +10,42 @@ function getPool(): Pool {
   if (!pool) {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) throw new Error('DATABASE_URL is required for the session registry');
-    pool = new Pool({ connectionString, max: 4 });
+    pool = new Pool({
+      connectionString,
+      max: 8,
+      // proxy（全 API/ページ）の経路でも使うため、接続待ち・クエリ待ちを
+      // 無制限に伸ばさない（DB 障害時に 503 へ素早くフォールバックさせる）。
+      connectionTimeoutMillis: 5_000,
+      options: '-c statement_timeout=10000 -c lock_timeout=5000',
+    });
+    // idle エラーはリッスンしないと未処理の例外になる（到達不能時のログのみ）。
+    pool.on('error', (error) => {
+      console.error('[session-registry] idle client error', { message: error.message });
+    });
   }
   return pool;
+}
+
+// 失効済み・期限切れ行の保持期間（runbook-idp §4 に記載）。
+const SESSION_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+// 保持期間を超えた行を削除する（ベストエフォート）。
+// 失敗してもセッション処理を壊さない（ログのみ）。register/revoke の度に
+// 呼ぶため、削除は 1000 行までとして large delete によるロック長期化を避ける。
+async function purgeExpiredSessions(): Promise<void> {
+  try {
+    await getPool().query(
+      `DELETE FROM auth_sessions
+       WHERE id IN (
+         SELECT id FROM auth_sessions
+         WHERE clock_timestamp() - COALESCE(revoked_at, expires_at) > ($1 || ' milliseconds')::interval
+         LIMIT 1000
+       )`,
+      [String(SESSION_RETENTION_MS)],
+    );
+  } catch (error) {
+    console.error('[session-registry] session purge failed', { message: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 export type AuthMethod = 'emergency_password' | 'oidc';
@@ -40,6 +73,7 @@ export async function registerSession(input: {
      VALUES ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0))`,
     [input.sid, input.userId, input.role, input.authMethod, input.userAgent ?? null, input.expiresAt],
   );
+  void purgeExpiredSessions();
 }
 
 // proxy の失効強制で使用。revoked_at IS NULL かつ expires_at 未来のときだけ true。
@@ -62,17 +96,21 @@ export async function revokeSession(sid: string, revokedBy: string): Promise<Rev
     [sid, revokedBy],
   );
   if (result.rowCount) return 'revoked';
+  // UPDATE が 0 行なら失効済みか行なし。存在確認で区別する。
   const exists = await getPool().query(`SELECT 1 FROM auth_sessions WHERE id = $1`, [sid]);
-  return (result.rowCount ?? 0) > 0 || (exists.rowCount ?? 0) > 0 ? 'already_revoked' : 'not_found';
+  return (exists.rowCount ?? 0) > 0 ? 'already_revoked' : 'not_found';
 }
 
 // current（自分自身のセッション）除く全アクティブセッションを失効する（インシデント用）。
+// 期限切れ行は失効操作の対象外（count に含めず、purge に委ねる）。
 export async function revokeAllSessions(currentSid: string | null, revokedBy: string): Promise<number> {
   const result = await getPool().query(
     `UPDATE auth_sessions SET revoked_at = clock_timestamp(), revoked_by = $2
-     WHERE revoked_at IS NULL AND ($1::text IS NULL OR id <> $1)`,
+     WHERE revoked_at IS NULL AND expires_at > clock_timestamp()
+       AND ($1::text IS NULL OR id <> $1)`,
     [currentSid, revokedBy],
   );
+  void purgeExpiredSessions();
   return result.rowCount ?? 0;
 }
 

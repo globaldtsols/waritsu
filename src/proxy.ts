@@ -4,9 +4,12 @@
 //
 // 設計方針（Artifact「Auth Hardening Design 85」D2）:
 // - matcher は API とトップページのみ。それ以外は通す（静的ファイル・他 API への影響なし）。
-// - fail-closed: レジストリ到達不能（DB 障害）時も失効判定を行えず同様に拒否する。
-// - API: 401（失効・未登録）/ 503（レジストリ障害）＋ Cookie 消去。
-//   ページ（/）: Cookie を除去して再レンダー → ログイン画面が表示される。
+// - fail-closed: レジストリ到達不能（DB 障害）時も失効判定を行えずリクエストを拒否する。
+//   ただし障害は一時的なため Cookie は消去しない（復旧後に同じセッションを再利用でき、
+//   DB 障害だけで全ユーザーが予期せずログアウトしない）。
+// - API: 失効・未登録 → 401＋Cookie 消去／レジストリ障害 → 503（Cookie は保持）。
+//   ページ（/）: forwarded request から Cookie を除去して再レンダー（ログイン画面）。
+//   レジストリ障害時はレスポンスで Cookie を消去しない。
 // - 期限切れトークン（exp 超過）は sessionTokenDetails が null を返し、
 //   各ルートの 401 に任せる（レジストリ参照なし＝DB 障害時にページ全体を落とさない）。
 import { NextResponse, type NextRequest } from 'next/server';
@@ -27,12 +30,13 @@ export async function proxy(request: NextRequest) {
     try {
       active = await isSessionActive(details.sid);
     } catch (error) {
-      // DB 到達不能: 失効判定を行えない → fail-closed（503 / Cookie 除去）。
+      // DB 到達不能: 失効判定を行えない → fail-closed で拒否するが、
+      // 一時的障害なので Cookie は消さない（503 / ページは Cookie 除去のみ）。
       registryReachable = false;
       console.error('[proxy] session registry check failed', { message: error instanceof Error ? error.message : String(error) });
     }
   }
-  // sid 缺失（legacy トークン）は registry に登録されていないのと同じく fail-closed。
+  // sid を持たない（legacy トークン）ものは registry 未登録と同じく fail-closed。
   if (active) return NextResponse.next();
 
   if (request.nextUrl.pathname.startsWith('/api/')) {
@@ -42,12 +46,14 @@ export async function proxy(request: NextRequest) {
         : { error: 'Session verification is temporarily unavailable' },
       { status: registryReachable ? 401 : 503 },
     );
-    response.headers.set('Set-Cookie', clearedSessionCookie());
+    // 失効確定時だけ Cookie を消去する。レジストリ障害時は保持し再試行を許す。
+    if (registryReachable) response.headers.set('Set-Cookie', clearedSessionCookie());
     return response;
   }
 
-  // ページ: forwarded request からセッション Cookie を除去し、レスポンスでも消去する。
+  // ページ: forwarded request からセッション Cookie を除去する。
   // page.tsx（SSR）は Cookie を見つけず LoginForm を表示する。
+  // レスポンスでの Cookie 消去は失効確定時のみ（障害時は復旧後に同一セッションを再利用できる）。
   const headers = new Headers(request.headers);
   const remaining = (headers.get('cookie') ?? '')
     .split(';')
@@ -56,7 +62,7 @@ export async function proxy(request: NextRequest) {
   if (remaining.length > 0) headers.set('cookie', remaining.join('; '));
   else headers.delete('cookie');
   const pageResponse = NextResponse.next({ request: { headers } });
-  pageResponse.headers.set('Set-Cookie', clearedSessionCookie());
+  if (registryReachable) pageResponse.headers.set('Set-Cookie', clearedSessionCookie());
   return pageResponse;
 }
 

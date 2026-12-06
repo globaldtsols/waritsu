@@ -56,7 +56,7 @@ export function SessionsPanel() {
 
   async function revoke(session: SessionRow) {
     const warning = session.current
-      ? 'これは自分がログイン中のセッションです。失効すると即座にログアウトされます。'
+      ? 'これは自分がログイン中のセッションです。失効後は、次の操作や画面移動でログアウトされます。'
       : 'このセッションを即座に失効します。';
     if (!window.confirm(`${warning}\n\nユーザー: ${session.userId}\n方法: ${authMethodLabels[session.authMethod]}\n続行しますか？`)) return;
     setBusy(true);

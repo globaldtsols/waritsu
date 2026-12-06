@@ -265,7 +265,7 @@ describe('issueSession / sid (#85)', () => {
 
   it('accepts legacy tokens without a sid claim (sid stays undefined)', () => {
     // デプロイ前に発行された sid 無しトークンは actor 検証は通り、sid は undefined。
-    // proxy は sid 缺失を失効扱い（fail-closed）して再ログインを促す。
+    // proxy は sid を持たないトークンを失効扱い（fail-closed）して再ログインを促す。
     const secret = process.env.AGENTSTACK_SESSION_SECRET!;
     const encoded = Buffer.from(JSON.stringify({ uid: 'admin:admin', role: 'approver', exp: Date.now() + 60_000 })).toString('base64url');
     const signature = createHmac('sha256', secret).update(encoded).digest('base64url');
@@ -291,6 +291,16 @@ describe('admin MFA (TOTP) (#85)', () => {
     process.env.AGENTSTACK_ADMIN_TOTP_SECRET = 'not-valid!!';
     expect(adminMfaConfigured()).toBe(false);
     process.env.AGENTSTACK_ADMIN_TOTP_SECRET = ` ${RFC_SECRET} `;
+    expect(adminMfaConfigured()).toBe(true);
+  });
+
+  it('rejects valid base32 secrets below the entropy floor (160 bits)', () => {
+    process.env.AGENTSTACK_ADMIN_TOTP_SECRET = 'AAAAAAAA';
+    expect(adminMfaConfigured()).toBe(false);
+    process.env.AGENTSTACK_ADMIN_TOTP_SECRET = 'MFRGG===';
+    expect(adminMfaConfigured()).toBe(false);
+    // RFC_SECRET（32 文字 = 20 バイト）は下限ちょうどで許容する
+    process.env.AGENTSTACK_ADMIN_TOTP_SECRET = RFC_SECRET;
     expect(adminMfaConfigured()).toBe(true);
   });
 

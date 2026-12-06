@@ -34,7 +34,7 @@ function throttleKeyOf(request: Request, username: string): string {
   return `${ip}|${username}`;
 }
 
-// ログイン成败は必ず監査に残す。DB 障害で監査が書けない場合は原因をログに残し、
+// ログインの合否は必ず監査に残す。DB 障害で監査が書けない場合は原因をログに残し、
 // 認証応答そのものは隠さない（認証不可のまま原因不明にしない）。
 // このルートは緊急ログイン（#106）のゲートを通過した経路のみため、監査に emergency: true を付す。
 async function recordAuthAudit(
@@ -64,7 +64,15 @@ export async function POST(request: Request) {
     // 緊急ログイン（#106）: フラグ無効時は管理者ログイン全体を 503 で拒否する。
     // #85: MFA シークレット未設定も同様に 503（MFA 必須の fail-closed 解釈・PO 確認事項 C3）。
     // どの条件が欠けているかを応答に漏らさないため、メッセージは共通のままとする。
+    // 不足内容はサーバーログにのみ残す（runbook-rollback の 503 分類表と対応）。
     if (!emergencyLoginEnabled() || !adminAccountConfigured() || !sessionConfigured() || !adminMfaConfigured()) {
+      const missing = [
+        !emergencyLoginEnabled() ? 'AGENTSTACK_EMERGENCY_LOGIN_ENABLED' : null,
+        !adminAccountConfigured() ? 'AGENTSTACK_ADMIN_PASSWORD_HASH' : null,
+        !sessionConfigured() ? 'AGENTSTACK_SESSION_SECRET' : null,
+        !adminMfaConfigured() ? 'AGENTSTACK_ADMIN_TOTP_SECRET' : null,
+      ].filter(Boolean);
+      console.error('[auth] login prerequisites missing', { missing });
       throw new ApiError(503, 'Admin sign-in is not configured on this deployment');
     }
     if (!verifyAdminCredentials(body.username, body.password)) {

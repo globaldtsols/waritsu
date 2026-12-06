@@ -43,7 +43,9 @@ export function adminMfaConfigured(): boolean {
   const secret = adminTotpSecret();
   if (!secret) return false;
   try {
-    base32Decode(secret);
+    // 形式検証に加え、エントロピー下限（20 バイト = 160 ビット）を要求する。
+    // 'AAAA' のような数文字のシークレットを「設定済み」と誤認しないため（fail-closed）。
+    if (base32Decode(secret).length < 20) return false;
     return true;
   } catch {
     return false;
@@ -159,7 +161,7 @@ export type SessionTokenDetails = {
 };
 
 // 署名・期限・role・ペイロード形の完全検証。sid（#85）が有れば返す。
-// 呼び出し側: proxy は sid 缺失を失効扱い（fail-closed）、各ルートは actor のみを使う。
+// 呼び出し側: proxy は sid を持たないトークンを失効扱い（fail-closed）、各ルートは actor のみを使う。
 export function sessionTokenDetails(token: string | undefined | null): SessionTokenDetails | null {
   if (!token) return null;
   const secret = sessionSecret();
