@@ -39,6 +39,7 @@ import { proposeToolCallLocked, type ProposalResult } from '../src/domain/tool-p
 import { ApiError, audit, hashPayload } from '../src/server/api';
 import { ensureDatabase, workerQuery, withWorkerTransaction, workerPool } from '../src/server/db';
 import { parseStoredSettings, requireStoredTimeoutMs, type StrataEnvSettings } from '../src/server/admin-settings';
+import { resolveStartupApiKey, secretBackendFromEnv } from '../src/server/secret-backend';
 import { assertTestHooksAllowed, enabledHookNames, hookMs, hookValue, testHooksEnabled } from '../src/server/test-hooks';
 import { killSwitchActive } from '../src/server/kill-switch';
 import { enforceBudgetLimits, enforceUsageLimits, processOne } from './process';
@@ -914,9 +915,20 @@ async function main() {
   // 読み書きの同期はしない（変更反映は driver 再起動時）。読み取り失敗は起動を止める。
   const storedResult = await workerQuery<{ setting_key: string; setting_value: string }>('SELECT setting_key, setting_value FROM admin_settings');
   const stored = parseStoredSettings(storedResult.rows);
+  // Issue #94（PO 決定 2026-12-06）: 秘密値バックエンド。azure-keyvault では
+  // 平文を拒否し、シークレット名を Key Vault から解決する（失敗は fail-fast）。
+  const resolvedApiKey = await resolveStartupApiKey({
+    backend: secretBackendFromEnv(process.env),
+    storedApiKey: stored.apiKey,
+    storedSecretRef: stored.apiKeySecretRef,
+    envApiKey: process.env.AGENTSTACK_STRATA_API_KEY,
+    envSecretRef: process.env.AGENTSTACK_STRATA_API_KEY_SECRET_REF,
+    env: process.env,
+  });
   const dbSettings: StrataEnvSettings = {
     baseUrl: stored.baseUrl,
-    apiKey: stored.apiKey,
+    apiKey: resolvedApiKey,
+    apiKeySecretRef: stored.apiKeySecretRef,
     model: stored.model,
     timeoutMs: stored.timeoutMs !== undefined ? requireStoredTimeoutMs(stored.timeoutMs) : undefined,
     accessClientId: stored.accessClientId,

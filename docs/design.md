@@ -615,6 +615,20 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 - 現行実装（`admin_settings` への DB 平文保持・migration 013・2026-11-28 技術判断の射程）は**見直し対象**。PO 判断により秘密値は DB ではなく機微情報を取り扱うシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等）へ保管する。ローカル開発環境（Compose）では DB 格納でもよい。
 - 採用 PaaS はデプロイ先（DR-DEPLOY-01・Azure 想定）を踏まえて設計で確定する（CTO 承認制）。移行完了まで本番投入の秘密値を DB に平文保存しない方針を設計上の前提とする。
 - タイムアウト制約（§8-4）と秘密値の保存後非再表示仕様は PO 承認済み（変更不要）。
+- → **Azure Key Vault 対応の実装は 2026-12-06 に PO が計画・着手を指示（本章同日「秘密値バックエンド」項参照）**。
+
+### 2026-12-06: 秘密値バックエンド Azure Key Vault 対応 実装（Issue #94 フェーズ2）
+
+状態：**PO 実装指示済み（2026-12-06・「Azure Key Vault 対応の実装を計画し、着手してください」）→ 実装完了・レビューゲート実施中**。同日項の PO 決定（秘密値はシークレット管理 PaaS 保管・まず Azure Key Vault 対応・ローカル Compose は DB 格納可）に基づく。AWS Secrets Manager 等の他 PaaS 対応は後続計画（未着手）。
+
+**設計（実装と一致）。**
+- 秘密値の保管先を環境変数 `AGENTSTACK_SECRET_BACKEND` で選択する（`db` が既定＝従来動作・ローカル Compose 開発向け／`azure-keyvault`）。未知の値は起動・保存ともに fail-fast。
+- `azure-keyvault` モードでは秘密値本体を DB に保存しない（PO 決定）。DB（`admin_settings` の新キー `strata.api_key_secret_ref`）または env（`AGENTSTACK_STRATA_API_KEY_SECRET_REF`）には **Key Vault シークレット名（参照）のみ**を保存する。Strata ワーカー起動時にシークレット名で Key Vault から取得する（反映は driver 再起動時・従来と同じ）。
+- **fail-closed 方針**: `azure-keyvault` モードでは (1) 平文 API キー（`strata.api_key` の保存・`AGENTSTACK_STRATA_API_KEY`）を保存時 422・起動時例外で拒否、(2) シークレット名未設定は起動拒否、(3) Key Vault 取得失敗（認証含む）は起動拒否（平文へのフォールバックなし）。
+- 認証は `@azure/identity` の DefaultAzureCredential（マネージド ID を優先・2026-11-28 決定「本番 = Azure Key Vault + マネージド ID」に整合）。Key Vault URL は `AGENTSTACK_KEY_VAULT_URL`（https のみ・azure-keyvault モードで必須）。Azure SDK は動的 import し、`db` モードでは読み込まない。
+- 依存追加: `@azure/keyvault-secrets` 4.12.0・`@azure/identity` 4.14.1（固定版）。
+- 管理画面はシークレット名フィールドを追加（秘密値は従来どおり非再表示）。Cloudflare Access のコードは PO 決定（2026-12-06・エンドポイントは Access 不使用）により未使用のまま温存し、撤去は後続判断（本変更では撤去しない）。
+- ロールバック: `AGENTSTACK_SECRET_BACKEND` を未設定（`db`）へ戻すだけで従来動作復帰可。DB スキーマ変更なし（新キーの追加のみ・migration 不要）。
 
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 
