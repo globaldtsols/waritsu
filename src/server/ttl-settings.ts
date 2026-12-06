@@ -26,6 +26,8 @@ export type ApprovalTtlSettingsPatch = z.infer<typeof approvalTtlSettingsPatchSc
 // DB 値の厳格検証。DB 直編集などの破損行は worker 起動時に fail-fast する
 // （requireStoredBudgetJpy と同じ方針。正規の桁列のみ受け入れる）。
 export function requireStoredApprovalTtlMinutes(value: string): number {
+  // 先頭ゼロ（'045' 等）は許容する: Number 変換で同じ整数に正規化される。
+  // 桁列以外の文字列（空文字列を含む）と範囲外値は従来どおり fail-fast する。
   const parsed = /^\d+$/.test(value) ? Number(value) : Number.NaN;
   if (!Number.isInteger(parsed) || parsed < APPROVAL_TTL_MIN_MINUTES || parsed > APPROVAL_TTL_MAX_MINUTES) {
     throw new Error(

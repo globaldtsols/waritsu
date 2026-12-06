@@ -1,6 +1,7 @@
 // Issue #116: 承認 TTL ワークスペース設定の純粋ロジックの単体テスト。
 // DB には接続せず、設定キー・既定値解決・破損行の fail-fast・パッチ検証・
 // 定義版 TTL との優先順位を確認する（budget-settings.test.ts と同方針）。
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
 import {
@@ -52,6 +53,8 @@ describe('resolveEffectiveApprovalTtlMinutes', () => {
     expect(() => resolveEffectiveApprovalTtlMinutes('1e3', 240)).toThrow(/approval\.ttl_minutes/);
     expect(() => resolveEffectiveApprovalTtlMinutes(' 45 ', 240)).toThrow(/approval\.ttl_minutes/);
     expect(() => resolveEffectiveApprovalTtlMinutes(String(APPROVAL_TTL_MAX_MINUTES + 1), 240)).toThrow(/approval\.ttl_minutes/);
+    // 行あり×空値も破損行として fail-fast する（「行なし＝定義版フォールバック」と混同しない）。
+    expect(() => resolveEffectiveApprovalTtlMinutes('', 240)).toThrow(/approval\.ttl_minutes/);
   });
 });
 
@@ -107,5 +110,24 @@ describe('describeApprovalTtlSettings', () => {
 
   it('propagates fail-fast for corrupt stored values', () => {
     expect(() => describeApprovalTtlSettings('abc')).toThrow(/approval\.ttl_minutes/);
+  });
+});
+
+describe('TTL consumer wiring (contract guard)', () => {
+  // 実効 TTL は消費側 3 経路が resolveEffectiveApprovalTtlMinutes で解決し、
+  // worker は起動時に requireStoredApprovalTtlMinutes で破損行を fail-fast 検証する。
+  // 消費経路の追加時はこのテストも更新し、解決ルールの取りこぼしを防ぐ（Issue #116）。
+  const consumers = [
+    'src/domain/tool-proposal.ts',
+    'src/app/api/v1/interactions/[id]/decisions/route.ts',
+    'src/app/api/v1/sessions/[id]/child-agents/route.ts',
+  ];
+
+  it.each(consumers)('%s resolves the stored TTL via the shared resolver', (file) => {
+    expect(readFileSync(file, 'utf8')).toContain('resolveEffectiveApprovalTtlMinutes');
+  });
+
+  it('worker fails fast on corrupt stored rows at startup', () => {
+    expect(readFileSync('worker/index.ts', 'utf8')).toContain('requireStoredApprovalTtlMinutes');
   });
 });
