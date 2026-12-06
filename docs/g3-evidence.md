@@ -21,3 +21,43 @@
 - 実環境ゲート（PH10/M3）の着手には、開発指示書 PH10 入口条件の **人間承認**（実ランタイム選定の最終承認・接続範囲・認証情報の準備）が必要。起案 Issue: PH10 実ランタイムゲート（残存リスク記録と #36 を参照）。
 - モックで検証済みの仕組み（kill switch・障害注入・契約試験・台帳）は、実環境選定後に同じチェックを**対象版に対してそのまま再実行できる**状態にしてある。
 - **Strata live driver のはしご訓練（`npm run test:runtime:strata`・2026-12-01 追加）は「偽」OpenAI 互換サーバーに対する訓練であり、G3 の実証証拠ではない。** 検証しているのは driver の振る舞い契約のみ（自動承認しない=HR13、commit fence による exactly-once、SIGKILL 後 lease 過期 reclaim、turn 上限で停止、kill switch 追従、並列 tool_calls は先頭のみ提案、finish_reason 欠落は失敗扱い、応答中の lease takeover で台帳を書かない）。実証は実オンプレ終端（URL・鍵の準備）＋runbook §6 の手順（失効 question 復帰手順含む）で人間立会いのもと実施する。
+
+## G3 実環境実施手順（依頼人向け・2026-12-06 整備）
+
+出口項目ごとの「実施手順 → 記録先」の地図である。実施者（PO）が実測した結果を自筆で上表へ記録するための手順であり、実測の代替でも G3 出口判定基準の変更でもない。**エージェントは上記の実施・承認を代行しない。**
+
+### 0. 前提（エンドポイント設定・進捗書の依頼人 TODO #1）
+
+1. Cloudflare Zero Trust でサービス トークンを発行する。
+2. Strata エンドポイント（base URL `https://llm-harumi-01l.globaldtsols.com/` と上記トークン）を管理画面（ダッシュボード「管理」メニュー・approver ロール）で設定する。設定は `admin_settings` へ永続化され、Strata ワーカー起動時に環境変数をキー単位で上書きする（反映は次回起動時）。
+3. スクリプト直打ちの実測（下記 1・2）は `admin_settings` を読まないため、`.env.local` にも同じ値（`AGENTSTACK_STRATA_BASE_URL` / `AGENTSTACK_STRATA_API_KEY` / `AGENTSTACK_STRATA_MODEL` / `AGENTSTACK_STRATA_ACCESS_CLIENT_ID` / `AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET`）を設定して実行する。`.env.local` はコミットしない。
+
+### 1. 対象版の契約試験
+
+- 実行: `npm run test:contract:strata`（実終端未設定時は SKIPPED）。対象は Azure エンドポイント・実施時点の `origin/main` SHA。
+- 記録: 上表「対象版の契約試験」行の実環境欄へ日付・エンドポイント・SHA・PASS/FAIL/SKIPPED 数を追記。
+- 位置づけ: 2026-11-28 の probe（6 PASS／0 FAIL／1 SKIPPED・一時トンネル経由）とローカル終端の記録（7 PASS／0 FAIL／1 SKIPPED）は中間記録であり、本項目の正式再実行を置き換えない。
+
+### 2. 障害注入（実環境）
+
+- 偽バックエンドで訓練したはしご訓練手順（Provider 500／commit 前 SIGKILL／lease 過期 reclaim の exactly-once）を実終端に対して再実行する。手順は [runbook-rollback.md](runbook-rollback.md) §6（リハーサル／実環境での訓練手順）。
+- 併せて指示書 PH10「残出口条件」の timeout／結果不明／順序逆転＋台帳整合性、および HR13 provider 側テスト（provider 側 Approve 経路の不存在・非特権 actor の権限昇格拒否）を確認する。
+- 記録: 上表「障害注入」行の実環境欄。
+
+### 3. 使用量・上限（AT20/26/33）
+
+- 実装後の稼働条件実測は 2026-12-11 実施予定（Issue #68・進捗書の依頼人 TODO）。結果確認後に上表該当行へ追記する。
+
+### 4. rollback／kill switch
+
+- 発動／効果確認／解除は [runbook-rollback.md](runbook-rollback.md) §1。失効 question からの復帰と Cloudflare Access トークンの失効・ローテーションは同 §6 の operator 手順。
+- 記録: 上表「rollback／kill switch」行の実環境欄（日付・発動／解除結果・§5 の検証チェックリスト実施状況）。
+
+### 5. Limited preview
+
+- 前提: 承認済み範囲と対象ユーザー（Entra ID security groups・2026-11-28 決定）の定義（進捗書の依頼人 TODO）。計画（対象範囲・対象者・期間・監査）を定義した後に実施する。
+- 記録: 上表「Limited preview」行に実施記録を新設して追記。
+
+### 6. 残存リスクの人間承認とゲート判定
+
+- 1〜5 の記録（＝進捗書の依頼人 TODO #3・#4）が揃った後に PO・CEO が残存リスクを承認する。承認記録は Issue #40 と指示書 G3 行へ書き、G3 合否と PH10 の完了扱いは人間が判定する。
