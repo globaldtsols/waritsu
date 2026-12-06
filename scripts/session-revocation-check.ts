@@ -1,10 +1,17 @@
 // Issue #85: セッション失効の統合チェック（DB あり・CI 専用）。
 // 緊急ログイン前提の環境変数を設定し、テスト専用 DB で
-// レジストリ登録 → 一覧 → 個別失効 → 全失効 → 監査記録までを検証する。
+// レジストリ登録 → 一覧 → 個別失効 → 全失効 → 監査記録 → ログイン MFA 結合
+// （有効 TOTP → 200・誤コード → 401）までを検証する。
 // workflow-check.ts と同じ流儀: 固有 DB を作って使い、最後に削除する。
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+
+// チェックスクリプト専用資格情報（CI 専用・使い捨て DB でのみ使用）。
+// ログイン MFA 結合テストではユーザー名・パスワード・シークレットが判明している必要があるため、
+// randomUUID の代わりに確定値を使う（本物の secret ではない）。
+const CHECK_USERNAME = 'admin-check';
+const CHECK_PASSWORD = 'session-revocation-check-password';
 
 async function main() {
   // モックフォールバック無効: Cookie 経路のみで認可を検証する。
@@ -13,7 +20,8 @@ async function main() {
   process.env.AGENTSTACK_SESSION_SECRET ??= 'session-revocation-check-secret-0123456789';
   const { hashAdminPassword } = await import('../src/server/auth');
   const { generateTotpSecret } = await import('../src/server/totp');
-  process.env.AGENTSTACK_ADMIN_PASSWORD_HASH ??= hashAdminPassword(randomUUID());
+  process.env.AGENTSTACK_ADMIN_USERNAME = CHECK_USERNAME;
+  process.env.AGENTSTACK_ADMIN_PASSWORD_HASH = hashAdminPassword(CHECK_PASSWORD);
   process.env.AGENTSTACK_ADMIN_TOTP_SECRET ??= generateTotpSecret();
 
   const sourceUrl = process.env.DATABASE_URL;
@@ -34,7 +42,7 @@ async function main() {
   try {
     await ensureDatabase();
     await run(pool);
-    console.log('Session revocation checks passed: registry registration, active-session listing with current flag, single revocation (200/409/404), revoke-all excluding the current session, and revocation audit events (Issue #85).');
+    console.log('Session revocation checks passed: registry registration, active-session listing with current flag, single revocation (200/409/404), revoke-all excluding the current session, revocation audit events, and login MFA combination (Issue #85).');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -111,6 +119,29 @@ async function run(pool: import('pg').Pool) {
   );
   assert.ok(audits.rows.some((row) => row.action === 'auth.session_revoked'), 'single revocation audited');
   assert.ok(audits.rows.some((row) => row.action === 'auth.sessions_revoked_all'), 'revoke-all audited');
+
+  // ログイン MFA 結合: 有効な TOTP コード → 200 + Set-Cookie + レジストリ登録、誤コード → 401。
+  const { totpCode } = await import('../src/server/totp');
+  const loginRoute = (await import('../src/app/api/v1/auth/login/route')).POST;
+  const secret = process.env.AGENTSTACK_ADMIN_TOTP_SECRET as string;
+  const loginRequest = (code: string) =>
+    new Request('http://localhost/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: CHECK_USERNAME, password: CHECK_PASSWORD, totpCode: code }),
+    });
+  const validLogin = await loginRoute(loginRequest(totpCode(secret)));
+  assert.equal(validLogin.status, 200, 'valid password + TOTP logs in');
+  assert.ok(validLogin.headers.get('set-cookie'), 'successful login sets the session cookie');
+  const loginRows = await pool.query(
+    `SELECT 1 FROM auth_sessions WHERE user_id = $1 AND revoked_at IS NULL`,
+    [`admin:${CHECK_USERNAME}`],
+  );
+  assert.equal(loginRows.rowCount, 1, 'successful login registers exactly one session');
+  // 誤コード: 許容窓（±1 ステップ）外＝5 ステップ（150 秒）前のコード。
+  const staleCode = totpCode(secret, Date.now() - 5 * 30_000);
+  const invalidLogin = await loginRoute(loginRequest(staleCode));
+  assert.equal(invalidLogin.status, 401, 'wrong TOTP code is rejected');
 }
 
 function revocationRequest(cookie: string, sid: string): Request {
