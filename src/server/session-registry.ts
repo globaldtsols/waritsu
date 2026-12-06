@@ -1,7 +1,9 @@
 // Issue #85: セッションレジストリ（auth_sessions テーブル）のアクセス層。
 // proxy.ts（Next 16・node ランタイム）からも import するため、
 // db.ts のような module top-level throw を行わず、pool を遅延生成する。
-// 接続情報・max は db.ts の慣習（DATABASE_URL・pool 設定）に合わせる。
+// 接続情報は db.ts の慣習（DATABASE_URL）に合わせる。max・タイムアウトは
+// db.ts の値（pool 10 / workerPool 5）を流用せず、proxy 全経路で待つ時間を
+// 切り詰める目的で小さく・速くフォールバックさせる値にしている。
 import { Pool } from 'pg';
 
 let pool: Pool | undefined;
@@ -32,13 +34,17 @@ const SESSION_RETENTION_MS = 24 * 60 * 60 * 1000;
 // 保持期間を超えた行を削除する（ベストエフォート）。
 // 失敗してもセッション処理を壊さない（ログのみ）。register/revoke の度に
 // 呼ぶため、削除は 1000 行までとして large delete によるロック長期化を避ける。
+// 条件は COALESCE ではなく OR 形にする（COALESCE 形は index scan を妨げるため）。
 async function purgeExpiredSessions(): Promise<void> {
   try {
     await getPool().query(
       `DELETE FROM auth_sessions
        WHERE id IN (
          SELECT id FROM auth_sessions
-         WHERE clock_timestamp() - COALESCE(revoked_at, expires_at) > ($1 || ' milliseconds')::interval
+         WHERE (
+           (revoked_at IS NOT NULL AND revoked_at < clock_timestamp() - ($1 || ' milliseconds')::interval)
+           OR (revoked_at IS NULL AND expires_at < clock_timestamp() - ($1 || ' milliseconds')::interval)
+         )
          LIMIT 1000
        )`,
       [String(SESSION_RETENTION_MS)],

@@ -19,7 +19,7 @@ console.log('# セッション署名用シークレット（1回生成して永�
 console.log(`AGENTSTACK_SESSION_SECRET=${randomBytes(32).toString('base64url')}`);
 // #85（PO 決定④）: 管理者ログインに TOTP MFA が必須。シークレット未設定だとログインは 503。
 const totpSecret = generateTotpSecret();
-console.log('# 管理者 MFA（TOTP）シークレット（1回生成して永続設定）:');
+console.log('# 管理者 MFA（TOTP）シークレット（1回生成して永続設定。以下の URI も同じ secret を含むため、他の場所へ貼らないでください）:');
 console.log(`AGENTSTACK_ADMIN_TOTP_SECRET=${totpSecret}`);
 console.log('# 認証アプリ登録用 URI（QR 変換してスキャン / 手入力は secret 欄に base32 を入力）:');
 console.log(totpUri(totpSecret, username));
