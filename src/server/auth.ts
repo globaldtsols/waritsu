@@ -3,6 +3,8 @@ import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypt
 export type LocalActor = {
   id: string;
   role: 'operator' | 'approver';
+  /** IdP トークンのグループクレームがある場合のみ設定（#48）。クレーム自体が無い場合は undefined。 */
+  idpGroups?: string[];
 };
 
 export class AuthenticationError extends Error {}
@@ -95,9 +97,9 @@ function sign(payload: string, secret: string): string {
 export function signSession(actor: LocalActor, maxAgeMs = SESSION_MAX_AGE_MS): string {
   const secret = sessionSecret();
   if (!secret) throw new AuthenticationError('AGENTSTACK_SESSION_SECRET is not configured');
-  const payload = Buffer.from(
-    JSON.stringify({ uid: actor.id, role: actor.role, exp: Date.now() + maxAgeMs }),
-  ).toString('base64url');
+  const payloadObject: Record<string, unknown> = { uid: actor.id, role: actor.role, exp: Date.now() + maxAgeMs };
+  if (actor.idpGroups !== undefined) payloadObject.g = actor.idpGroups;
+  const payload = Buffer.from(JSON.stringify(payloadObject)).toString('base64url');
   return `${TOKEN_PREFIX}.${payload}.${sign(payload, secret)}`;
 }
 
@@ -118,11 +120,32 @@ export function verifySessionToken(token: string | undefined | null): LocalActor
     return null;
   }
   if (typeof parsed !== 'object' || parsed === null) return null;
-  const record = parsed as { uid?: unknown; role?: unknown; exp?: unknown };
+  const record = parsed as { uid?: unknown; role?: unknown; exp?: unknown; g?: unknown };
   if (typeof record.uid !== 'string' || typeof record.exp !== 'number' || record.exp <= Date.now()) return null;
   if (record.role !== 'operator' && record.role !== 'approver') return null;
-  return { id: record.uid, role: record.role };
+  const actor: LocalActor = { id: record.uid, role: record.role };
+  if (record.g !== undefined) {
+    // 署名は通っているが、ペイロードの形は検証する（旧バージョンや改ざん前の値でも弾く）。
+    if (!Array.isArray(record.g) || record.g.length > MAX_IDP_GROUPS) return null;
+    let totalBytes = 0;
+    for (const group of record.g) {
+      if (typeof group !== 'string' || group.length === 0 || group.length > MAX_IDP_GROUP_LENGTH) return null;
+      totalBytes += Buffer.byteLength(group);
+    }
+    // 総バイト数が予算を超えるトークンは拒否する（発行時の truncate と二重の担保）。
+    if (totalBytes > MAX_IDP_GROUPS_TOTAL_BYTES) return null;
+    actor.idpGroups = record.g as string[];
+  }
+  return actor;
 }
+
+// グループクレームの上限（#48）。値は llm-permissions.ts（sanitizeIdpGroups）も共有する。
+// 'g' クレームはセッション Cookie に保持するため、総バイト数をブラウザの
+// per-Cookie 上限（約 4KB）に収まる予算で抑える。超過は発行時に truncate され、
+// 検証側でも拒否する（cookie 破棄によるサイレントなログイン失敗を防ぐ）。
+export const MAX_IDP_GROUPS = 50;
+export const MAX_IDP_GROUP_LENGTH = 256;
+export const MAX_IDP_GROUPS_TOTAL_BYTES = 2048;
 
 export function cookieValueOf(request: Request, name: string): string | undefined {
   return request.headers
