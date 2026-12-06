@@ -14,7 +14,7 @@
 
 | 順 | 項目 | 概要 | 記録先 |
 |---|---|---|---|
-| 1 | Cloudflare Access サービス トークン発行とエンドポイント設定 | Cloudflare Zero Trust でサービス トークンを発行し、管理画面（#94 は PR #97 で実装済み。ダッシュボード「管理」メニュー・approver ロール）で設定。反映は Strata ワーカー次回起動時。秘密値の保管先は 2026-12-06 PO 決定の通りシークレット管理 PaaS へ移行済み（Azure Key Vault 対応は PR #109 で実装。実環境投入には design.md §7「投入前の手動検証」＝RBAC「Key Vault Secrets User」付与・`AGENTSTACK_KEY_VAULT_URL` 設定・起動拒否ケース確認が前提）。実運用設定は実装後の実施を推奨（実装解釈であり PO 指示ではない）。#3 の前提 | Issue #94 |
+| 1 | エンドポイント設定（管理画面での API キー・モデル名設定） | 起動後の管理画面（#94 は PR #97 で実装済み。ダッシュボード「管理」メニュー・approver ロール）で Strata エンドポイント（API キー・モデル名等）を設定。Cloudflare Access サービス トークン発行は 2026-12-06 PO 決定により不要（Cloudflare Zero Trust 不使用・Issue #94 コメント 7458263201・7458451238 参照）。反映は Strata ワーカー次回起動時。秘密値の保管先は 2026-12-06 PO 決定の通りシークレット管理 PaaS へ移行済み（Azure Key Vault 対応は PR #109 で実装。実環境投入には design.md §7「投入前の手動検証」＝RBAC「Key Vault Secrets User」付与・`AGENTSTACK_KEY_VAULT_URL` 設定・起動拒否ケース確認が前提）。#3 の前提 | Issue #94 |
 | 2 | Limited preview の範囲・対象ユーザー定義 | 承認済み範囲と対象ユーザー（Entra ID security groups・2026-11-28 決定）の定義と公開計画の策定。G3 実施の前提（他項目と並行可） | g3-evidence.md |
 | 3 | 実環境実施（Azure エンドポイント）と g3-evidence 記録補記 | 対象版の契約試験・実障害注入・kill switch 発動／復旧訓練・Limited preview 実施。手順は g3-evidence.md「G3 実環境実施手順」節。2026-12-05 PO 決定により PO 側が自ら担当・人間立会い不要。PH10 の完了扱いは記録が揃うまで保留 | Issue #40 コメント・指示書 G3 行・g3-evidence.md |
 | 4 | 2026-12-11 稼働条件実測結果の確認（P13） | 通過をもって PH8 の完了扱い保留を解消 | Issue #68 |
@@ -38,7 +38,7 @@
 - **完了（2026-12-06）**: Issue #48（IdP グループ→ロール→LLM 利用許可マッピング・Phase 1）は PO 承認済み（設計 v0: 承認記録コメント 7453051866）→ 実装マージ済み（PR #105・migration 016・OIDC コールバック・管理 API・起動時 fail-closed 検証・E2E）→ ロール×provider 許可マトリクス PO 承認済み（コメント 7455405312）→ **クローズ済み**。設定手順は [runbook-idp-setup.md](runbook-idp-setup.md)。
 - **完了（2026-12-06）**: Issue #106——PR #51 の管理者ログインを「暫定（過渡措置）」から**正式な緊急ログイン（break-glass）**へ正式化（PO 決定: IdP 障害時の単独ログインを想定）。`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` フラグ（既定 off・fail-closed）でのみ有効、監査に `emergency: true` を付与。手順は runbook-idp-setup.md §3。
 - **決定（2026-12-06）**: ①認証ハードニング（#85）: パスワードローテーション不採用、セッション即時失効（端末・セッション一覧 UI からの選択失効）、有効期限切れ自動ログアウト、カスタム認証 MFA 必須を PO 決定（記録は Issue #85 コメント 7453916312）。PH・ゲート割当は設計で提案のうえ CTO 承認制。②秘密値の保管先（#94）: DB 平文からシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）への移行を PO 決定（記録は Issue #94 コメント 7453917451）。#94 の Azure Key Vault 対応は実装マージ済み（PR #109・実環境検証待ち）、#85 は実装未着手のまま。
-- **完了（実装・統合まで）**: Issue #94 の管理画面設定は PR #97 でマージ済み。approver ロールがダッシュボードの「管理」メニューから Strata エンドポイント（base URL / API キー / モデル / タイムアウト / Access サービスートークン）を設定できる。設定は `admin_settings` テーブル（migration 013）へ永続化され、ワーカー起動時に環境変数をキー単位で上書きする（反映はワーカー次回起動時）。DB 内の秘密値は平文保持だが、保管先は 2026-12-06 PO 決定によりシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）への移行へ更新済み（Azure Key Vault 対応は PR #109 で実装マージ・実環境投入には design.md §7 の投入前手動検証が前提）。実運用への反映は依頼人 TODO #1（トークン発行と管理画面での設定）。
+- **完了（実装・統合まで）**: Issue #94 の管理画面設定は PR #97 でマージ済み。approver ロールがダッシュボードの「管理」メニューから Strata エンドポイント（base URL / API キー / モデル / タイムアウト / Access サービスートークン）を設定できる。設定は `admin_settings` テーブル（migration 013）へ永続化され、ワーカー起動時に環境変数をキー単位で上書きする（反映はワーカー次回起動時）。DB 内の秘密値は平文保持だが、保管先は 2026-12-06 PO 決定によりシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）への移行へ更新済み（Azure Key Vault 対応は PR #109 で実装マージ・実環境投入には design.md §7 の投入前手動検証が前提）。実運用への反映は依頼人 TODO #1（管理画面でのエンドポイント設定）。
 - ローカル検証環境（Windows worktree）: ポータブル Node.js v24.23.0（`%TEMP%\node-portable\node-v24.23.0-win-x64`。shell 呼び出しごとに `$env:Path` 先頭へ追加）。検証スクリプトは `--env-file=.env.local` が必要（ローカル `.env.local` にダミー `DATABASE_URL` を置く。コミットしない）。
 
 ### フェーズ状態
