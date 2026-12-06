@@ -262,7 +262,9 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   const ttlDelete = await adminTtlRoute.DELETE(new Request('http://localhost/api/v1/admin/settings/ttl', { method: 'DELETE' }));
   assert.equal(ttlDelete.status, 200);
   assert.deepEqual((await ttlDelete.json()).removedKeys, ['approval.ttl_minutes']);
-  assert.equal((await one("SELECT details FROM audit_events WHERE action = 'admin_ttl_settings_reset' AND target_id = 'ttl'")).details.previousApprovalTtlMinutes, '45', 'リセットが旧値付きで監査される');
+  // DELETE は保存値の生文字列をそのまま記録する契約（破損行でも追跡可能・route.ts 参照）。
+  // 直前の破損行検証で保存値は 'corrupt' のため、監査値も 'corrupt' になることを確認する。
+  assert.equal((await one("SELECT details FROM audit_events WHERE action = 'admin_ttl_settings_reset' AND target_id = 'ttl'")).details.previousApprovalTtlMinutes, 'corrupt', 'リセットは保存値の生文字列（破損行を含む）を監査する');
   const ttlAfterReset = (await (await adminTtlRoute.GET(new Request('http://localhost/api/v1/admin/settings/ttl'))).json()).settings;
   assert.equal(ttlAfterReset.source, 'default', 'リセット後は source=default に戻る');
 
