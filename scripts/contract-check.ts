@@ -25,7 +25,7 @@ async function main() {
   try {
     await ensureDatabase();
     await run(query);
-    console.log('Adapter contract checks passed: capability table complete and gated, child-agent whitelist=detected, no-basis=isolated with human decision, refusal blocks new children while pending, per-event allow basis, deny keeps isolation and stops the session, non-supported provider reports rejected, complete/slot-release lifecycle intact.');
+    console.log('Adapter contract checks passed: capability table complete and gated, child-agent whitelist=detected, no-basis=isolated with human decision, refusal blocks new children while pending, per-event allow basis, deny keeps isolation and stops the session, non-supported provider reports rejected, complete/slot-release lifecycle intact, IdP LLM permission fail-closed on task start with audited snapshot.');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -170,6 +170,60 @@ async function run(query: Query) {
   assert.ok(done.released_at, 'slot released on completion');
   const afterRelease = await report('child-007', 'unknown_worker_5');
   assert.equal(afterRelease.status, 409, 'released sessions accept no child reports');
+
+  // 8) Issue #48 Phase 1: Task 起動時の LLM 利用許可は fail-closed。
+  //    モック認証（local-developer → 移行 admin 相当）で seed 済み許可 admin×mock=true を
+  //    経由して起動でき、許可リストを反転した同一条件は 403 で拒否され監査に残る。
+  const { POST: startTask } = await import('../src/app/api/v1/tasks/[id]/start/route');
+  const startWithKey = async (taskId: string, key = randomUUID()) => {
+    const response = await startTask(new Request('http://localhost/api', { method: 'POST', headers: { 'Idempotency-Key': key } }), { params: Promise.resolve({ id: taskId }) });
+    return { status: response.status, body: await response.json() };
+  };
+  const seedStartableTask = (taskId: string) => (async () => {
+    await query("INSERT INTO artifacts (id, kind, title) VALUES ($1, 'development_requirement', $2)", [taskId, `contract #48 ${taskId}`]);
+    await query(`INSERT INTO artifact_versions (id, artifact_id, version_number, content, checksum, author_id, author_type, status)
+      VALUES ($2, $1, 1, '{}'::jsonb, 'contract', 'contract', 'human', 'approved')`, [taskId, `${taskId}-ver`]);
+    await query("INSERT INTO tasks (id, title, status, priority, requirement_version_id, assignee_role) VALUES ($1, $2, 'queued', 'high', $3, 'engineer')", [taskId, `contract #48 ${taskId}`, `${taskId}-ver`]);
+  })();
+  const releaseSlot48 = (sessionId: string) =>
+    query('UPDATE slot_reservations SET released_at = NOW() WHERE session_id = $1', [sessionId]);
+
+  const allowedTask = 'task-48-allowed';
+  await seedStartableTask(allowedTask);
+  const allowedStart = await startWithKey(allowedTask);
+  assert.equal(allowedStart.status, 202);
+  assert.equal(allowedStart.body.state, 'starting');
+  const allowedAudit = await one(
+    "SELECT details FROM audit_events WHERE action = 'mock_task_start_requested' AND target_id = $1",
+    [allowedTask],
+  );
+  assert.equal(allowedAudit.details.llmPermissionRole, 'admin', 'permission snapshot recorded on allow');
+  assert.ok(allowedAudit.details.llmPermissionSnapshotId, 'snapshot id recorded');
+  assert.equal((await one('SELECT COUNT(*)::int AS count FROM role_permission_snapshots')).count, 1, 'permission settings snapshotted');
+  await releaseSlot48(allowedStart.body.sessionId);
+
+  // 許可リストを admin×mock=false に反転すると、起動は fail-closed で拒否される。
+  await query("UPDATE role_provider_allowlist SET allowed = false WHERE role = 'admin' AND provider = 'mock'");
+  const deniedTask = 'task-48-denied';
+  await seedStartableTask(deniedTask);
+  const deniedStart = await startWithKey(deniedTask);
+  assert.equal(deniedStart.status, 403);
+  assert.equal(deniedStart.body.reason, 'provider_not_allowed');
+  const deniedAudit = await one(
+    "SELECT details FROM audit_events WHERE action = 'llm_permission_denied' AND target_id = $1",
+    [deniedTask],
+  );
+  assert.deepEqual([deniedAudit.details.provider, deniedAudit.details.reason], ['mock', 'provider_not_allowed']);
+  assert.equal((await one("SELECT COUNT(*)::int AS count FROM sessions WHERE task_id = $1", [deniedTask])).count, 0, 'denied start creates no session');
+
+  // 許可を戻すと再び受け入れられる（台帳変更の復旧性）。
+  await query("UPDATE role_provider_allowlist SET allowed = true WHERE role = 'admin' AND provider = 'mock'");
+  const restoredTask = 'task-48-restored';
+  await seedStartableTask(restoredTask);
+  const restoredStart = await startWithKey(restoredTask);
+  assert.equal(restoredStart.status, 202);
+  assert.equal(restoredStart.body.state, 'starting');
+  await releaseSlot48(restoredStart.body.sessionId);
 }
 
 main().catch((error) => {

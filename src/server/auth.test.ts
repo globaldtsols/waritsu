@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHmac } from 'node:crypto';
 import {
   actorFromSessionCookieValue,
   adminAccountConfigured,
@@ -173,5 +174,43 @@ describe('development mock fallback', () => {
     vi.stubEnv('NODE_ENV', 'development');
     process.env.MOCK_AUTH_ENABLED = 'false';
     expect(() => getLocalActor(requestWithCookie(null))).toThrow(AuthenticationError);
+  });
+});
+
+describe('session IdP groups payload (#48)', () => {
+  it('round-trips IdP groups through a signed session token', () => {
+    const token = signSession({ id: 'idp:alice@example.com', role: 'approver', idpGroups: ['RMG_Waritsu_admin'] });
+    expect(verifySessionToken(token)).toEqual({
+      id: 'idp:alice@example.com',
+      role: 'approver',
+      idpGroups: ['RMG_Waritsu_admin'],
+    });
+  });
+
+  it('leaves idpGroups undefined for tokens without the claim', () => {
+    const token = signSession({ id: 'admin:admin', role: 'approver' });
+    const actor = verifySessionToken(token);
+    expect(actor).toEqual({ id: 'admin:admin', role: 'approver' });
+    expect(actor?.idpGroups).toBeUndefined();
+  });
+
+  it('keeps an empty group claim distinct from a missing claim', () => {
+    const token = signSession({ id: 'idp:bob@example.com', role: 'operator', idpGroups: [] });
+    expect(verifySessionToken(token)?.idpGroups).toEqual([]);
+  });
+
+  it('rejects a group claim that violates the payload contract', () => {
+    const secret = process.env.AGENTSTACK_SESSION_SECRET!;
+    const tampered = (payload: object) => {
+      const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+      const signature = createHmac('sha256', secret).update(encoded).digest('base64url');
+      return `as1.${encoded}.${signature}`;
+    };
+    // 要素が文字列でない
+    expect(verifySessionToken(tampered({ uid: 'idp:x', role: 'operator', exp: Date.now() + 60_000, g: [1] }))).toBeNull();
+    // 上限超過
+    expect(verifySessionToken(tampered({ uid: 'idp:x', role: 'operator', exp: Date.now() + 60_000, g: Array.from({ length: 51 }, (_, i) => `g${i}`) }))).toBeNull();
+    // 空文字列のグループ
+    expect(verifySessionToken(tampered({ uid: 'idp:x', role: 'operator', exp: Date.now() + 60_000, g: [''] }))).toBeNull();
   });
 });

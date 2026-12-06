@@ -4,6 +4,7 @@ import { capabilityEnabled } from '@/contracts/agent-adapter';
 import { getLocalActor } from '@/server/auth';
 import { errorResponse } from '@/server/api';
 import { ensureDatabase, withTransaction } from '@/server/db';
+import { evaluateLlmUse } from '@/server/llm-permissions';
 import { killSwitchActive } from '@/server/kill-switch';
 
 export const runtime = 'nodejs';
@@ -86,6 +87,25 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         return { queued: true as const, reason };
       }
 
+      // Issue #48 Phase 1: provider 起動前に IdPグループ→ロール→許可リストを fail-closed で評価。
+      // 拒否時は監査 llm_permission_denied を残して 403（セッションは作成しない）。
+      const permission = await evaluateLlmUse(client, actor, slot.rows[0].provider as string);
+      if (!permission.allowed) {
+        await client.query(
+          `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
+           VALUES ($1, $2, 'llm_permission_denied', $3, $4::jsonb)`,
+          [actor.id, actor.role, taskId, JSON.stringify({
+            provider: slot.rows[0].provider,
+            reason: permission.reason,
+            roleSnapshotId: null,
+            idpRole: permission.role ?? null,
+            transitionalPermission: permission.transitional ?? false,
+            traceId: randomUUID(),
+          })],
+        );
+        return { permissionDenied: true as const, reason: permission.reason };
+      }
+
       const slotNumber = Number(slot.rows[0].slot_number);
       const slotRole = slot.rows[0].role as string;
       const slotMode = slot.rows[0].mode as string;
@@ -111,7 +131,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       await client.query(
         `INSERT INTO audit_events (actor_id, actor_role, action, target_id, details)
          VALUES ($1, $2, 'mock_task_start_requested', $3, $4::jsonb)`,
-        [actor.id, actor.role, taskId, JSON.stringify({ sessionId, slotNumber, commandId, agentDefinitionVersionId: slot.rows[0].definition_id, inputArtifactVersionId: current.requirement_version_id, roleRequested: current.assignee_role ?? null, slotRole, slotMode, roleMatched })],
+        [actor.id, actor.role, taskId, JSON.stringify({ sessionId, slotNumber, commandId, agentDefinitionVersionId: slot.rows[0].definition_id, inputArtifactVersionId: current.requirement_version_id, roleRequested: current.assignee_role ?? null, slotRole, slotMode, roleMatched, llmPermissionSnapshotId: permission.snapshotId ?? null, llmPermissionRole: permission.role ?? null, llmPermissionsDigests: { mappings: permission.mappingsDigest, allowlist: permission.allowlistDigest }, transitionalPermission: permission.transitional ?? false })],
       );
       return { commandId, sessionId, slotNumber, replayed: false as const };
     });
@@ -124,6 +144,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if ('unsupported' in result) return NextResponse.json({ error: 'Provider capability is not verified' }, { status: 409 });
     if ('missingDefinition' in result) return NextResponse.json({ error: 'No active agent definition for the assigned role' }, { status: 409 });
     if ('queued' in result) return NextResponse.json({ state: 'queued', reason: result.reason }, { status: 202 });
+    if ('permissionDenied' in result) {
+      return NextResponse.json({ error: 'LLM permission denied for this provider', reason: result.reason }, { status: 403 });
+    }
     return NextResponse.json({ ...result, state: 'starting' }, { status: result.replayed ? 200 : 202 });
   } catch (error) {
     return errorResponse(error, 'Task start failed');

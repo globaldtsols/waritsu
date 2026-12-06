@@ -3,7 +3,7 @@
 作成日: 2026-12-06。根拠: 承認済み設計（[design.md](design.md) §7 の 2026-12-06 項・Issue #48 承認記録コメント 7453051866）。
 対象: Phase 1（単一最上位ロール・Entra ID を OIDC ゲートウェイとする方式 (a)）。
 
-> **注意**: AgentStack 側の OIDC 検証・マッピング台帳・provider 許可リストは**未実装**（Phase 1 実装待ち）のため、本手順の「AgentStack 側」は実装完了まで参考情報。Entra ID 側の手順は先行して準備できる。
+> **状態（更新）**: AgentStack 側の OIDC 検証・マッピング台帳・provider 許可リストは**実装済み**（migration 016・OIDC コールバック・管理 API・Task 起動時の fail-closed 検証）。§2 の環境変数は実装の変数名で確定。Entra ID 側（§1）は依頼人・IdP 管理者が実施する。
 
 ## 0. 前提・依頼人指定情報
 
@@ -27,12 +27,21 @@
 5. **groups claim の発行**: App registration の manifest（または Token configuration）で ID トークンへグループ claim を optional 追加し、グループの識別子（ID / UPN・name）を含めるよう設定する。依頼人指定では識別子に UPN を使う。
 6. **条件付きアクセス・MFA**: Entra 側ポリシーで Multi-factor Authentication／条件付きアクセスの導入は推奨とする（認証ハードニング方針は 2026-12-06 に PO 決定済み——MFA はカスタム認証ユーザー必須ほか。記録は Issue #85 コメント 7453916312・design.md §7。実装は未着手。エージェントは IdP 設定を代行しない。実施は依頼人・IdP 管理者）。
 
-## 2. AgentStack 側（Phase 1 実装完了後に適用）
+## 2. AgentStack 側（実装済みの適用手順）
 
-1. **OIDC 接続設定**: 環境変数で Entra テナント ID・client ID・redirect URI・issuer を設定（変数名は実装時に確定し、本 runbook を更新する）。production では fail-closed（OIDC 検証失敗はログイン拒否）。
-2. **マッピング台帳 registration**: グループ `RMG_Waritsu_admin` → ロール `admin` を台帳に登録。台帳にひも付かないグループ／claim なしのログインは権限なし（fail-closed）。マッピング変更は監査イベント化。
-3. **ロール→provider 許可リスト**: ロール `admin` × 許可用 provider（初期: mock／Strata）を明示登録。**未設定は拒否**。
-4. **過渡措置の撤去**: PR #51 の管理者アカウントログイン（`AGENTSTACK_ADMIN_USERNAME` 等）と環境変数による管理者定義を置き換え・削除する（design.md「スキーマと認証」）。
+1. **OIDC 接続設定（環境変数で確定済み）**:
+
+   | 変数名 | 必須 | 内容 |
+   |---|---|---|
+   | `AGENTSTACK_OIDC_ISSUER` | 必須（OIDC ログインを有効化する条件） | Entra テナントの Issuer（例: `https://login.microsoftonline.com/<tenant>/v2.0`） |
+   | `AGENTSTACK_OIDC_CLIENT_ID` | 必須（同上） | App registration のクライアント ID |
+   | `AGENTSTACK_OIDC_REDIRECT_URI` | 任意 | 未設定時はリクエストの Origin から `/api/v1/auth/oidc/callback` を組み立てる。固定する場合は Entra 側に相同の redirect URI を登録する |
+   | `AGENTSTACK_OIDC_GROUPS_CLAIM` | 任意 | グループ claim 名（デフォルト `groups`） |
+
+   issuer / client ID の両方が揃うと OIDC ログインが有効になる（未設定時は従来認証のみ）。production では fail-closed（discovery・JWKS 検証・state/PKCE 失敗はログイン拒否）。client secret は不要（public client + PKCE S256）。
+2. **マッピング台帳 registration**: グループ `RMG_Waritsu_admin` → ロール `admin` は migration 016 で seed 済み。追加・変更は管理者向けのマッピング API（`/api/v1/admin/idp-group-mappings`）から行う。台帳にひも付かないグループ／claim なしのログインは権限なし（fail-closed）。マッピング変更は監査イベント化（`idp_group_mapping_changed`）。
+3. **ロール→provider 許可リスト**: `admin` × mock／strata_onprem は migration 016 で `allowed=true` として seed 済み。変更は `/api/v1/admin/role-provider-allowlist`。**未設定（行なし）は拒否**。変更は `role_provider_allowlist_changed` として監査。
+4. **過渡措置の扱い**: PR #51 の管理者アカウントログイン（`AGENTSTACK_ADMIN_USERNAME` 等）は**当面併存**させる（IDP .actorId `idp:<UPN>` の移行期間扱いとして監査に記録）。撤去判断はロール×provider マトリクスの PO 人間承認（未完ゲート）とあわせて行う（design.md「スキーマと認証」）。
 5. **検証（出口条件）**:
    - 許可 group のログイン → UC 実行成功＋監査記録
    - 非許可 group・group claim なしのログイン拒否
