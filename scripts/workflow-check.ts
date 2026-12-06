@@ -207,9 +207,60 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await call(routes.answer, expiredQuestionId, { expectedVersion: 1, answer: '期限切れ' })).status, 410, '期限切れ question interaction の回答は 410');
   await query('DELETE FROM interaction_requests WHERE id = ANY($1::text[])', [[expiredPermissionId, expiredQuestionId]]);
 
+  const unknown = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'done' }, faultInjection: 'outcome_unknown' });
+  assert.equal(unknown.status, 201, JSON.stringify(unknown.body));
+  await call(routes.interactionDecision, unknown.body.interactionId, { expectedVersion: 1, decision: 'allow' });
+  await drain();
+  assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [unknown.body.toolCallId])).state, 'outcome_unknown');
+  assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'unknown');
+  assert.equal((await one('SELECT COUNT(*)::int AS count FROM slot_reservations WHERE session_id = $1 AND released_at IS NULL', [sessionId])).count, 1, 'unknown keeps the reservation');
+  assert.equal((await one("SELECT COUNT(*)::int AS count FROM outbox WHERE status = 'pending'")).count, 0, 'unknown outcomes are not retried automatically');
+  assert.equal((await call(routes.complete, sessionId, {})).status, 409, 'unknown tool outcomes block completion until reconciliation');
+  await query("UPDATE mock_tickets SET status = 'open', applied_by_tool_call = NULL WHERE ticket_id = 'DEMO-102'");
+  const reconciled = await call(routes.reconcile, unknown.body.toolCallId, {});
+  assert.equal(reconciled.body.state, 'succeeded', 'reconciliation uses the per-call receipt even after a later overwrite');
+  assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'running');
+
+  const tampered = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'open' } });
+  assert.equal(tampered.status, 201);
+  await call(routes.interactionDecision, tampered.body.interactionId, { expectedVersion: 1, decision: 'allow' });
+  await query(`UPDATE tool_calls SET arguments = '{"ticketId":"DEMO-101","status":"done","comment":""}'::jsonb WHERE id = $1`, [tampered.body.toolCallId]);
+  await drain();
+  assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [tampered.body.toolCallId])).state, 'failed', 'changed arguments invalidate the approval');
+  assert.equal((await one("SELECT status FROM mock_tickets WHERE ticket_id = 'DEMO-101'")).status, 'in_progress');
+  assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'blocked');
+
+  await query("UPDATE sessions SET state = 'running' WHERE id = $1", [sessionId]);
+  // engineer v2（P13 承認値 Issue #68）は Tool 呼出し上限 5。既成の呼出し数から上限まで補い、
+  // 次（上限超過）が拒否されることを確認する（定義ピン＝稼働中セッションは v2）。
+  // 上限値はピン中の定義版から読み返す（ハードコードだと定義変更時にループが実上限と無関係になる）。
+  const pinnedLimit = Number((await one(
+    'SELECT d.max_tool_calls::int AS max FROM sessions s JOIN agent_definition_versions d ON d.id = s.agent_definition_version_id WHERE s.id = $1',
+    [sessionId],
+  )).max);
+  assert.equal(pinnedLimit, 5, 'the pinned engineer v2 definition carries the approved limit of 5');
+  const usedCalls = await one('SELECT COUNT(*)::int AS count FROM tool_calls WHERE session_id = $1', [sessionId]);
+  assert.ok(Number(usedCalls.count) < pinnedLimit, 'precondition: used tool calls below the pinned limit so the within-limit branch actually runs');
+  for (let i = Number(usedCalls.count); i < pinnedLimit; i += 1) {
+    const extra = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ...ticketArgs, comment: `P13 上限確認 ${i + 1}` } });
+    assert.equal(extra.status, 201, 'tool call within the approved limit of 5 is accepted');
+    assert.equal((await call(routes.interactionDecision, extra.body.interactionId, { expectedVersion: 1, decision: 'allow' })).status, 202);
+    await drain();
+    assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [extra.body.toolCallId])).state, 'succeeded');
+  }
+  assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: ticketArgs })).status, 409, 'the pinned tool call limit (P13 approved: 5) is enforced');
+
+  // HR13（Issue #61 / AT28）: 承認済み・実行前の Tool 実行を取り消しできる。
+  // 上限検証は完了済みなので、以降の取り消し検証が続行できるよう上限を持ち上げる。
+  // 12 = この時点の実使用 5（pinnedLimit=5 ループまで消費済み）+ 以降の同セッション成功提案 5（ワークスペース TTL オーバーライド検証を含む）
+  // （revocable/denied/期限切れ取り消し/期限切れ。FI-L09 後の vanished は retrySessionId の別定義版で本上限の外）+ 余力 2。
+  await query('UPDATE agent_definition_versions SET max_tool_calls = 12 WHERE id = (SELECT agent_definition_version_id FROM sessions WHERE id = $1)', [sessionId]);
+
   // Issue #116: 管理画面による承認 TTL 設定（admin_settings 'approval.ttl_minutes'）と
   // ワークスペース・オーバーライドの消費経路。監査は repo の audit_events に記録する
   // （Issue 本文の admin_audit_log は本 repo に存在しない; #69 と同じ運用）。
+  // wsProposal はピン中の呼び出し上限 5 回のうち 1 回を消費するため、本ブロックは
+  // P13 の上限検証（409 確認と 12 への持ち上げ）の後に配置している。
   const adminTtlRoute = await import('../src/app/api/v1/admin/settings/ttl/route');
   const ttlGetDefault = await adminTtlRoute.GET(new Request('http://localhost/api/v1/admin/settings/ttl'));
   assert.equal(ttlGetDefault.status, 200);
@@ -267,55 +318,6 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   assert.equal((await one("SELECT details FROM audit_events WHERE action = 'admin_ttl_settings_reset' AND target_id = 'ttl'")).details.previousApprovalTtlMinutes, 'corrupt', 'リセットは保存値の生文字列（破損行を含む）を監査する');
   const ttlAfterReset = (await (await adminTtlRoute.GET(new Request('http://localhost/api/v1/admin/settings/ttl'))).json()).settings;
   assert.equal(ttlAfterReset.source, 'default', 'リセット後は source=default に戻る');
-
-  const unknown = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'done' }, faultInjection: 'outcome_unknown' });
-  assert.equal(unknown.status, 201, JSON.stringify(unknown.body));
-  await call(routes.interactionDecision, unknown.body.interactionId, { expectedVersion: 1, decision: 'allow' });
-  await drain();
-  assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [unknown.body.toolCallId])).state, 'outcome_unknown');
-  assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'unknown');
-  assert.equal((await one('SELECT COUNT(*)::int AS count FROM slot_reservations WHERE session_id = $1 AND released_at IS NULL', [sessionId])).count, 1, 'unknown keeps the reservation');
-  assert.equal((await one("SELECT COUNT(*)::int AS count FROM outbox WHERE status = 'pending'")).count, 0, 'unknown outcomes are not retried automatically');
-  assert.equal((await call(routes.complete, sessionId, {})).status, 409, 'unknown tool outcomes block completion until reconciliation');
-  await query("UPDATE mock_tickets SET status = 'open', applied_by_tool_call = NULL WHERE ticket_id = 'DEMO-102'");
-  const reconciled = await call(routes.reconcile, unknown.body.toolCallId, {});
-  assert.equal(reconciled.body.state, 'succeeded', 'reconciliation uses the per-call receipt even after a later overwrite');
-  assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'running');
-
-  const tampered = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ticketId: 'DEMO-102', status: 'open' } });
-  assert.equal(tampered.status, 201);
-  await call(routes.interactionDecision, tampered.body.interactionId, { expectedVersion: 1, decision: 'allow' });
-  await query(`UPDATE tool_calls SET arguments = '{"ticketId":"DEMO-101","status":"done","comment":""}'::jsonb WHERE id = $1`, [tampered.body.toolCallId]);
-  await drain();
-  assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [tampered.body.toolCallId])).state, 'failed', 'changed arguments invalidate the approval');
-  assert.equal((await one("SELECT status FROM mock_tickets WHERE ticket_id = 'DEMO-101'")).status, 'in_progress');
-  assert.equal((await one('SELECT state FROM sessions WHERE id = $1', [sessionId])).state, 'blocked');
-
-  await query("UPDATE sessions SET state = 'running' WHERE id = $1", [sessionId]);
-  // engineer v2（P13 承認値 Issue #68）は Tool 呼出し上限 5。既成の呼出し数から上限まで補い、
-  // 次（上限超過）が拒否されることを確認する（定義ピン＝稼働中セッションは v2）。
-  // 上限値はピン中の定義版から読み返す（ハードコードだと定義変更時にループが実上限と無関係になる）。
-  const pinnedLimit = Number((await one(
-    'SELECT d.max_tool_calls::int AS max FROM sessions s JOIN agent_definition_versions d ON d.id = s.agent_definition_version_id WHERE s.id = $1',
-    [sessionId],
-  )).max);
-  assert.equal(pinnedLimit, 5, 'the pinned engineer v2 definition carries the approved limit of 5');
-  const usedCalls = await one('SELECT COUNT(*)::int AS count FROM tool_calls WHERE session_id = $1', [sessionId]);
-  assert.ok(Number(usedCalls.count) < pinnedLimit, 'precondition: used tool calls below the pinned limit so the within-limit branch actually runs');
-  for (let i = Number(usedCalls.count); i < pinnedLimit; i += 1) {
-    const extra = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ...ticketArgs, comment: `P13 上限確認 ${i + 1}` } });
-    assert.equal(extra.status, 201, 'tool call within the approved limit of 5 is accepted');
-    assert.equal((await call(routes.interactionDecision, extra.body.interactionId, { expectedVersion: 1, decision: 'allow' })).status, 202);
-    await drain();
-    assert.equal((await one('SELECT state FROM tool_calls WHERE id = $1', [extra.body.toolCallId])).state, 'succeeded');
-  }
-  assert.equal((await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: ticketArgs })).status, 409, 'the pinned tool call limit (P13 approved: 5) is enforced');
-
-  // HR13（Issue #61 / AT28）: 承認済み・実行前の Tool 実行を取り消しできる。
-  // 上限検証は完了済みなので、以降の取り消し検証が続行できるよう上限を持ち上げる。
-  // 12 = この時点の実使用 5（pinnedLimit=5 ループまで消費済み）+ 以降の同セッション成功提案 4
-  // （revocable/denied/期限切れ取り消し/期限切れ。FI-L09 後の vanished は retrySessionId の別定義版で本上限の外）+ 余力 3。
-  await query('UPDATE agent_definition_versions SET max_tool_calls = 12 WHERE id = (SELECT agent_definition_version_id FROM sessions WHERE id = $1)', [sessionId]);
 
   const consumedApproval = await one('SELECT id FROM tool_approvals WHERE tool_call_id = $1', [proposal.body.toolCallId]);
   const consumedRevoke = await call(routes.revoke, consumedApproval.id, { reason: '実行済みは取り消せない' });
