@@ -180,7 +180,7 @@ describe('requireIdpLedgerAccess (live 照合)', () => {
     await expect(requireIdpLedgerAccess(mappingClient, actor)).resolves.toBeUndefined();
   });
 
-  it('rejects an IdP actor whose group was revoked from the IdP side', async () => {
+  it('rejects when the session claim no longer resolves to admin in the ledger', async () => {
     const actor = { id: 'idp:alice@example.com', role: 'approver', idpGroups: ['OtherGroup'] } as LocalActor;
     await expect(requireIdpLedgerAccess(mappingClient, actor)).rejects.toMatchObject({
       status: 403,

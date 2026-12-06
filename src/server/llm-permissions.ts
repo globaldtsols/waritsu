@@ -125,9 +125,10 @@ export function isTransitionalAdminIdentity(actorId: string): boolean {
 }
 
 // 権限台帳管理 API の IdP アクター调用時の live 照合（レビュー指摘への修正）。
-// セッションの role は最大 12 時間古い値であり得る（セッション即時失効は #85 で追跡）。
-// IdP 側でグループ剥奪されたアクターが台帳・許可リスト自身を操作できないよう、
-// クレームと台帳を突合して現在のロールを再評価する。過渡措置の管理者ログインは
+// セッションの role は古い値であり得るため、クレームと現在の台帳を突合して
+// ロールを再評価する（台帳側の削除・マッピング変更は即時 403）。
+// IdP 側でのユーザー→グループ剥奪はクレーム更新（再ログイン）まで検出不可能で、
+// その window は #85（セッション失効）で追跡。過渡措置の管理者ログインは
 // 人間のゲートで制御するため live 照合の対象外。
 export async function requireIdpLedgerAccess(client: PoolClient, actor: LocalActor): Promise<void> {
   if (!actor.id.startsWith('idp:')) return;
