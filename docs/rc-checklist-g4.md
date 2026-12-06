@@ -49,7 +49,7 @@
 - **予算警告は永続除外**: `request-budget-month-*` 警告が open/responding の間、および deny 後の blocked 中は、判断系以外の command を claim しない（自動進行復帰の防止）。解除は人間の allow 判断または運用による session 解除操作が必要。
 - **計測前提（HR14-05）**: 当月の `cost_jpy` 記録が 0 件の間、「予算内」とは扱わない（強制しない）。プロバイダ単価の計測接続時にこの方針の再レビューが必要。
 - **設定の厳格検証**: `admin_settings` の予算上限は `/^\d+$/` 整数のみ受け入れる。DB 直編集の破損行は worker 起動時に fail-fast する。
-- **秘密値の保管**: `admin_settings` の秘密値（API キー・Access サービス トークン）は平文保持。Key Vault 等による保管強化は後続課題。
+- **秘密値の保管**: `admin_settings` の秘密値（API キー・Access サービス トークン）は現行 DB 平文保持。2026-12-06 PO 決定によりシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）への移行を確定（未実装・Issue #94 コメント 7453917451）。
 - **予算上限の変更**: 管理画面（approver ロール）から変更でき、変更は監査イベントとして記録される。
 
 ## 5. 検証ベースライン（RC 時点・実行済み）
