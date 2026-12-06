@@ -5,6 +5,7 @@ import {
   adminAccountConfigured,
   AuthenticationError,
   clearLoginThrottle,
+  emergencyLoginEnabled,
   getLocalActor,
   hashAdminPassword,
   loginAttemptAllowed,
@@ -20,6 +21,7 @@ const ENV_KEYS = [
   'MOCK_AUTH_ENABLED',
   'AGENTSTACK_ADMIN_USERNAME',
   'AGENTSTACK_ADMIN_PASSWORD_HASH',
+  'AGENTSTACK_EMERGENCY_LOGIN_ENABLED',
   'AGENTSTACK_SESSION_SECRET',
 ] as const;
 
@@ -133,6 +135,27 @@ describe('admin credentials', () => {
   it('never stores the password in the hash', () => {
     expect(process.env.AGENTSTACK_ADMIN_PASSWORD_HASH).not.toContain('correct-horse-battery');
     expect(process.env.AGENTSTACK_ADMIN_PASSWORD_HASH?.startsWith('scrypt$')).toBe(true);
+  });
+});
+
+describe('emergency login flag (#106)', () => {
+  it('is disabled by default (fail closed)', () => {
+    delete process.env.AGENTSTACK_EMERGENCY_LOGIN_ENABLED;
+    expect(emergencyLoginEnabled()).toBe(false);
+  });
+
+  it('is enabled only for the value true (trimmed, case-insensitive)', () => {
+    process.env.AGENTSTACK_EMERGENCY_LOGIN_ENABLED = 'true';
+    expect(emergencyLoginEnabled()).toBe(true);
+    process.env.AGENTSTACK_EMERGENCY_LOGIN_ENABLED = ' TRUE ';
+    expect(emergencyLoginEnabled()).toBe(true);
+  });
+
+  it('rejects other truthy-looking values', () => {
+    for (const value of ['1', 'yes', 'on', 'false', '']) {
+      process.env.AGENTSTACK_EMERGENCY_LOGIN_ENABLED = value;
+      expect(emergencyLoginEnabled()).toBe(false);
+    }
   });
 });
 

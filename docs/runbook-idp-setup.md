@@ -39,18 +39,29 @@
    | `AGENTSTACK_OIDC_GROUPS_CLAIM` | 任意 | グループ claim 名（デフォルト `groups`） |
 
    issuer / client ID の両方が揃うと OIDC ログインが有効になる（未設定時は従来認証のみ）。production では fail-closed（discovery・JWKS 検証・state/PKCE 失敗はログイン拒否）。client secret は不要（public client + PKCE S256）。
-   - **併存する既存認証の秘密値**: 管理者ログイン（PR #51 の過渡措置）は `AGENTSTACK_SESSION_SECRET` が必須。未設定だと OIDC ログイン有効時に Cookie 署名鍵を欠きログイン系 API が無効になるため、併存期間中は必ず設定する。
+   - **併存する既存認証の秘密値**: 緊急ログイン（break-glass）は `AGENTSTACK_SESSION_SECRET` が必須。未設定だと OIDC ログイン有効時も Cookie 署名鍵を欠きログイン系 API が無効になるため、常に設定しておく。
    - **トラブルシュート（issuer 不一致）**: Entra ID の issuer はテナントにより `https://login.microsoftonline.com/<tenant>/v2.0` と `https://sts.windows.net/<tenant>/v2.0` の表記が異なる。ID トークンの `iss` が `AGENTSTACK_OIDC_ISSUER` と完全一致しない場合 fail-closed でログイン拒否となる。拒否時は discovery（`/.well-known/openid-configuration` の `issuer` 値）を起点に環境変数を揃える。actorId は `idp:<UPN>`（UPN claim 欠如時は email→sub の順にフォールバック）。
 2. **マッピング台帳 registration**: グループ `RMG_Waritsu_admin` → ロール `admin` は migration 016 で seed 済み。追加・変更は管理者向けのマッピング API（`/api/v1/admin/idp-group-mappings`）から行う。台帳にひも付かないグループ／claim なしのログインは権限なし（fail-closed）。マッピング変更は監査イベント化（`idp_group_mapping_changed`）。
 3. **ロール→provider 許可リスト**: `admin` × mock／strata_onprem は migration 016 で `allowed=true` として seed 済み。変更は `/api/v1/admin/role-provider-allowlist`。**未設定（行なし）は拒否**。変更は `role_provider_allowlist_changed` として監査。
-4. **過渡措置の扱い**: PR #51 の管理者アカウントログイン（`AGENTSTACK_ADMIN_USERNAME` 等）は**当面併存**させる（IdP actorId `idp:<UPN>` の移行期間扱いとして監査に記録）。併存は 2026-12-06 の依頼人による PdM 委譲（「判断と承認は PdM に委任します」）を根拠に PdM が判断する。撤去判断はロール×provider マトリクスの PO 人間承認（未完ゲート）とあわせて行う（design.md「スキーマと認証」）。
+4. **管理者ログインの扱い（緊急ログイン・break-glass）**: ローカル管理者アカウントログイン（`AGENTSTACK_ADMIN_USERNAME` 等）は、IdP が使用できない緊急時にのみ使用する**正式な緊急ログイン**（Issue #106・2026-12-06 PO 決定）。平常時は `AGENTSTACK_EMERGENCY_LOGIN_ENABLED` を未設定（既定 off・fail-closed）とし、管理者ログイン API は 503 を返す。有効化・使用・無効化の手順は下記「緊急ログイン（break-glass）手順」を参照。
 5. **検証（出口条件）**:
    - 許可 group のログイン → UC 実行成功＋監査記録
    - 非許可 group・group claim なしのログイン拒否
    - 許可行なし provider の起動拒否＋`llm_permission_denied` 監査記録
    - 権限なし provider 起動拒否の契約試験セル（#40 PASS⑤ 拡張）
 
-## 3. 運用 notes
+## 3. 緊急ログイン（break-glass）手順（Issue #106）
+
+IdP（Entra ID）が使用できず通常経路でログインできない場合に、ローカル管理者アカウントで単独ログインするための手順。平常時はフラグを無効（未設定）に保つ。
+
+1. **事前準備（平常時に一度だけ）**: `npm run auth:generate -- <username>` で認証情報を生成し、シークレットストア（本番は Key Vault 等）へ `AGENTSTACK_ADMIN_USERNAME`・`AGENTSTACK_ADMIN_PASSWORD_HASH`・`AGENTSTACK_SESSION_SECRET` を保管する。平文パスワードは当方で密に保管する（リポジトリ・DB には置かない）。
+2. **有効化（緊急時に）**: `AGENTSTACK_EMERGENCY_LOGIN_ENABLED=true` を設定してアプリを再起動する。フラグが `true`（前後空白・大文字小文字を区別しない）の場合のみログインが受理される。未設定・`true` 以外は 503（fail-closed）。
+3. **使用**: `POST /api/v1/auth/login`（username/password）でログインする。成败は監査イベント `auth.login` / `auth.login_failed` に `emergency: true` が付いて記録される（`GET /api/v1/audit-events` で確認可能）。同一 IP・ユーザー名の失敗は 15 分間に 5 回でブロック（429）。
+4. **監査確認（使用後）**: `auth.login`（`emergency: true`）の記録、発行者・日時・後続操作を確認する。
+5. **無効化（作業後・至急）**: `AGENTSTACK_EMERGENCY_LOGIN_ENABLED` を未設定（または `true` 以外）に戻して再起動する。フラグは無効化済み新規ログインのゲートにのみ作用し、発行済みセッション（既定12時間）は失効しない。
+   - **発行済みセッションの失効について**: セッションの個別即時失効 UI／API は未実装（#85 で追跡）のため、現状は次のいずれかで対応する。(a) セッション TTL（既定12時間）を待つ。(b) `AGENTSTACK_SESSION_SECRET` をローテーションしてアプリを再起動する（全署名 Cookie — OIDC セッションを含む — を一括無効化し、全ユーザーの再ログインを伴う）。
+
+## 4. 運用 notes
 
 - マッピング・許可リストの変更は監査イベント（前後値・操作者・日時）として `audit_events` に残る。
 - タスク起動時のスナップショット方式のため、実行中のマッピング変更は次起動から反映される。即時反映が必要なら該当 Session を停止する。

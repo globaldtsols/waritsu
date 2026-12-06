@@ -31,7 +31,8 @@
 - `origin/main` の内容: 管理画面からの Strata エンドポイント設定（Issue #94: approver 限定の「管理」メニュー・DB `admin_settings` 永続化・worker 起動時上書き・§8-4 保存時検証）と、それに追随する記録（要件 §5.6・設計 §7・措辞是正）がマージ済み。マージ記録（コミット SHA・マージ時刻・CI 状態）の正本は PR 一覧と git 履歴で、本書には記録しない（2026-12-05 規則更新）。
 - **実装完了（2026-12-05）**: Issue #69（クラウド LLM 月次予算: `cost_jpy` 台帳・UTC 暦月窓・既定 100,000 円・`admin_settings` での上限変更・warn→allow/d）・Issue #81（P12 承認期限: `approval_ttl_minutes`・migration 014）はいずれもレビューゲート指摘ゼロ APPROVE＋CI green でマージ済み（記録の正本は PR 本文と git 履歴）。予算超過警告 open/blocked 中は判断系以外の command を claim しない除外を worker 実装済み。TTL・予算上限の管理画面設定 UI は実装済み（#69 は Budget パネル、TTL 設定 UI の追加は別 Issue 予定・未起票）。
 - **G4 判断材料**: [rc-checklist-g4.md](rc-checklist-g4.md) を新設（RC 時点の状態概要・人間ゲート一覧・受け入れ済み繰り越し minor・運用 notes・検証ベースライン）。G4 本体（M4 運用採用判断）は未着手・人間判断。
-- **完了（2026-12-06）**: Issue #48 の設計提案 v0（単一最上位ロール・Entra ID ゲートウェイ・provider 許可リスト fail-closed）が PO 承認済み（承認記録は Issue #48 の承認記録コメント 7453051866）。Entra ID 設定手順は [runbook-idp-setup.md](runbook-idp-setup.md)。**Phase 1 実装は完了し PR 作成中**（migration 016・OIDC コールバック・管理 API・起動時 fail-closed 検証・E2E）。残りは人間ゲートのみ＝ロール×provider マトリクスの PO 承認と、PR #51 暫定ログインの撤去判断。
+- **完了（2026-12-06）**: Issue #48（IdP グループ→ロール→LLM 利用許可マッピング・Phase 1）は PO 承認済み（設計 v0: 承認記録コメント 7453051866）→ 実装マージ済み（PR #105・migration 016・OIDC コールバック・管理 API・起動時 fail-closed 検証・E2E）→ ロール×provider 許可マトリクス PO 承認済み（コメント 7455405312）→ **クローズ済み**。設定手順は [runbook-idp-setup.md](runbook-idp-setup.md)。
+- **完了（2026-12-06）**: Issue #106——PR #51 の管理者ログインを「暫定（過渡措置）」から**正式な緊急ログイン（break-glass）**へ正式化（PO 決定: IdP 障害時の単独ログインを想定）。`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` フラグ（既定 off・fail-closed）でのみ有効、監査に `emergency: true` を付与。手順は runbook-idp-setup.md §3。
 - **決定（2026-12-06）**: ①認証ハードニング（#85）: パスワードローテーション不採用、セッション即時失効（端末・セッション一覧 UI からの選択失効）、有効期限切れ自動ログアウト、カスタム認証 MFA 必須を PO 決定（記録は Issue #85 コメント 7453916312）。PH・ゲート割当は設計で提案のうえ CTO 承認制。②秘密値の保管先（#94）: DB 平文からシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）への移行を PO 決定（記録は Issue #94 コメント 7453917451）。いずれも実装未着手。
 - **完了（実装・統合まで）**: Issue #94 の管理画面設定は PR #97 でマージ済み。approver ロールがダッシュボードの「管理」メニューから Strata エンドポイント（base URL / API キー / モデル / タイムアウト / Access サービスートークン）を設定できる。設定は `admin_settings` テーブル（migration 013）へ永続化され、ワーカー起動時に環境変数をキー単位で上書きする（反映はワーカー次回起動時）。DB 内の秘密値は平文保持だが、保管先は 2026-12-06 PO 決定によりシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）への移行へ更新済み（未実装・#94）。実運用への反映は依頼人 TODO #1（トークン発行と管理画面での設定）。
 - ローカル検証環境（Windows worktree）: ポータブル Node.js v24.23.0（`%TEMP%\node-portable\node-v24.23.0-win-x64`。shell 呼び出しごとに `$env:Path` 先頭へ追加）。検証スクリプトは `--env-file=.env.local` が必要（ローカル `.env.local` にダミー `DATABASE_URL` を置く。コミットしない）。
@@ -47,7 +48,7 @@
 | PH7 | 完了 | 実環境適用は PO 側で継続 |
 | PH8 | 実装・検証完了。**完了扱い保留** | 残阻塞＝2026-12-11 稼働条件実測の結果確認のみ（#68） |
 | PH9 | 実装・検証完了（モック契約レベル）。**完了扱い保留** | 実環境適用は PO 側で継続（lease/fencing Tier1〜2 も #40 と連係の継続事項） |
-| PH10 | **進行中** | #40 は 2026-12-05 PO 決定でクローズ。管理画面設定（#94・PR #97）とクラウド LLM 月次予算（#69）・承認期限（#81）は実装マージ済み（実運用設定は依頼人 TODO #1）。#48 設計 v0 は 2026-12-06 PO 承認済み。入口条件（PH7〜PH9 完了）は依然未充足で状態は進行中のまま |
+| PH10 | **進行中** | #40 は 2026-12-05 PO 決定でクローズ。管理画面設定（#94・PR #97）とクラウド LLM 月次予算（#69）・承認期限（#81）は実装マージ済み（実運用設定は依頼人 TODO #1）。#48 は 2026-12-06 に実装マージ（PR #105）・マトリクス PO 承認済みでクローズ。入口条件（PH7〜PH9 完了）は依然未充足で状態は進行中のまま |
 
 ### Release Gate 状態
 
@@ -65,7 +66,6 @@
 
 | Issue | 内容（要約） | フェーズ |
 |---|---|---|
-| #48 | IdP グループ→ロール→LLM 利用許可マッピング。設計 v0 は 2026-12-06 PO 承認済み・Phase 1 実装完了（設定手順は runbook-idp-setup.md）。OPEN 維持＝出口条件未完。残りは人間ゲート（ロール×provider マトリクスの PO 承認・暫定ログイン撤去判断） | PH10 |
 | #54 | E2E flake: resilience.spec.ts の決策ダイアログ試験が CI で不定期失敗（タイムアウト緩和済み・未完全解消） | CI 品質 |
 | #68 | P13 承認値の実装は反映済み。残は 2026-12-11 稼働条件実測（通過で PH8 保留解消） | PH8 |
 | #85 | 認証ハードニング。**方針は 2026-12-06 PO 決定済み**（ローテーション不採用・セッション失効 UI・自動ログアウト・MFA 必須。記録はコメント 7453916312）。OPEN 維持＝実装タスク（PH・ゲート割当は未定・CTO 承認制） | PH10（割当未定） |
@@ -75,6 +75,8 @@
 
 | 日付 | 決定 | 詳細の所在 |
 |---|---|---|
+| 2026-12-06 | ローカル管理者ログインを正式な緊急ログイン（break-glass・#106）へ正式化。`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` 既定 off | Issue #106 本文（PO 決定の原文転記）・runbook-idp-setup.md §3・design.md §7 |
+| 2026-12-06 | ロール×provider 許可マトリクスを PO 承認（初期マトリクス・#48 クローズ） | Issue #48 コメント 7455405312 |
 | 2026-12-06 | 秘密値の保管先を DB 平文からシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）へ変更。タイムアウト制約と保存後非再表示は承認 | Issue #94 決定コメント 7453917451（原文転記）・design.md §7 |
 | 2026-12-06 | 認証ハードニング方針: ローテーション不採用・セッション即時失効 UI・自動ログアウト・カスタム認証 MFA 必須 | Issue #85 決定コメント 7453916312（原文転記）・design.md §7 |
 | 2026-12-06 | #48 設計提案 v0 を PO 承認（3 点一括）。Entra ID 設定手順は別文書化（runbook-idp-setup.md）。対象グループ `RMG_Waritsu_admin`・識別子 UPN・preview 期間「当分の間」（依頼人指定） | Issue #48 承認記録コメント 7453051866（原文転記）・design.md §7 |

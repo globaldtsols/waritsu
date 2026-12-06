@@ -13,8 +13,10 @@ export const SESSION_COOKIE_NAME = 'agentstack_session';
 const SESSION_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 const TOKEN_PREFIX = 'as1';
 
-// ---- 暫定管理者アカウント（#48 Entra OIDC 連携までの管理者のみログイン） ----
-// パスワードはハッシュのみ保持する。生成: npm run auth:generate-admin-password
+// ---- ローカル管理者アカウント（#106: IdP 障害時の緊急ログイン・break-glass） ----
+// IdP が使用できない状況での単独ログインを想定する正式な緊急経路。
+// 平常時は AGENTSTACK_EMERGENCY_LOGIN_ENABLED を無効（未設定）にし、fail-closed を保つ。
+// パスワードはハッシュのみ保持する。生成: npm run auth:generate
 
 const SCRYPT_COST = 16384;
 const SCRYPT_BLOCK_SIZE = 8;
@@ -27,6 +29,15 @@ export function adminUsername(): string {
 
 export function adminAccountConfigured(): boolean {
   return Boolean(process.env.AGENTSTACK_ADMIN_PASSWORD_HASH?.trim());
+}
+
+/**
+ * 緊急ログイン（break-glass）の有効フラグ（#106）。
+ * 'true'（前後空白無視・大文字小文字を区別しない）のときのみ有効。未設定は無効（fail-closed）。
+ * このフラグは新規ログインのゲートにのみ作用し、発行済みセッションには影響しない。
+ */
+export function emergencyLoginEnabled(): boolean {
+  return process.env.AGENTSTACK_EMERGENCY_LOGIN_ENABLED?.trim().toLowerCase() === 'true';
 }
 
 export function hashAdminPassword(password: string, salt = randomBytes(16).toString('hex')): string {
@@ -212,7 +223,7 @@ export function mockAuthEnabled(): boolean {
 
 /**
  * リクエストごとの本人特定。優先順:
- *  1. 有効なセッション Cookie（暫定管理者ログインで発行）
+ *  1. 有効なセッション Cookie（OIDC ログイン／緊急ログインで発行）
  *  2. 開発・テスト専用のモック認証（production では不可）
  * いずれでもない場合は AuthenticationError（全 API で fail-closed）。
  */
