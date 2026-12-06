@@ -118,9 +118,10 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 |---|---|---|
 | `DATABASE_URL` | `postgresql://workstack:workstack_local_only@localhost:5432/workstack` | PostgreSQL 接続文字列 |
 | `MOCK_AUTH_ENABLED` | `true` | 開発・テスト専用のモック認証。**production では設定していても常に無視されます** |
-| `AGENTSTACK_ADMIN_USERNAME` | `admin` | 暫定管理者ログインのユーザー名（1 名のみ） |
+| `AGENTSTACK_ADMIN_USERNAME` | `admin` | 緊急ログイン（break-glass）のユーザー名（1 名のみ） |
 | `AGENTSTACK_ADMIN_PASSWORD_HASH` | なし | 管理者パスワードの scrypt ハッシュ。未設定時はログイン不可（503）で全 API が 401 |
 | `AGENTSTACK_SESSION_SECRET` | なし | セッション Cookie 署名用シークレット（32 文字以上）。未設定時は同上 |
+| `AGENTSTACK_EMERGENCY_LOGIN_ENABLED` | なし | `true` の場合のみ緊急ログインを有効化。未設定時は管理者ログイン 503（fail-closed） |
 | `AGENTSTACK_KILL_SWITCH` | なし | `1` / `true` でランタイム側の処理を停止（PH10/G3） |
 | `WORKER_HEALTH_PORT` | `3101` | ワーカーのヘルスチェックがリッスンするポート（127.0.0.1 固定） |
 | `AGENTSTACK_STRATA_BASE_URL` | なし | Strata（OpenAI 互換）エンドポイント。未設定時、契約プローブは SKIPPED |
@@ -135,7 +136,7 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 ## 認証とアクセス制御
 
-IdP 連携（Issue #48）が実装されるまでの**過渡的な措置**として、本番環境では管理者アカウント 1 名のみのログインを許可します。
+IdP が使用できない状況での単独ログインを想定した**緊急ログイン（break-glass・Issue #106）**です。`AGENTSTACK_EMERGENCY_LOGIN_ENABLED=true` を明示設定した場合のみ有効で、平常時は未設定（fail-closed・ログイン 503）にします。手順の正本は [docs/runbook-idp-setup.md](docs/runbook-idp-setup.md) §3 です。
 
 ```bash
 npm run auth:generate -- <username>
@@ -146,11 +147,11 @@ npm run auth:generate -- <username>
 - パスワードは scrypt（N=16384、r=8、p=1）ハッシュのみを保存し、平文はどこにも残しません。
 - セッションは HMAC-SHA256 署名付きの opaque token を HttpOnly / SameSite=Lax Cookie に格納します（既定 12 時間）。改変された Cookie は復号前に拒否します。
 - 同じ IP・ユーザー名で 15 分以内に 5 回失敗すると、15 分間ログインできません（429）。
-- ログインの成否は `audit_events` に `auth.login` / `auth.login_failed` として記録されます。
+- ログインの成否は `audit_events` に `auth.login` / `auth.login_failed`（`emergency: true` 付き）として記録されます。
 - 認証系の設定が不十分な場合は Fail Closed です（ログイン 503、全 API 401）。
 
 > [!NOTE]
-> この機構は #48 の Entra ID / SAML グループ → ロールマッピング実装時に置き換え・削除を前提としています。制限事項は「制約と既知の問題」を参照してください。
+> 通常経路は Entra ID OIDC ログイン（Issue #48・実装済み）です。この緊急ログインは平常時無効で、IdP 障害時などの緊急時にのみ有効化します（作業後は無効化し、発行済みセッションは失効操作で行います）。
 
 ## ビルドとテスト
 
