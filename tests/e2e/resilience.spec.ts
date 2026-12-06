@@ -47,7 +47,16 @@ test('failed decision input survives closing and reopening the dialog', async ({
   await expect(page.getByRole('dialog')).toBeHidden();
   // 成功後は同一 interaction は「処理中」の無効ボタンになり、開き直しできない。
   // ワーカー処理→SSE 反映の遅延で CI では 5s 超があるため猶予を広げる（#47/#49 の e2e flake）。
-  await expect(item.getByRole('button', { name: '処理中' })).toBeDisabled({ timeout: 20000 });
+  // #54: ワーカーの resolved 遷移が UI の responding 描画より先に反映されると項目が
+  // queue から消失し（element(s) not found）、無効ボタンが残らないため、
+  // 「処理中」無効ボタンと queue からの消失のいずれかの終端を許容する。
+  await expect
+    .poll(async () => {
+      if ((await item.count()) === 0) return true;
+      const processing = item.getByRole('button', { name: '処理中' });
+      return (await processing.count()) > 0 && (await processing.first().isDisabled());
+    }, { timeout: 20000 })
+    .toBe(true);
 });
 
 // #9: ダッシュボード↔企画・要件の view 切替（コンポーネントの unmount）でも
