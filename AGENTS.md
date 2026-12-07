@@ -16,7 +16,8 @@ This repository uses Next.js 16 and is not assumed to match older Next.js conven
 
 - Requirements: `docs/requirements.md`
 - System and implementation design: `docs/design.md`
-- Development process and gate state: `docs/development-instructions.md`
+- Approved phase plan and gate definitions/state: `docs/development-phase-gates.md` (former name: development instructions / 開発指示書)
+- Standing work guidelines (work rules, MUST invariants, prompts, report format): `docs/development-guidelines.md`
 - Current status and evidence: `docs/development-progress.md`
 - Repository conventions and commands: `README.md`
 
@@ -80,7 +81,18 @@ Do not report a validation that was not run. Use exact pass/fail and relevant en
 - Prefer existing package-manager, scaffold, refactoring, test, and formatting tools.
 - Use `git diff --check` for basic whitespace validation.
 - Use `.github/skills/pr-workflow/SKILL.md` for PR creation and merge work; merging requires explicit approval from the requester.
-- Use the specialized skill files under `.github/skills/` when their responsibility is the main purpose of the task.
+- When the main purpose of the task is a specific responsibility, use the matching skill file `.github/skills/<name>/SKILL.md`:
+  - `requirements-engineer`: requirements analysis, requirement definitions, acceptance criteria, traceability
+  - `software-architect`: system design, architecture options, ADRs, non-functional design
+  - `software-engineer`: detailed design, feature implementation, unit tests, developer docs
+  - `principal-software-engineer`: complex implementation problems, code quality, performance, technical debt
+  - `qa-engineer`: test strategy, test design, quality verification, defect management, release quality
+  - `project-manager`: project plans, progress, dependencies, risks, RAID, stakeholder coordination
+  - `product-manager`: product vision, customer value, roadmap, prioritization, success metrics
+  - `cto`: technology strategy, technology selection, architecture governance, technology risk
+  - `pmo`: management standards, governance, change control, portfolio reporting, auditability
+  - `escalation-engineer`: high-impact or hard-to-reproduce incidents, root cause analysis, escalation material
+  - `pr-workflow`: PR creation → review gate → CI → squash merge → branch removal (see above)
 
 ## Reference frameworks
 

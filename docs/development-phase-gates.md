@@ -1,72 +1,16 @@
-# agentstack 開発指示書（フェーズごと）
+# agentstack フェーズ計画・ゲート管理書
 
-- 更新日：2026-12-07（構造再編。日付付き改版履歴・承認／実施記録の詳細・完了済みフェーズの実績と PH5〜PH9 詳細・PH10 の日付付き状態 bullet・マイルストーン対応表・旧§13チェックリストらを[指示書アーカイブ](development-instructions-history.md)（凍結）へ逐語移設し、見出し・状態セル・運用注記を圧縮した。**ゲート条件・フェーズの入口／出口条件・フェーズ状態・ゲート結果・承認状態は本改版で変更しない**。）
+- 更新日：2026-12-07（位置付け再編・改称。恒常ガイダンス（共通の使い方とプロンプト・GitHub Copilotへの作業ルール・開発中に整備するファイル・完了報告の書式）を[開発ガイドライン](development-guidelines.md)へ切り出し、不変条件（MUST・旧作業ルール11〜13＝HR13／HR14・DR-CMR-01／ゲート通過証跡）は同文書の専用節へ分離した。文書名を「フェーズ計画・ゲート管理書」へ改称（旧ファイル名 docs/development-instructions.md・旧称「開発指示書（フェーズごと）」。履歴記録・凍結アーカイブ・署名文書・支援資料（g3-evidence.md・p01-p20-decision-support.md 等）における旧名称の参照は本書を指すものとして有効）。リポジトリ運用注記（PR・レビューゲート・マージ・Issue参照規則）は [.github/skills/pr-workflow/SKILL.md](../.github/skills/pr-workflow/SKILL.md) が正本となり、本書は参照注記のみ保持。Release Gate 対応表の G0・G3 行の記述も圧縮した（状態語・承認記録は不変。圧縮で外した証跡参照は PH10 節・指示書アーカイブ・開発進捗書へ誘導して保持）。**ゲート条件・フェーズの入口／出口条件・フェーズ状態・ゲート結果・承認状態は本改版で変更しない**）。前改版 2026-12-07（構造再編。日付付き改版履歴・承認／実施記録の詳細・完了済みフェーズの実績と PH5〜PH9 詳細・PH10 の日付付き状態 bullet・マイルストーン対応表・旧§13チェックリストらを[指示書アーカイブ](development-instructions-history.md)（凍結）へ逐語移設し、見出し・状態セル・運用注記を圧縮した。**ゲート条件・フェーズの入口／出口条件・フェーズ状態・ゲート結果・承認状態は本改版で変更しない**。）
 - 対応版：[要件定義書](requirements.md) 文書版1.3（2026-11-27）、[基本設計書](design.md) 更新日2026-12-06
-- 位置付け：開発着手の指示書。共通の使い方・安全条件・作業ルールと、CTO承認済みのフェーズ分割（PH1〜PH10）と各フェーズの入口・出口ゲート、および要件 v1.3 の Release Gate G0〜G4 との対応を定義する。運用上のゲート体系は本書の **PH番号が正本**（基本設計書§4との約束）。
+- 位置付け：CTO承認済みのフェーズ分割（PH1〜PH10）と各フェーズの入口・出口ゲート、および要件 v1.3 の Release Gate G0〜G4 との対応を定義する**承認済みフェーズ計画・ゲート管理書**。フェーズの状態（「フェーズ一覧」表の状態列）とゲート結果（「Release Gate 対応」表の現状態）の正本も本書。共通の使い方・安全条件・作業ルール等の恒常ガイダンスは[開発ガイドライン](development-guidelines.md)（2026-12-07 切り出し。不変条件（MUST）は同文書の専用節）。運用上のゲート体系は本書の **PH番号が正本**（基本設計書§4との約束）。
 - 要件の正本は[要件定義書](requirements.md)（受入条件・テスト条件は同文書が唯一の正本）。技術設計・仮判断は[基本設計書](design.md)。実績記録は[開発進捗書](development-progress.md)（引き継ぎ文書。フェーズごとの逐語記録は[開発進捗書アーカイブ](development-progress-history.md)）。日付付き改版履歴・承認／実施記録の詳細は[指示書アーカイブ](development-instructions-history.md)（凍結）。
 - 承認状態：フェーズ分割（PH1〜PH10）は **2026-11-26 CTO承認済み（承認記録: PR #18 スレッド）**。要件 v1.3 新設反映項目のフェーズ割当は PO 承認を反映済み——#61／#62 の G2 保留項への配置（G2 総合判定・Issue #84・2026-12-03）と #63 の G0 但し書き化（PO 承認記録コメント 7376417417・2026-12-03。#61／#62 と異なりエージェント レビューゲート通過の記録はなく、根拠は当該 PO 承認記録のみ〔詳細はアーカイブ参照〕）。人間 CTO 承認は 2026-12-04 に反映（承認記録コメント 7398991005。承認者 Takashi Inaba は PO・CEO 兼務のまま CTO を追加宣言し独立の CTO 判断として承認。承認範囲は #61／#62 の配置と #63 の但し書き化に限定し、除外事項は同コメント §4 に明記）。エージェントは承認を代行しない〔本書の原則〕。G0 の合格状態（2026-11-27）自体は変更しない。それ以外の v1.3 反映項目のフェーズ割当変更は従前どおり CTO・PO 承認を要する（「要件 v1.3 新設反映項目」節参照）。承認の全履歴は[指示書アーカイブ](development-instructions-history.md)。
 
 ## 目次
 
-- [共通の使い方とプロンプト](#共通の使い方とプロンプト)
-- [GitHub Copilotへの作業ルール](#github-copilotへの作業ルール)（[開発中に整備するファイル](#開発中に整備するファイル)／[完了報告の書式](#完了報告の書式)）
 - [フェーズ計画（PH1〜PH10）](#フェーズ計画ph1ph10)：[使い方](#使い方)／[フェーズ一覧](#フェーズ一覧)／[入口/出口条件（PH5〜PH9）](#各フェーズの入口出口条件ph5ph9)／[Release Gate 対応](#release-gate-対応)／[PH10](#ph10-m3-実ランタイム連携検証最終ゲート)／[要件 v1.3 新設反映項目](#要件-v13-新設反映項目)／[依存関係](#依存関係)／[リポジトリ運用注記](#リポジトリ運用注記)／[旧§13チェックリストとマイルストーン対応](#旧13チェックリストとマイルストーン対応)
 
-## 共通の使い方とプロンプト
-
-このファイルを対象リポジトリに置き、GitHub Copilotの会話に添付するか、ファイルを明示的に参照して以下を依頼してください。ファイル名だけによる自動読込みは前提にしません。
-
-初回モック開発用プロンプト（M0/M1の履歴用）は[指示書アーカイブ](development-instructions-history.md)へ移設済み。
-
-### 継続用プロンプト
-
-```text
-requirements.md と現在の実装・テスト・開発進捗を確認してください。
-要件整理R0と実装マイルストーンを区別し、明示的に依頼・承認された範囲だけを進めてください。
-R0の未決事項を実装担当者の推測で確定せず、実装時は直前までの未完了項目を優先してください。
-安全条件を弱めず、未検証の接続は無効のままにしてください。
-実行していないテストや実サービス連携を「完了」と報告しないでください。
-```
-
-## GitHub Copilotへの作業ルール
-
-1. 小さいマイルストーンごとに実装・テスト・説明を行う。全機能の一括書換えを避ける。
-2. 認証情報がないことを理由に、モックで実装できる部分まで停止しない。
-3. 未確認APIを想像で呼ぶコードにしない。UnsupportedCapabilityとTODO理由・確認先を残す。
-4. UI非表示だけで権限・上限を保証しない。サーバーとDBが正本。
-5. 不正な入力や失敗をcatchして成功へ変換しない。
-6. SDK/API更新は固定版の契約試験を通し、差分と判断を記録する。
-7. ローカル単体・統合・E2Eに実サービスの認証情報を必須にしない。
-8. CIで外部APIへ副作用を送らない。未信頼PRに秘密情報を渡さない。
-9. 開発結果には実行したコマンド、成功・失敗、未実行理由を正確に記す。
-10. この文書に書かれていない新規課金、接続先、権限追加、本番公開は別途確認する。
-11. Human Approval（HR13）はAI出力・リクエスト本文のactorIdだけでは成立させない。stale／expired／consumed／actionDigest不一致の承認を再中使用せず、副作用Tool実行直前に承認とPolicyを再検証し、確認できない場合は Fail Closed とする。UI・Channel側の承認だけでゲートを外さない。
-12. Standard UI／AgentStack API 経路に Optional Integration や Copilot Managed Runtime（DR-CMR-01）の必須依存を作らない。Channel／Integration を追加する場合は AgentStack API→Governance Plane 経由とし、UI と同じ Risk分類・承認・5枠・予算・版・actionDigest・監査を適用する（HR14）。
-13. AT28〜AT34 や Release Gate（G0〜G4）の通過を、文書改訂・モック構成・AIレビューだけでは「通過」と扱わない。実施した版の証跡を記録する。
-
-### 開発中に整備するファイル
-
-- README.md：セットアップ、モック起動、テスト、制約。
-- .env.example：変数名と説明のみ。秘密値や実在のテナント情報を含めない。
-- docs/requirements.md：要件定義書（要件・受入条件・テスト条件の唯一の正本）。
-- docs/design.md：基本設計書（現行構成・実装構成提案・内部API案・目標構成・運用・Provider Readiness・技術判断・仮判断）。
-- docs/development-instructions.md：開発指示書（本書。共通ルールと作業ルール、フェーズ別の入口・出口ゲート、Release Gate 対応、現在のフェーズ状態）。
-- docs/development-progress.md：開発進捗書（引き継ぎ文書：依頼人の TODO、現在地、次セッション引き継ぎ、残課題のIssue対応表）。タスク・進捗管理は 2026-12-06 より GitHub Issue が正本（PO 指示）で、本文は要約と参照のみ保持する。日付入りの詳細記録は PR 本文と Issue コメントへ書く（過去の追記専用記録は development-progress-history.md に凍結・改変しない）。
-- docs/development-instructions-history.md：指示書アーカイブ（凍結。本書から移設した日付付き改版履歴・承認／実施記録の詳細・PH5〜PH9 フェーズ詳細・旧§13チェックリストの逐語保存。以後改変・更新しない）。
-- 必要に応じて短いリポジトリ用Copilot指示ファイルを作る。ただし本指示書の全文を常時読込用へ重複コピーせず、安全条件と本書への参照に絞る。
-
-### 完了報告の書式
-
-```text
-対象マイルストーン：
-実装した内容：
-変更した主なファイル：
-実行したテストと結果：
-未実行・未検証の項目と理由：
-実サービスへの操作の有無：
-既知の制約：
-次に着手する1項目：
-```
+共通の使い方・作業ルール・完了報告の書式等の恒常ガイダンスは[開発ガイドライン](development-guidelines.md)へ切り出し済み（2026-12-07）。PR・レビューゲート・マージ運用の正本は[.github/skills/pr-workflow/SKILL.md](../.github/skills/pr-workflow/SKILL.md)。
 
 ## フェーズ計画（PH1〜PH10）
 
@@ -132,10 +76,10 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 
 | Release Gate | 目的 | 本書での対応 | 現状態 |
 |---|---|---|---|
-| G0 Problem/PRD | 顧客課題と成果の合意 | **PH5**（R0承認）。Q01〜Q07、Product Brief、Responsible AI Impact Assessment初版レビュー | **合格**（2026-11-27。#4／#17 クローズ済み。正式署名「Takashi Inaba（PO・CEO） 2026-11-27」を r0-approval-support.md §13 に記録。RAI v1.0 承認・Q07 解消。**但し書き解消**（2026-12-03）: Must 全件（HR13/HR14/NFR07・AT28〜34）の受入条件・検証方法レビューは Issue **#63** のレビュー記録コメント 7376402486 に逐条記録し、PO 承認（同 Issue コメント 7376417417）のうえクローズ。`docs/r0-approval-support.md` §13 の未決事項表記は同手続の完了により解消（署名文書自体は履歴として不改変。レビュー充足は受入条件・検証方法のレビューの充足であり、HR13 の provider 側（実環境）検証は PH10 残出口条件として残る）。PO 以外のロール（業務責任者・Security/Privacy 等）は PO・CEO 一任（RAI §9 参照）。日付付き詳細履歴は[指示書アーカイブ](development-instructions-history.md)参照） |
+| G0 Problem/PRD | 顧客課題と成果の合意 | **PH5**（R0承認）。Q01〜Q07、Product Brief、Responsible AI Impact Assessment初版レビュー | **合格**（2026-11-27。#4／#17 クローズ済み。正式署名「Takashi Inaba（PO・CEO） 2026-11-27」は r0-approval-support.md §13 に記録（署名文書は履歴として不改変）。RAI v1.0 承認・Q07 解消。但し書きは 2026-12-03 に解消: Must 全件（HR13/HR14/NFR07・AT28〜34）の受入条件・検証方法レビューは Issue **#63**（レビュー記録コメント 7376402486・PO 承認コメント 7376417417）で充足のうえクローズ。PO 以外のロール（業務責任者・Security/Privacy 等）は PO・CEO 一任（RAI §9 参照）。HR13 の provider 側（実環境）検証は PH10 残出口条件として残る。経緯と日付付き詳細履歴は[指示書アーカイブ](development-instructions-history.md)参照） |
 | G1 Architecture/Threat | 境界と失敗モードの合意 | PH5承認時に対象版の設計レビューとして記録（trust boundary、データフロー、Human Approval、5枠、結果不明、Cost boundary。入力は基本設計§3・§4） | **合格**（2026-11-27。設計レビュー全項目 PO・CEO 承認。事前点検報告 `docs/g1-design-review-precheck.md`・PR #28 `dcc30c2`。残論点は Issue 管理＝#36（2026-12-03 クローズ）、#61（2026-12-02 クローズ）） |
 | G2 Mock/Integration | Safetyの決定論的検証 | PH2/PH3のモック・DB統合・E2E証跡＋未実行項目と理由の可視化（PH6のCIで再現） | **通過判定合格**（PO 承認 2026-12-03。承認記録受け皿: Issue #84（記録後にクローズ）。承認者 tinaba（PO。進捗書 2026-11-27 署名記録のとおり CEO 兼務。CEO キャパシティを要する実施後残存リスク承認は #40 の別項目として切り分け）。承認条件「CI で問題なし」は main push run `47087046420` GREEN〔HEAD `eeae1f4`・CI ワークフロー単一ジョブ typecheck / unit / integration / build / e2e（Chromium）・`npm run test:acceptance` を含む〕で充足。保留項 #61／#62 は本判定で解除。AT30〜AT32（実Integration 対象未出現・出現時に契約試験とセットで判定）は通過判定合格と別に継続条件として保持。人間 CTO 承認は 2026-12-04 に反映済み（承認記録コメント 7398991005。ただし同記録 §4 は「G2 通過判定合格の再判定」を明示留保）。旧保留項の経緯と証跡の詳細は[指示書アーカイブ](development-instructions-history.md)参照） |
-| G3 Contract/Preview | 実Provider能力の検証 | PH7（障害注入）・PH9（契約試験）・PH10（Limited preview、rollback／kill switch） | **進行中**（準備マージ済み：kill switch（環境変数方式・即時失効機構は現状なし。README に記載の認証の既知の穴 4 項目（セッション即時失効を含む）の方針決定は Issue #85）、`docs/runbook-rollback.md`・`docs/g3-evidence.md`＝PR #41 `2a69bf6`。Strata 実_probe 初回 2026-11-28：6 PASS／0 FAIL／1 SKIPPED（PR #49 `f5bfc7b`、#50 `437a773`）。Azure 認証方式は決定①「strata-client に Cloudflare Access サービス トークン対応」を採択（PR #89 マージ済み）。エンドポイント／サービス トークン設定は開発中の管理画面から設定する形（Issue #94・実装は PR #97 にてマージ済み。秘密値の保管は Azure Key Vault 対応 PR #109・実環境投入待ち）。Cloudflare サービス トークン発行は PO 決定により不要（Zero Trust 不使用）。M2-H ゲート充足確認（R0 承認状況の最終確認。2026-11-28 の充足承認は据え置き）は #111 で追跡。Issue #40 は 2026-12-05 クローズ（決定記録コメント 7433204674）; 実環境実施と g3-evidence 記録（#113）および実施後の残存リスク承認と G3 完了判定（#114・PO・CEO）は依頼人側の人間作業として継続〔エージェントは代行しない〕。工程トラッキングは 2026-12-06 より GitHub Issue 正本: #111（M2-H ゲート充足確認）・#112（Limited preview 範囲定義）・#113（実環境実施と g3-evidence 記録）・#114（残存リスク承認と G3 完了判定）・#119（リリース工程トラッキング）、詳細は開発進捗書参照。日付付き詳細履歴は[指示書アーカイブ](development-instructions-history.md)参照） |
+| G3 Contract/Preview | 実Provider能力の検証 | PH7（障害注入）・PH9（契約試験）・PH10（Limited preview、rollback／kill switch） | **進行中**（準備マージ済み: kill switch・`docs/runbook-rollback.md`・`docs/g3-evidence.md`＝PR #41 `2a69bf6`。Strata 実_probe 初回 2026-11-28：6 PASS／0 FAIL／1 SKIPPED（PR #49 `f5bfc7b`、#50 `437a773`）。Azure 認証方式は決定①「strata-client に Cloudflare Access サービス トークン対応」採択済み（PR #89 マージ済み）。エンドポイント設定は管理画面から設定（Issue #94・PR #97 マージ済み。秘密値保管は Azure Key Vault 対応 PR #109・実環境投入待ち）。M2-H ゲート充足確認（2026-11-28 の充足承認は据え置き）は #111 で追跡。Issue #40 は 2026-12-05 クローズ（決定記録コメント 7433204674）。実環境実施と g3-evidence 記録（#113）および実施後の残存リスク承認と G3 完了判定（#114・PO・CEO）は依頼人側の人間作業として継続〔エージェントは代行しない〕。工程トラッキングは GitHub Issue 正本: #111〜#114・#119。詳細（kill switch の挙動・2026-11-28〜12-05 の PO・CEO 決定・エンドポイント情報・残出口条件）は下記「PH10」節・[基本設計書](design.md) §7・開発進捗書を参照。日付付き詳細履歴は[指示書アーカイブ](development-instructions-history.md)参照） |
 | G4 Production | 本番運用可否の判断 | PH10出口以降（M4運用採用判断。現行PH体系では未分割、着手前にフェーズ追加をCTO承認） | 未着手（工程トラッキングは 2026-12-06 より GitHub Issue 正本: #117（G4 準備・先行フェーズ追加の CTO 承認と運用採用判断）・#118（レビューゲート繰り越し minor 事項的一括対応）。判断材料は docs/rc-checklist-g4.md） |
 
 > 注記: PH3のM2/M2-Hは R0承認前・G1未通過の**仮実装**として実施したもので、G1/G2の通過実績とは扱わない。G1/G2の正式通過判断はPH5の承認とPH6のCI証跡で行う。
@@ -167,7 +111,7 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 | AT29 Standard UI Independence 受入試験 | HR14-01 | 現行モック構成は実質 Local Runtime 単独。**恒久スクリプトは 2026-12-03 マージ済み（PR #82・squash `f612434`。実装 2026-12-02・進捗書第23弾）**（`scripts/acceptance-check.ts`＝`npm run test:acceptance`。API のみで UC01/UC02 完走＋API 直呼び同一 Governance の負例＋Optional Integrations 全環境変数未設定と mode=mock をアサート。CI 常時検証に組み込み済み）→ **#62 は 2026-12-03 クローズ** | **#62 解消**（モックレベル＝部分成立の記録は PO が 2026-12-03 受理。G2 保留項からは 2026-12-03 の G2 総合判定通過判定合格で解除） |
 | AT30〜AT32（Integration隔離・Channel等価性・Cost/Lifecycle独立） | HR14-02〜06 | 実装対象Integrationなし。「対象がいない」ことを通過と扱わない | Integration候補出現時（PH9以降）。契約試験記録とセットで判定 |
 | AT33 Product outcome・追跡性計測 | 要件§0.5/NFR04〜06 | 指標・母数・測定窓は Q05（PH5）で確定、計測実装済み（PH8 `/api/v1/usage`: UC01完遂率・介入平均待機・追跡完全性。Strata probe で usage（token）取得は検証 PASS。費用はオンプレ構成で該当なし＝未取得（未取得を0にしない＝HR14-05））。正式 Baseline は 2026-12-11 の稼働条件実測で確定（2026-11-30 PO 承認で baseline 判定は実装後の実測検証へ変更・#68。P13 上限値への Q05 ±20% 再承認は不適用だが、AT33 Baseline 正式値の確定は別途人間承認を要する） | 定義・実装完了。残は Baseline 正式値（P13 承認済み・#68 実装部反映済み・12-11 実測待ち） |
-| DR-CMR-01（CMRをStandard UI／必須Hosting Runtimeに不採用） | 要件§1.9 | 承認待ちのProduct Decision。開発ではCMR介在経路を作らない | 作業ルール化（「GitHub Copilotへの作業ルール」ルール12） |
+| DR-CMR-01（CMRをStandard UI／必須Hosting Runtimeに不採用） | 要件§1.9 | 承認待ちのProduct Decision。開発ではCMR介在経路を作らない | 作業ルール化（旧「GitHub Copilotへの作業ルール」ルール12→現[開発ガイドライン](development-guidelines.md)「不変条件（MUST）」2） |
 
 ### 依存関係
 
@@ -186,10 +130,7 @@ graph LR
 
 ### リポジトリ運用注記
 
-- マージは `.github/skills/pr-workflow/SKILL.md`（PR #58 `28579a3` でマージ済み）に従い `gh pr merge <n> --squash`。**依頼者（意思決定者）の明示的なマージ指示がないまま実行しない**（GitHub の review approve は指示の代用にならない）。#50 以降 squash が慣例化し pr-workflow スキルで明文化。本リポジトリは head ブランチの自動削除がオフ（`delete_branch_on_merge=false`）で、マージ直後に `gh pr view <n> --json state,mergedAt,mergeCommit` を照合してから `git ls-remote --heads origin <branch>` で残存確認し `git push origin --delete` で手動削除する（ブランチ先削除はPRを自動CLOSEDする。復旧は同一HEAD再push→`gh pr reopen`→再マージ）。PR #6 事故の教訓: `-m` はマージ戦略選択のオプションで、件名・本文は `-t`/`-b`（`--merge-message` は存在しない）。日付付きの履歴（PR #6 事故の経緯・squash 移行記録）は[指示書アーカイブ](development-instructions-history.md)。
-- エージェントによる文書レビューでは、依頼内容に応じて `cto`、`pmo`、`qa-engineer` 等の専門スキルを起動し、指摘の重大度とAPPROVEを明示する。
-- PR本文のIssue参照は原則 `Related to #N`（閉じない）。クローズ意図のある `Closes #N` は人間方針が確定しているIssueのみ。
-- 検証結果の明細はPR本文/コメントに置き、ドキュメントにはコミットSHA・PR番号・日付・結果の要約のみ書く（SHAは短縮形でも検索可能だが実在するもののみ）。
+PR の作成・レビューゲート・CI 確認・マージ・リモートブランチ削除の運用は **[.github/skills/pr-workflow/SKILL.md](../.github/skills/pr-workflow/SKILL.md) が正本**（2026-12-07 一元化）。同スキルで、依頼者（意思決定者）の明示的なマージ指示が必須であること、PR 本文の Issue 参照は原則 `Related to #N`（`Closes #N` は人間方針確定 Issue のみ）、検証結果の明細は PR 本文/コメントへの記録（ドキュメントには SHA・PR 番号・日付・結果要約のみ）、エージェントによる文書レビューゲートの実施を規定する。日付付きの履歴（PR #6 事故の経緯・squash 移行記録）は[指示書アーカイブ](development-instructions-history.md)。
 
 ### 旧§13チェックリストとマイルストーン対応
 
