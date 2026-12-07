@@ -58,7 +58,7 @@ body:
     validations:
       required: false
   - type: dropdown
-    id: category
+    id: area
     attributes:
       label: 対象領域
       options:
