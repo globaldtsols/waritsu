@@ -1,6 +1,6 @@
-# AgentStack 汎用AIエージェントハーネス 基本設計書
+# Waritsu（和律）汎用AIエージェントハーネス 基本設計書
 
-- 更新日：2026-12-07（§7 の 2026-12-06 認証ハードニング項で #85 を実装反映へ追随——サーバー側セッションレジストリ（`auth_sessions`・migration 017）＋ `src/proxy.ts` による失効の集中検証（DB 障害時 fail-closed）、ログインは sid 付きトークン発行＋レジストリ登録（失敗時 503）、カスタム認証の TOTP MFA 必須化（`AGENTSTACK_ADMIN_TOTP_SECRET`）、セッション失効 UI/API（approver のみ・監査付き）、AuthGate 自動ログアウトを実装（PR 待ち・レビューゲート実施中）。§「スキーマと認証」と runbook §3 を追随。前改版 2026-12-06（§7 に「秘密値バックエンド Azure Key Vault 対応 実装（#94 フェーズ2）」項を新設——PO 実装指示（「Azure Key Vault 対応の実装を計画し、着手してください」）→ 実装完了・レビューゲート 6 担当 APPROVE・PR #109 作成。PO 判断の記録は Issue #94 のコメント 7458263201・7458451238。進捗書はマージ記録時に追随予定）。前改版 2026-12-06（#48 Phase 1 の実装を main へ反映——PR #105 squash `dd291c0`・2026-12-06T09:22:15Z マージ。ロール×provider 許可マトリクスは PO 承認済み（承認記録は Issue #48 のクローズ前コメント 7455405312）、Issue #48 クローズ。同日その後ろ: ローカル管理者ログインを「暫定管理者ログイン（過渡措置）」から**正式な緊急ログイン（break-glass・Issue #106）**へ位置付け直し——`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` フラグ（既定 off・fail-closed）でのみ有効、監査に `emergency: true` を付与。スキーマと認証の該当段落・§5 デプロイ構成・§7・runbook を追随）。前改版 2026-12-06（§7 の 2026-12-06 #48 項の状態を実装反映へ追随——Phase 1 実装は完了・PR 作成中（migration 016 の台帳・許可リスト・スナップショット、OIDC コールバック `/api/v1/auth/oidc/*`、管理者向けマッピング／許可リスト API、Task 起動時の fail-closed 検証と `llm_permission_denied` 監査、E2E（テスト用 fake IdP）と契約試験セル）。runbook §2 の環境変数を確定（`AGENTSTACK_OIDC_ISSUER` ほか）。過渡措置は「置き換え・削除」から「当面併存し、マトリクスの PO 人間承認時に撤去判断」へ変更）。前改版 2026-12-06（§7 に 2026-12-06 の認証ハードニング方針・秘密値保管先の統合項を新設——Issue #85 の PO 方針決定（ローテーション不採用・セッション失効 UI・自動ログアウト・カスタム認証 MFA 必須）と Issue #94 の秘密値シークレット PaaS 保管への変更判断を反映（記録は各 Issue の決定コメント 7453916312・7453917451。実装は未着手））。前改版 2026-12-06（§7 に 2026-12-06 項を新設——Issue #48 設計提案 v0 の PO 承認を反映（Phase 1・単一最上位ロール・Entra ID ゲートウェイ・provider 許可リスト fail-closed。承認記録は Issue #48 の承認記録コメント 7453051866）。Entra ID 設定手順を docs/runbook-idp-setup.md として新規作成（依頼人指示）。スキーマと認証の過渡措置段落に #48 承認済み設計への参照を追記。前改版 2026-12-05（§7 に 2026-12-05 の決定①項を新設——#40・Strata Azure エンドポイント認証方式＝Cloudflare Access サービス トークン対応（PO 決定・実装は PR #89 squash `e6bcd62`・2026-12-05T04:13:16Z マージで main 反映済み）。前改版 2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。同日その後ろ: §7 の 2026-12-01 実行レベル lease／fencing 項を意思決定者承認へ追随（DR-LEASE-01 付与・U1〜U3 暫定追随適用・Issue #36 クローズ済み・Tier0 実装は PR #82 マージで反映）。同日その後ろ: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。§7 の 2026-12-01 項末尾の確認未了注記を追随）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み））））
+- 更新日：2026-12-07（名称改称：システム名称「AgentStack」→「Waritsu（和律）」（PO 指示）。タイトルと本文の名称表示を更新。技術構成・要件・判断記録の**内容は変更しない**。識別子（リポジトリ名・環境変数・コンテナ名）は旧名を維持）。前改版 2026-12-07（§7 の 2026-12-06 認証ハードニング項で #85 を実装反映へ追随——サーバー側セッションレジストリ（`auth_sessions`・migration 017）＋ `src/proxy.ts` による失効の集中検証（DB 障害時 fail-closed）、ログインは sid 付きトークン発行＋レジストリ登録（失敗時 503）、カスタム認証の TOTP MFA 必須化（`AGENTSTACK_ADMIN_TOTP_SECRET`）、セッション失効 UI/API（approver のみ・監査付き）、AuthGate 自動ログアウトを実装（PR 待ち・レビューゲート実施中）。§「スキーマと認証」と runbook §3 を追随。前改版 2026-12-06（§7 に「秘密値バックエンド Azure Key Vault 対応 実装（#94 フェーズ2）」項を新設——PO 実装指示（「Azure Key Vault 対応の実装を計画し、着手してください」）→ 実装完了・レビューゲート 6 担当 APPROVE・PR #109 作成。PO 判断の記録は Issue #94 のコメント 7458263201・7458451238。進捗書はマージ記録時に追随予定）。前改版 2026-12-06（#48 Phase 1 の実装を main へ反映——PR #105 squash `dd291c0`・2026-12-06T09:22:15Z マージ。ロール×provider 許可マトリクスは PO 承認済み（承認記録は Issue #48 のクローズ前コメント 7455405312）、Issue #48 クローズ。同日その後ろ: ローカル管理者ログインを「暫定管理者ログイン（過渡措置）」から**正式な緊急ログイン（break-glass・Issue #106）**へ位置付け直し——`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` フラグ（既定 off・fail-closed）でのみ有効、監査に `emergency: true` を付与。スキーマと認証の該当段落・§5 デプロイ構成・§7・runbook を追随）。前改版 2026-12-06（§7 の 2026-12-06 #48 項の状態を実装反映へ追随——Phase 1 実装は完了・PR 作成中（migration 016 の台帳・許可リスト・スナップショット、OIDC コールバック `/api/v1/auth/oidc/*`、管理者向けマッピング／許可リスト API、Task 起動時の fail-closed 検証と `llm_permission_denied` 監査、E2E（テスト用 fake IdP）と契約試験セル）。runbook §2 の環境変数を確定（`AGENTSTACK_OIDC_ISSUER` ほか）。過渡措置は「置き換え・削除」から「当面併存し、マトリクスの PO 人間承認時に撤去判断」へ変更）。前改版 2026-12-06（§7 に 2026-12-06 の認証ハードニング方針・秘密値保管先の統合項を新設——Issue #85 の PO 方針決定（ローテーション不採用・セッション失効 UI・自動ログアウト・カスタム認証 MFA 必須）と Issue #94 の秘密値シークレット PaaS 保管への変更判断を反映（記録は各 Issue の決定コメント 7453916312・7453917451。実装は未着手））。前改版 2026-12-06（§7 に 2026-12-06 項を新設——Issue #48 設計提案 v0 の PO 承認を反映（Phase 1・単一最上位ロール・Entra ID ゲートウェイ・provider 許可リスト fail-closed。承認記録は Issue #48 の承認記録コメント 7453051866）。Entra ID 設定手順を docs/runbook-idp-setup.md として新規作成（依頼人指示）。スキーマと認証の過渡措置段落に #48 承認済み設計への参照を追記。前改版 2026-12-05（§7 に 2026-12-05 の決定①項を新設——#40・Strata Azure エンドポイント認証方式＝Cloudflare Access サービス トークン対応（PO 決定・実装は PR #89 squash `e6bcd62`・2026-12-05T04:13:16Z マージで main 反映済み）。前改版 2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。同日その後ろ: §7 の 2026-12-01 実行レベル lease／fencing 項を意思決定者承認へ追随（DR-LEASE-01 付与・U1〜U3 暫定追随適用・Issue #36 クローズ済み・Tier0 実装は PR #82 マージで反映）。同日その後ろ: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。§7 の 2026-12-01 項末尾の確認未了注記を追随）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み））））
 - 対応要件：[要件定義書](requirements.md) 文書版1.3（2026-11-27）
 - 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[フェーズ計画・ゲート管理書](development-phase-gates.md)（旧開発指示書）。
 - 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
@@ -68,7 +68,7 @@ Task開始はトランザクション内で空き枠をロックし、Session・
 
 `MOCK_AUTH_ENABLED=true`は非production環境でのみ受け付ける。ローカル開発ユーザーはApprover権限を持ち、Entra ID/実RBACの代替ではない。productionでは全ローカル認証APIを拒否する。
 ローカル管理者ログインは、IdP が使用できない状況（IdP 障害時など）での単独ログインを想定した**正式な緊急ログイン（break-glass・Issue #106・2026-12-06 PO 決定）**である。production では `AGENTSTACK_EMERGENCY_LOGIN_ENABLED=true` を明示設定した場合のみ有効（**既定は無効・fail-closed**。フラグ off 時は管理者ログイン API が 503）。認証情報は環境変数で注入し（`AGENTSTACK_ADMIN_USERNAME`、`AGENTSTACK_ADMIN_PASSWORD_HASH`、`AGENTSTACK_SESSION_SECRET`、#85 以降は `AGENTSTACK_ADMIN_TOTP_SECRET` も必須）、リポジトリ・DB には置かない。パスワードは scrypt（N=16384, r=8, p=1）ハッシュのみを保存し、平文は残さない。セッションは HMAC-SHA256 署名付きの HttpOnly / SameSite=Lax Cookie（既定12時間、改変は復号前に拒否）で、同じ IP・ユーザー名では 15 分以内の失敗 5 回まで試行を許可する。緊急ログインの成败は監査に `emergency: true` を付して記録し、ダッシュボードと`GET /api/v1/audit-events`で閲覧できる。手順は [runbook-idp-setup.md](runbook-idp-setup.md) の緊急ログイン手順が正本。**認証ハードニング（#85・2026-12-07 実装・PR 待ち）**: 全ログイン（OIDC・カスタム）は sid 付きセッショントークンを発行し、サーバー側レジストリ `auth_sessions`（migration 017）に登録する。失効検証は `src/proxy.ts`（matcher: `/api/v1/*` とトップページ）で集中実施（DB 障害時は fail-closed＝503 拒否。Cookie は消去しないため DB 復旧で自動復帰）、レジストリ登録に失敗したログインは 503。カスタム認証は TOTP MFA 必須（`AGENTSTACK_ADMIN_TOTP_SECRET` 未設定時 503・RFC 6238・`src/server/totp.ts`）。TOTP 検証は ±1 ステップ（±30 秒）の許容窓を持ち、使用済みコードのキャッシュを持たない（窓内での再実行が可能。失敗 5 回／15 分のスロットルと併用し、ローカル管理者ログインとしては許容リスクと判断）。失効操作は approver のみ（セッション一覧／個別・全失効 API＋管理画面 SessionsPanel・監査 `auth.session_revoked` / `auth.sessions_revoked_all`）。AuthGate は 60 秒ポーリングで失効・期限切れを自動検知してログアウト。**デプロイ注意**: sid 無しの旧トークンは全失効（全員再ログイン）、`AGENTSTACK_ADMIN_TOTP_SECRET` の事前投入必須。設計詳細は Issue #85 アーティファクト「Auth Hardening Design 85」。
-IdP 連携本体（Issue #48・Phase 1＝単一最上位ロール）の設計は 2026-12-06 に PO 承認済みで、Phase 1 実装は main 反映済み（§7 の 2026-12-06 項・migration 016・PR #105 マージ）。Entra ID 側の設定手順と AgentStack 側環境変数は [runbook-idp-setup.md](runbook-idp-setup.md) が正本。OIDC 利用者（actorId は `idp:<UPN>`。UPN claim がない場合は email→sub の順にフォールバック）が通常経路で、上記の緊急ログインは平常時無効・緊急時のみ有効化する併存構成とする。旧「当面併存・撤去判断をマトリクス承認とあわせて判断」の扱いは 2026-12-06 の PO 決定（マトリクス承認＋緊急ログインへの正式化）により解消済み。
+IdP 連携本体（Issue #48・Phase 1＝単一最上位ロール）の設計は 2026-12-06 に PO 承認済みで、Phase 1 実装は main 反映済み（§7 の 2026-12-06 項・migration 016・PR #105 マージ）。Entra ID 側の設定手順と和律側環境変数は [runbook-idp-setup.md](runbook-idp-setup.md) が正本。OIDC 利用者（actorId は `idp:<UPN>`。UPN claim がない場合は email→sub の順にフォールバック）が通常経路で、上記の緊急ログインは平常時無効・緊急時のみ有効化する併存構成とする。旧「当面併存・撤去判断をマトリクス承認とあわせて判断」の扱いは 2026-12-06 の PO 決定（マトリクス承認＋緊急ログインへの正式化）により解消済み。
 
 ### 運用境界
 
@@ -153,7 +153,7 @@ docs/                     設計判断・接続条件・進捗・運用
 - 応答にはcorrelationId、対象version、非同期の場合はcommandIdを含める。
 - 403：権限不足。409：版・回答・枠・冪等キーの競合。410：期限切れ要求。422：入力不正。429：レート制限。
 - 認証切れや未対応能力は型付きエラーにし、ブラウザーへ内部エラーや秘密情報を返さない。
-- 操作者のidentityは認証セッションから決定する。リクエスト本文のactorIdを信用しない。Channel Adapterから受け取ったactorId・Role・承認状態だけで権限付き操作を許可せず、Channel identityとAgentStack identityの対応付けが不能なら権限付き操作はFail Closedとする（HR14-04／AT31）。
+- 操作者のidentityは認証セッションから決定する。リクエスト本文のactorIdを信用しない。Channel Adapterから受け取ったactorId・Role・承認状態だけで権限付き操作を許可せず、Channel identityと和律 identityの対応付けが不能なら権限付き操作はFail Closedとする（HR14-04／AT31）。
 - Standard UI、Channel Adapter（Optional Integration）、API直接呼び出しのいずれからも同一エンドポイント・同一Policyを通す（HR14-03）。UIのボタン非表示・無効化はUX補助であり、Security／Authorizationの強制点ではない。
 - 承認系エンドポイント（permission-decisions／budget-decisions／artifact-versions/{id}/decisions／revocations）はHR13の実装対象とする。requestId・requestVersion・actionDigest・ArtifactVersionへの紐付け、Lifecycle（open/approved/rejected/expired/revoked/consumed/stale）、副作用Tool実行直前の再検証、Fail Closedをサーバー側で強制する（AT28）。
 
@@ -163,8 +163,8 @@ docs/                     設計判断・接続条件・進捗・運用
 ### 責任境界と基本経路（要件 v1.3：HR13／HR14）
 
 ```text
-User → Standard UI → AgentStack API → Governance Plane → Runtime Adapter → Agent Runtime
-External Channel → Channel Adapter → AgentStack API → Governance Plane → Runtime Adapter → Agent Runtime
+User → Standard UI → 和律 API → Governance Plane → Runtime Adapter → Agent Runtime
+External Channel → Channel Adapter → 和律 API → Governance Plane → Runtime Adapter → Agent Runtime
 ```
 
 - Standard UIはMVPの正規フロントエンドであり、Optional Integrationをすべて無効化してもUC01／UC02が完結する（HR14-01／AT29）。
@@ -179,7 +179,7 @@ External Channel → Channel Adapter → AgentStack API → Governance Plane →
 
 開発支援と承認付き業務フローを共通の実行制御で扱う。StudioのGitHub Copilot harnessを直接取り込むと決めたものではない。既存SDK/runtimeの再利用とホスト型エージェント接続を比較し、最初は1つのruntimeを選定する（正本Q02）。推論ループ・sandbox・コネクタ群の全面自作は前提にしない。
 
-| 境界 | AgentStack（Governance Plane中心）の責任 | SDK/runtime・接続先の責任と確認事項 |
+| 境界 | 和律（Governance Plane中心）の責任 | SDK/runtime・接続先の責任と確認事項 |
 |---|---|---|
 | 定義とコンテキスト | Agent定義版、入力成果物版、知識ACL、許可Tool/Skill、使用モデルを固定 | 対応形式・コンテキスト制限・出典の返却 |
 | 実行ループ | 起動前の枠/承認/予算検査、反復/時間上限の方針、待機と復旧 | モデル呼出し・ツール反復の実行主体は方式選定。中断・再開・終了根拠の契約が必要 |
@@ -188,7 +188,7 @@ External Channel → Channel Adapter → AgentStack API → Governance Plane →
 | 成果物と評価 | 版・依存・人間承認、要件との追跡、検証証跡と採否 | 出力とTool結果の返却。実行終了は成果物合格を意味しない |
 | Memoryと運用 | 保存範囲・ACL・保持/削除方針、監査、モデル/利用量の観測 | 実際の保存場所、削除能力、データ送出先、利用量の単位と遅延を確認 |
 
-承認を迂回する外部Tool実行経路を残したまま「AgentStackで制御済み」と扱わない。上限や承認を実runtime側で強制できない場合は、対応機能を無効にするか、制約を明記して採用判断を差し戻す。
+承認を迂回する外部Tool実行経路を残したまま「和律で制御済み」と扱わない。上限や承認を実runtime側で強制できない場合は、対応機能を無効にするか、制約を明記して採用判断を差し戻す。
 
 ### 概念データの関係（要件案）
 
@@ -223,7 +223,7 @@ R0で要件と未決事項を整理し、人間承認を得る。M1回帰/E2E合
 
 要件 v1.3 のRelease Gate（§0.8）とマイルストーンの対応は下表とする。運用上のゲート体系は[フェーズ計画・ゲート管理書](development-phase-gates.md)（旧開発指示書）のPH番号が正本。Gate通過は成果物と証跡に紐付け、文書改訂・モック合格・AIレビューのみで次Gateへ進まない。
 
-| Release Gate | 目的 | AgentStack側の対応 |
+| Release Gate | 目的 | 和律側の対応 |
 |---|---|---|
 | G0 Problem/PRD | 顧客課題と成果の合意 | R0（PH5）要件ベースライン承認。Responsible AI Impact Assessment（Q07）初版レビューを含む |
 | G1 Architecture/Threat | 境界と失敗モードの合意 | M2/M2-H着手前の設計レビュー：trust boundary、データフロー、Human Approval、5枠、結果不明、Cost boundary |
@@ -328,7 +328,7 @@ flowchart LR
 | 予算と使用量 | 単位・取得元・観測遅延・上限の強制点・超過時手順を確定。未取得を0とせず、強制不能な停止を保証しない |
 | データと監査 | Knowledge/Memory/成果物/ログ別にACL、保存先、保持期間、削除、redaction、バックアップ/復元後の扱いを確定 |
 | 障害・設定復元 | 監視の担当者と介入期限、定義版のrollback、復元試験を用意。設定復元で稼働中実行の版を差し替えない |
-| Channel／Optional Integration | Integration単位のenabled／disabled管理。disabled中は新規Requestを受け付けず正本データを消さない。Channel identityとAgentStack identityの対応付けとサーバー側認可。再有効化時はVersion・期限・冪等性を再検証。Integration費用をCoreの必須条件にしない（HR14） |
+| Channel／Optional Integration | Integration単位のenabled／disabled管理。disabled中は新規Requestを受け付けず正本データを消さない。Channel identityと和律 identityの対応付けとサーバー側認可。再有効化時はVersion・期限・冪等性を再検証。Integration費用をCoreの必須条件にしない（HR14） |
 
 実行中・入力待ち・承認待ち・停止確認待ち・unknownの枠を、運用判断だけで空きに戻さない。手動申告やコピーは外部反映/終了の証拠ではない。予期せぬ子AIや制御迂回を検知した場合は新規起動を停止し、隔離・通知・採用判断の差戻しを行う。
 
@@ -357,9 +357,9 @@ Copilot Managed Runtime（CMR）は上表の対象外。DR-CMR-01によりStanda
 | 方式 | 比較対象 | 確認する責任とリスク | 現在の判断 |
 |---|---|---|---|
 | SDK/runtime再利用 | GitHub Copilot SDK等。特定SDKの採用は未決 | モデル/Tool反復、永続化、中断、sandbox、承認フックをどこまで再利用できるか。SDK版・認証・子AI抑制が必要 | 要件適合性を比較する候補。実装なし |
-| ホスト型runtime接続 | Copilot Studio、Foundry等。能力別に比較 | AgentStack外で走るTool/子AIにも承認・枠・予算を強制できるか。状態・外部ID・終了証拠・照合APIが必要 | 接続契約未検証。実装なし |
+| ホスト型runtime接続 | Copilot Studio、Foundry等。能力別に比較 | 和律外で走るTool/子AIにも承認・枠・予算を強制できるか。状態・外部ID・終了証拠・照合APIが必要 | 接続契約未検証。実装なし |
 
-StudioのGitHub Copilot harnessとGitHub Copilotサービス/SDKを同一視しない。Studioの作成UIでTools/Skills/Memoryが使えることは、AgentStackから同じ操作をAPI経由で制御できる証拠ではない。停止不能・承認迂回・子AI抑制不能を通常メッセージ送信で代替しない。
+StudioのGitHub Copilot harnessとGitHub Copilotサービス/SDKを同一視しない。Studioの作成UIでTools/Skills/Memoryが使えることは、和律から同じ操作をAPI経由で制御できる証拠ではない。停止不能・承認迂回・子AI抑制不能を通常メッセージ送信で代替しない。
 
 ### 能力証拠と契約試験
 
@@ -419,7 +419,7 @@ Tailwind、Prisma、SSEの外部broker、実提供元SDK、Entra IDは初期段�
 
 状態：利用者確認済みの方向性。実装方式・要件ベースラインの承認は未了。
 
-agentstack自体に汎用ハーネス機能を持たせる。初期用途は開発支援と承認付き業務フロー。Copilot Studioへ接続するだけの製品には限定しない。従来のMicrosoft 365 Copilot本体のPoC優先方針は見直し、最初のruntimeは業務適合と安全性から選ぶ。
+和律自体に汎用ハーネス機能を持たせる。初期用途は開発支援と承認付き業務フロー。Copilot Studioへ接続するだけの製品には限定しない。従来のMicrosoft 365 Copilot本体のPoC優先方針は見直し、最初のruntimeは業務適合と安全性から選ぶ。
 
 理由：共通の枠・承認・成果物・監査を維持しつつ、実行基盤の差を能力別契約で吸収するため。5枠、1枠1未解放実行、終了根拠、人間承認、結果不明POSTの扱いは変更しない。
 
@@ -439,7 +439,7 @@ Copilot Studio環境とライセンスは利用可能との申告があるが、
 
 - 推奨MVPはruntime1つ、承認付きTool1つ、代表開発フロー1つ。長期Memory、複数実Provider、自動委譲は後続候補。
 - SDK/runtime再利用とホスト型接続を比較する。推論ループ、sandbox、コネクタの全面自作を既定にしない。
-- 共通制御はagentstack、実際のモデル/Tool実行と隔離は選定方式で責任を明記する。制御不能な能力は有効化しない。
+- 共通制御は和律、実際のモデル/Tool実行と隔離は選定方式で責任を明記する。制御不能な能力は有効化しない。
 - Session/Runの分離、具体的業務操作、実認証、性能・費用・保持の値は未決。SQL migrationやSDK導入をこの文書で指示しない。
 - M1合格→M2成果物/承認→M2-Hモックハーネス→M3承認済み契約試験→M4運用採用の順とする。実認証・隔離は実接続/実ツールの前に準備する。
 
@@ -449,7 +449,7 @@ Copilot Studio環境とライセンスは利用可能との申告があるが、
 
 状態：要件定義書 v1.3 §1.9 のProduct Decision Recordとして承認待ち。判断の正本は要件側。
 
-CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、通常の `Standard UI → AgentStack API` 経路へ介在させない。Local Runtime利用時にもUI／APIアクセスへ外部従量課金が波及し、高頻度利用・Cost independence・Runtime選択の自由を損なう構成を避けるため。将来Microsoft 365固有Channelの必要が生じ、Identity・費用・DLP／ACP・利用条件・HR13／HR14適合を検証した場合にのみOptional Integration候補として再評価する。再評価契機は料金モデル・Hosting境界・顧客価値・契約条件の変化。
+CMRを和律のStandard UIまたは必須Hosting Runtimeに採用せず、通常の `Standard UI → 和律 API` 経路へ介在させない。Local Runtime利用時にもUI／APIアクセスへ外部従量課金が波及し、高頻度利用・Cost independence・Runtime選択の自由を損なう構成を避けるため。将来Microsoft 365固有Channelの必要が生じ、Identity・費用・DLP／ACP・利用条件・HR13／HR14適合を検証した場合にのみOptional Integration候補として再評価する。再評価契機は料金モデル・Hosting境界・顧客価値・契約条件の変化。
 
 ### 2026-11-27: コンテナ運用を基本とし、ステージング／本番はAzure・AWS PaaSを活用（DR-DEPLOY-01）
 
@@ -587,11 +587,11 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 
 状態：**PO 承認済み（設計 v0: 2026-12-06・承認記録は Issue #48 の承認記録コメント 7453051866）→ 実装完了・main 反映済み（PR #105・squash `dd291c0`・2026-12-06T09:22:15Z マージ）→ ロール×provider 許可マトリクス PO 承認済み（承認記録は Issue #48 のクローズ前コメント 7455405312）→ Issue #48 クローズ済み**。migration 016（`idp_group_mappings`・`role_provider_allowlist`・`role_permission_snapshots`・seed）、OIDC 認証（discovery/JWKS・PKCE S256・groups claim、有効化は `AGENTSTACK_OIDC_ISSUER`＋`AGENTSTACK_OIDC_CLIENT_ID`）、管理者向けマッピング／許可リスト API（変更は監査）、Task 起動時の fail-closed 検証（拒否は `llm_permission_denied` 監査・許可は起動時点スナップショットを監査）と E2E（テスト用 fake IdP）／契約試験セルを実装。確定版の要約は本节、IdP（Entra ID）側の設定手順は [runbook-idp-setup.md](runbook-idp-setup.md) が正本。**フォローアップ（#106・2026-12-06 PO 決定）**: ローカル管理者ログインは「暫定管理者ログイン（過渡措置）」から正式な緊急ログイン（break-glass）へ位置付け直し——`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` フラグ（既定 off・fail-closed）で制御し、平常時は無効、IdP 障害時などの緊急時のみ有効化する。
 
-**背景。** 2026-11-27 に方式 (a)「Entra ID を OIDC ゲートウェイとする構成」が PO 承認済み（上流 SAML IdP → Entra ID フェデレーション → AgentStack は OIDC・groups claim）。2026-12-03 に PO が初期設計を最上位ロール 1 つのみと決定（コメント 7376348765）。2026-12-06 に PO が設計提案 v0 を承認し、Phase 1 の設計を確定した。
+**背景。** 2026-11-27 に方式 (a)「Entra ID を OIDC ゲートウェイとする構成」が PO 承認済み（上流 SAML IdP → Entra ID フェデレーション → 和律は OIDC・groups claim）。2026-12-03 に PO が初期設計を最上位ロール 1 つのみと決定（コメント 7376348765）。2026-12-06 に PO が設計提案 v0 を承認し、Phase 1 の設計を確定した。
 
 **確定した設計（Phase 1）。**
 - **スコープ**: ロールは最上位ロール 1 つ（仮称 `admin`）のみ。一般ロール・provider 別・モデル粒度の細分は Phase 2（着手時期は別枠で調整）。
-- **マッピング台帳**: Entra OIDC のグループ claim → AgentStack ロール（初期は対象グループ 1 対 1）。ユーザー→グループ割当は IdP 側、グループ→ロールは AgentStack 側。マッピングの追加・変更・削除は監査イベント化（前後値・操作者・日時）。
+- **マッピング台帳**: Entra OIDC のグループ claim → 和律ロール（初期は対象グループ 1 対 1）。ユーザー→グループ割当は IdP 側、グループ→ロールは和律側。マッピングの追加・変更・削除は監査イベント化（前後値・操作者・日時）。
 - **ロール→LLM 許可**: `RoleProviderAllowlist`（ロール × provider の allow-list）。**未設定は拒否（fail-closed・Q04 ゼロトラスト）**。初期データは mock／Strata の許可行を明示登録。
 - **実行時**: provider 起動前に claim → ロール → 許可行の順で検証。拒否時は実行せず `llm_permission_denied`（新設監査イベント）を記録（actorId・provider・reason・traceId・roleSnapshotId）。
 - **PH7 ACL との統合**: 新 Permission（仮称 `llm:use`）を既存 Permission 体系へ追加。既存の ProviderAccess ポリシーの意味は変更しない。**Phase 1 では未実装**（現状はセッションロールと台帳の突合のみ。Permission 体系への統合は PH7 ACL 実装時に追随）。

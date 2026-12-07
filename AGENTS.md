@@ -8,7 +8,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-# AgentStack repository instructions
+# Waritsu repository instructions
 
 This repository uses Next.js 16 and is not assumed to match older Next.js conventions. Before changing Next.js application code, read the relevant local guide under `node_modules/next/dist/docs/` when dependencies are installed. Heed deprecation notices and verify APIs against the installed package rather than training-data assumptions.
 

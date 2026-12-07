@@ -1,4 +1,4 @@
-# AgentStack
+# Waritsu（和律）
 
 [![CI](https://github.com/globaldtsols/agentstack/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/globaldtsols/agentstack/actions/workflows/ci.yml?query=branch%3Amain)
 ![Node.js](https://img.shields.io/badge/Node.js-24-green)

@@ -1,4 +1,4 @@
-' AgentStack ローカル開発環境 UML デプロイ図（現行構成・実装済み）
+' 和律ローカル開発環境 UML デプロイ図（現行構成・実装済み）
 ' 正本: docs/design.md §1「現在の構成（ローカルモック）」。
 ' 再生成: README「アーキテクチャ」節の手順（java -jar <jar> -tpng docs/images/architecture-*.puml）
 @startuml architecture-local
