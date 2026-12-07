@@ -8,6 +8,7 @@ type Actor = { id: string; role: string };
 export function LoginForm({ onAuthenticated }: { onAuthenticated: (actor: Actor) => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,7 +20,7 @@ export function LoginForm({ onAuthenticated }: { onAuthenticated: (actor: Actor)
       const response = await fetch('/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, totpCode }),
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) {
@@ -60,6 +61,19 @@ export function LoginForm({ onAuthenticated }: { onAuthenticated: (actor: Actor)
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           autoComplete="current-password"
+          required
+        />
+        {/* #85（PO 決定④: MFA 必須）: TOTP 6 桁コード。認証アプリで AgentStack を登録して使用。 */}
+        <label className="field-label" htmlFor="login-totp">MFA コード（6 桁）</label>
+        <input
+          id="login-totp"
+          className="login-input"
+          inputMode="numeric"
+          pattern="[0-9]{6}"
+          maxLength={6}
+          value={totpCode}
+          onChange={(event) => setTotpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+          autoComplete="one-time-code"
           required
         />
         {error && (

@@ -15,7 +15,12 @@ import {
   signSession,
   verifyAdminCredentials,
   verifySessionToken,
+  issueSession,
+  sessionTokenDetails,
+  adminMfaConfigured,
+  verifyTotpCodeForAdmin,
 } from './auth';
+import { totpCode } from './totp';
 
 const ENV_KEYS = [
   'MOCK_AUTH_ENABLED',
@@ -23,7 +28,11 @@ const ENV_KEYS = [
   'AGENTSTACK_ADMIN_PASSWORD_HASH',
   'AGENTSTACK_EMERGENCY_LOGIN_ENABLED',
   'AGENTSTACK_SESSION_SECRET',
+  'AGENTSTACK_ADMIN_TOTP_SECRET',
 ] as const;
+
+// RFC 6238 付録 B（SHA-1）のテストシークレット（ascii "12345678901234567890"）。
+const RFC_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 
 const SECRET = 'unit-test-session-secret-0123456789abcdef';
 const snapshot = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
@@ -235,5 +244,77 @@ describe('session IdP groups payload (#48)', () => {
     expect(verifySessionToken(tampered({ uid: 'idp:x', role: 'operator', exp: Date.now() + 60_000, g: Array.from({ length: 51 }, (_, i) => `g${i}`) }))).toBeNull();
     // 空文字列のグループ
     expect(verifySessionToken(tampered({ uid: 'idp:x', role: 'operator', exp: Date.now() + 60_000, g: [''] }))).toBeNull();
+  });
+});
+
+describe('issueSession / sid (#85)', () => {
+  it('issues a token with a 32-hex sid and matching details', () => {
+    const issued = issueSession({ id: 'admin:admin', role: 'approver' });
+    expect(issued.sid).toMatch(/^[0-9a-f]{32}$/);
+    expect(issued.expiresAt).toBeGreaterThan(Date.now());
+    const details = sessionTokenDetails(issued.token);
+    expect(details?.sid).toBe(issued.sid);
+    expect(details?.actor).toEqual({ id: 'admin:admin', role: 'approver' });
+    expect(details?.expiresAt).toBe(issued.expiresAt);
+  });
+
+  it('signSession wrapper also embeds a sid', () => {
+    const token = signSession({ id: 'admin:admin', role: 'approver' });
+    expect(sessionTokenDetails(token)?.sid).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it('accepts legacy tokens without a sid claim (sid stays undefined)', () => {
+    // デプロイ前に発行された sid 無しトークンは actor 検証は通り、sid は undefined。
+    // proxy は sid を持たないトークンを失効扱い（fail-closed）して再ログインを促す。
+    const secret = process.env.AGENTSTACK_SESSION_SECRET!;
+    const encoded = Buffer.from(JSON.stringify({ uid: 'admin:admin', role: 'approver', exp: Date.now() + 60_000 })).toString('base64url');
+    const signature = createHmac('sha256', secret).update(encoded).digest('base64url');
+    const details = sessionTokenDetails(`as1.${encoded}.${signature}`);
+    expect(details?.sid).toBeUndefined();
+    expect(details?.actor).toEqual({ id: 'admin:admin', role: 'approver' });
+  });
+
+  it('treats a malformed sid claim as missing (proxy fail-closes)', () => {
+    const secret = process.env.AGENTSTACK_SESSION_SECRET!;
+    const encoded = Buffer.from(JSON.stringify({ uid: 'admin:admin', role: 'approver', exp: Date.now() + 60_000, sid: 'not-a-sid' })).toString('base64url');
+    const signature = createHmac('sha256', secret).update(encoded).digest('base64url');
+    const details = sessionTokenDetails(`as1.${encoded}.${signature}`);
+    expect(details?.sid).toBeUndefined();
+    expect(details?.actor).toEqual({ id: 'admin:admin', role: 'approver' });
+  });
+});
+
+describe('admin MFA (TOTP) (#85)', () => {
+  it('reports MFA configured only for a valid base32 secret', () => {
+    delete process.env.AGENTSTACK_ADMIN_TOTP_SECRET;
+    expect(adminMfaConfigured()).toBe(false);
+    process.env.AGENTSTACK_ADMIN_TOTP_SECRET = 'not-valid!!';
+    expect(adminMfaConfigured()).toBe(false);
+    process.env.AGENTSTACK_ADMIN_TOTP_SECRET = ` ${RFC_SECRET} `;
+    expect(adminMfaConfigured()).toBe(true);
+  });
+
+  it('rejects valid base32 secrets below the entropy floor (160 bits)', () => {
+    process.env.AGENTSTACK_ADMIN_TOTP_SECRET = 'AAAAAAAA';
+    expect(adminMfaConfigured()).toBe(false);
+    process.env.AGENTSTACK_ADMIN_TOTP_SECRET = 'MFRGG===';
+    expect(adminMfaConfigured()).toBe(false);
+    // RFC_SECRET（32 文字 = 20 バイト）は下限ちょうどで許容する
+    process.env.AGENTSTACK_ADMIN_TOTP_SECRET = RFC_SECRET;
+    expect(adminMfaConfigured()).toBe(true);
+  });
+
+  it('fails closed when no secret is configured', () => {
+    delete process.env.AGENTSTACK_ADMIN_TOTP_SECRET;
+    expect(verifyTotpCodeForAdmin(totpCode(RFC_SECRET))).toBe(false);
+  });
+
+  it('verifies codes against the configured secret only', () => {
+    process.env.AGENTSTACK_ADMIN_TOTP_SECRET = RFC_SECRET;
+    expect(verifyTotpCodeForAdmin(totpCode(RFC_SECRET))).toBe(true);
+    // 別シークレットの有効なコードは受け付けない
+    const otherSecret = 'GEZDGGBRHAIDFNRSWXI5SNOBXE======';
+    expect(verifyTotpCodeForAdmin(totpCode(otherSecret))).toBe(false);
+    expect(verifyTotpCodeForAdmin('000000')).toBe(false);
   });
 });

@@ -26,6 +26,17 @@ AGENTSTACK_KILL_SWITCH=1 docker compose up -d --force-recreate worker
 2. 新規セッション起動 API が 503 を返すこと。
 3. 保留中の `commands` / `outbox` が `pending` のまま変化しないこと（`scripts/kill-switch-check.ts` が CI で毎回検証）。
 
+### 503 応答の切り分け（2026-12-07 追記・#85）
+
+kill switch 発動の 503 と認証・セッション系の 503 を混同しないための切り分け表（監視の基本線は §6: TCP 接続不能＝プロセス停止、HTTP 503＝アプリ生存済み）。
+
+| 症状 | 原因 | 対応 |
+|---|---|---|
+| タスク起動 API が 503 | kill switch 発動（本節） | 上記「発動／解除」の手順で状態確認・解除判断 |
+| 管理者ログイン API が 503「Admin sign-in is not configured」 | 前提環境変数不足（`AGENTSTACK_EMERGENCY_LOGIN_ENABLED`・管理者認証情報・`AGENTSTACK_SESSION_SECRET`・`AGENTSTACK_ADMIN_TOTP_SECRET`） | サーバーログの `[auth] login prerequisites missing` に欠損の変数名が記録される。runbook-idp-setup.md §3 の事前準備を確認 |
+| 管理者ログイン API が 503「Sign-in is temporarily unavailable」 | セッションレジストリ（`auth_sessions`）への登録失敗（DB 障害） | サーバーログの `[auth] session registration failed` を確認し、DB の稼働状態を調べる |
+| API リクエストが 503「Session verification is temporarily unavailable」 | proxy がレジストリに到達できない（DB 障害） | サーバーログの `[proxy] session registry check failed` を確認。DB 復旧で自動復帰する（Cookie は消去されない） |
+
 ### 解除
 
 ```bash

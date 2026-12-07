@@ -54,17 +54,19 @@
 
 IdP（Entra ID）が使用できず通常経路でログインできない場合に、ローカル管理者アカウントで単独ログインするための手順。平常時はフラグを無効（未設定）に保つ。
 
-1. **事前準備（平常時に一度だけ）**: `npm run auth:generate -- <username>` で認証情報を生成し、シークレットストア（本番は Key Vault 等）へ `AGENTSTACK_ADMIN_USERNAME`・`AGENTSTACK_ADMIN_PASSWORD_HASH`・`AGENTSTACK_SESSION_SECRET` を保管する。平文パスワードは当方で密に保管する（リポジトリ・DB には置かない）。
+1. **事前準備（平常時に一度だけ）**: `npm run auth:generate -- <username>` で認証情報を生成し、シークレットストア（本番は Key Vault 等）へ `AGENTSTACK_ADMIN_USERNAME`・`AGENTSTACK_ADMIN_PASSWORD_HASH`・`AGENTSTACK_SESSION_SECRET`・`AGENTSTACK_ADMIN_TOTP_SECRET` を保管する。平文パスワードは当方で密に保管する（リポジトリ・DB には置かない）。**#85（2026-12-07）**: `AGENTSTACK_ADMIN_TOTP_SECRET` は管理者ログインに必須（未設定時はログイン API が 503・fail-closed）。スクリプト出力の `otpauth://` URI を認証アプリ（Microsoft Authenticator 等）で登録する。シークレットは平常時は Key Vault に保管し、緊急ログイン実行時にだけアプリ側へ投入する手順を推奨する。
 2. **有効化（緊急時に）**: `AGENTSTACK_EMERGENCY_LOGIN_ENABLED=true` を設定してアプリを再起動する。フラグが `true`（前後空白・大文字小文字を区別しない）の場合のみログインが受理される。未設定・`true` 以外は 503（fail-closed）。
-3. **使用**: `POST /api/v1/auth/login`（username/password）でログインする。成败は監査イベント `auth.login` / `auth.login_failed` に `emergency: true` が付いて記録される（`GET /api/v1/audit-events` で確認可能）。同一 IP・ユーザー名の失敗は 15 分間に 5 回でブロック（429）。
+3. **使用**: `POST /api/v1/auth/login`（username/password/totpCode）でログインする。#85 以降、TOTP 6 桁コードが必須（認証アプリの現在コード・±30 秒の許容窓）。コード誤り・未入力はパスワード誤りと同じ汎用エラーで拒否される（ユーザー列挙・試行状況の漏えい防止）。成败は監査イベント `auth.login` / `auth.login_failed` に `emergency: true` が付いて記録され、成功時は `mfa: 'totp'` が記録される（`GET /api/v1/audit-events` で確認可能）。同一 IP・ユーザー名の失敗は 15 分間に 5 回でブロック（429）。
 4. **監査確認（使用後）**: `auth.login`（`emergency: true`）の記録、発行者・日時・後続操作を確認する。
 5. **無効化（作業後・至急）**: `AGENTSTACK_EMERGENCY_LOGIN_ENABLED` を未設定（または `true` 以外）に戻して再起動する。フラグは無効化済み新規ログインのゲートにのみ作用し、発行済みセッション（既定12時間）は失効しない。
-   - **発行済みセッションの失効について**: セッションの個別即時失効 UI／API は未実装（#85 で追跡）のため、現状は次のいずれかで対応する。(a) セッション TTL（既定12時間）を待つ。(b) `AGENTSTACK_SESSION_SECRET` をローテーションしてアプリを再起動する（全署名 Cookie — OIDC セッションを含む — を一括無効化し、全ユーザーの再ログインを伴う）。
+   - **発行済みセッションの失効について（#85 実装済み・2026-12-07）**: 管理画面（approver ロール）の「ログイン中セッション」パネル（SessionsPanel）でセッション一覧を確認し、個別失効（`POST /api/v1/auth/sessions/[id]/revoke`）または全失効（`POST /api/v1/auth/sessions/revoke-all`・自分自身を除く）を即時実行できる。失効はサーバー側（`src/proxy.ts`）で検証され、対象セッションの次リクエストから即時拒否される（操作は監査 `auth.session_revoked` / `auth.sessions_revoked_all` に記録）。全失効＋`AGENTSTACK_SESSION_SECRET` ローテーション（アプリ再起動を伴う）を組み合わせれば、署名 Cookie ごと一括無効化できる。
 
 ## 4. 運用 notes
 
 - マッピング・許可リストの変更は監査イベント（前後値・操作者・日時）として `audit_events` に残る。
 - タスク起動時のスナップショット方式のため、実行中のマッピング変更は次起動から反映される。即時反映が必要なら該当 Session を停止する。
 - `role_permission_snapshots`（起動時の権限スナップショット）は自動 purge していない。保持期間・削除運用が必要になった場合のみ別途検討する（現状は監査・再現用途として無期限保持）。
-- 権限台帳・許可リストの管理 API は、IdP アクター调用時にセッションクレームと現在の台帳の live 照合を行い、クレームが現在の台帳で admin に解決しなければ 403 で拒否する（台帳側の削除・マッピング変更は即時 403）。IdP 側でのユーザー→グループ剥奪はクレーム更新（再ログイン）まで検出不可能で、その window は #85（セッション失効）で追跡。
+- `auth_sessions`（セッションレジストリ・#85）の失効済みまたは期限切れ行は無期限保持ではない: 失効・期限から 24 時間を経過した行は、ログイン／失効操作時に best-effort で削除される（`role_permission_snapshots` とは異なりフォレンジック保持は 24 時間）。
+- **TOTP シークレット喪失時の復旧（#85）**: `AGENTSTACK_ADMIN_TOTP_SECRET` を喪失し認証アプリからコードを入力できなくなった場合、カスタム認証ログインは fail-closed（503）で不可。復旧には `npm run auth:generate` でシークレットを再生成し、環境変数を更新してアプリを再起動のうえ、認証アプリへ新シークレットを再登録する（旧シークレットは失効）。IdP が利用可能な場合は OIDC 経路（通常経路）でログインできるため、break-glass アカウントは緊急用として温存する。
+- 権限台帳・許可リストの管理 API は、IdP アクター调用時にセッションクレームと現在の台帳の live 照合を行い、クレームが現在の台帳で admin に解決しなければ 403 で拒否する（台帳側の削除・マッピング変更は即時 403）。IdP 側でのユーザー→グループ剥奪はクレーム更新（再ログイン）まで検出不可能で、その window は #85（セッション失効）で追跡 → **2026-12-07: #85 実装済み。管理画面のセッション失効（個別・全失効）で運用上の緩和が可能**。IdP 側剥奪の自動検知（live 照合の対象拡大）は別途検討事項。
 - preview 終了日や一般ロール（Phase 2）の着手時期が決定した場合、本 runbook と design.md §7 を更新する。
