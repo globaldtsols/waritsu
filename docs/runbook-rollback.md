@@ -19,7 +19,7 @@ docker compose up -d --force-recreate app worker
 ```
 
 - 環境変数は **呼び出しごとに読み取る**ため、理論上はアプリ内リセットでも切替可能だが、運用上はコンテナ再生成で確実に適用する。
-- `--force-recreate` は再作成完了まで数秒だけ旧コンテナが有効な過渡窓があるため、再生成完了後に状態確認（`docker compose ps`。Podman＋外部 compose プロバイダの場合は STATUS 列に health 注記が出ないため、`podman inspect --format '{{.Name}} {{.State.Health.Status}}' <container>` で health を確認する。container 名は `podman compose ps` の NAME 列を使う。app は `start_period: 30s` のため再生成直後は最大 30 秒程度 `health: starting` が続くが失敗ではない）を行い、期待状態に至らなければ再実行する。
+- `--force-recreate` は再作成完了まで数秒だけ旧コンテナが有効な過渡窓があるため、再生成完了後に状態確認（`docker compose ps`。Podman＋外部 compose プロバイダの場合は STATUS 列に health 注記が出ないため、`podman inspect --format '{{.Name}} {{.State.Health.Status}}' <container>` で health を確認する。container 名は `podman compose ps` の NAME 列を使う。app / worker はともに `start_period: 30s` のため再生成直後は最大 30 秒程度 `health: starting` が続くが失敗ではない）を行い、期待状態に至らなければ再実行する。
 - ワーカーのヘルスエンドポイント（`/health`、既定 `127.0.0.1:3101`・`WORKER_HEALTH_PORT`）は **コンテナ内部のみでホスト公開しない**ため、コンテナ内から確認する:
   ```bash
   docker compose exec worker node -e "fetch('http://127.0.0.1:3101/health').then(r=>r.text()).then(console.log)"

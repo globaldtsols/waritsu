@@ -50,6 +50,7 @@ services:
 
   # モックワーカー（worker/index.ts を tsx で実行）。health（127.0.0.1:3101）はコンテナ内部のみでホスト公開しない。
   # compose ps に表示される 3000/tcp は共有イメージの EXPOSE 継承であり、ワーカーのポートではない（health は 3101・コンテナ内部のみ）。
+  # 共有イメージ waritsu:local は app 側の build で作られる（`docker compose up -d --build` または先に `docker compose build app`）。worker 単独の up は build しない。
   worker:
     image: waritsu:local
     command: ["node", "--import", "tsx", "worker/index.ts"]

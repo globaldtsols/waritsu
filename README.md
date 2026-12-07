@@ -50,7 +50,7 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 ## アーキテクチャ
 
-技術構成の**正本は[基本設計書](docs/design.md)**です。ここにある UML（UML 配置図）はその要約であり、設計書の改訂と同期して更新します。図のソースは PlantUML（`docs/images/*.puml`）で、Java 11 以上（例: `brew install --cask temurin`）と PlantUML を用意すれば再生成できます。リポジトリルートで `curl -LO https://github.com/plantuml/plantuml/releases/download/v1.2025.8/plantuml-1.2025.8.jar` を実行後、`java -jar plantuml-1.2025.8.jar -tpng docs/images/architecture-*.puml` とするとコミット済みの PNG が puml と同じ `docs/images/` に出力されます（コミット対象は PNG と puml のみです）。puml 冒頭でフォント（`defaultFontName`・現行は Meiryo）を指定しているため、再生成環境には解決可能な CJK フォントが必要です。フォント未解決だと日本語が豆腐（□）描画になるため、再生成マシンに実在するフォント（macOS 等では「Hiragino Sans」等）へ差し替えて再生成してください（`docs/images/architecture-local.puml` 冒頭の注記参照）。
+技術構成の**正本は[基本設計書](docs/design.md)**です。ここにある UML（UML 配置図）はその要約であり、設計書の改訂と同期して更新します。図のソースは PlantUML（`docs/images/*.puml`）で、Java 11 以上（例: `brew install --cask temurin`）と PlantUML を用意すれば再生成できます。リポジトリルートで `curl -LO https://github.com/plantuml/plantuml/releases/download/v1.2025.8/plantuml-1.2025.8.jar` を実行後、`java -jar plantuml-1.2025.8.jar -tpng docs/images/architecture-*.puml` とするとコミット済みの PNG が puml と同じ `docs/images/` に出力されます（コミット対象は PNG と puml のみです）。puml 冒頭でフォント（`defaultFontName`・`architecture-local.puml` は Meiryo、`architecture-production.puml` は Hiragino Sans）を指定しているため、再生成環境には解決可能な CJK フォントが必要です。フォント未解決だと日本語が豆腐（□）描画になるため、再生成マシンに実在するフォント（macOS 等では「Hiragino Sans」等）へ差し替えて再生成してください（`docs/images/architecture-local.puml` 冒頭の注記参照）。
 
 ### 現行構成（ローカル検証・モック実装）
 
@@ -226,7 +226,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 
 - 認証は IdP 連携前のもの中心です。セッションの個別即時失効・有効期限切れ自動ログアウト・TOTP MFA は #85 で実装済み（PR #125 マージ）で、ダッシュボードの SessionsPanel から運用します。パスワードローテーションは PO 決定で不採用（#85）。残る運用確認項目は Issue #85 でトラッキング（IdP グループ→ロール→LLM 利用許可マッピング（#48）は PR #105 で実装済み・クローズ済み）。
 - 利用量の token・費用は未取得の場合 `null` のまま表示します。
-- ワーカーはネイティブ構成（`npm run worker`）ではクラッシュ時の自動再起動がありません。コンテナ構成（本書クイックスタート）では `restart: unless-stopped` によりプロセス終了時に自動再起動しますが、素の Docker Compose は unhealthy 検知時も再起動しないため、health の悪化と再起動ループはログ・`docker compose ps` で人が確認します（[docs/runbook-rollback.md](docs/runbook-rollback.md) §6「driver / ワーカーの停止と監視」参照）。
+- ワーカーはネイティブ構成（`npm run worker`）ではクラッシュ時の自動再起動がありません。コンテナ構成（本書クイックスタート）では `restart: unless-stopped` によりプロセス終了時に自動再起動しますが、素の Docker Compose は unhealthy 検知時も再起動しないため、health の悪化と再起動ループはログ・`docker compose ps` で人が確認します（Podman＋外部 compose プロバイダ経路では STATUS 列に health が出ないため、[docs/runbook-rollback.md](docs/runbook-rollback.md) §1 の `podman inspect` 手法を使う。監視運用は同 runbook §6「driver / ワーカーの停止と監視」参照）。
 - 5 枠以外の同時実行制御、マルチテナント分離、暗文保存、バックアップ手順は未実装です。
 
 未決事項・残課題は GitHub Issue が正本です。タスク・進捗管理は 2026-12-06 より GitHub Issues 正本（PO 指示）で、リリース工程（G3 → G4 → 本番リリース）は [#119](https://github.com/globaldtsols/waritsu/issues/119) でトラッキングします。
