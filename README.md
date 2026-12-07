@@ -121,6 +121,7 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 | `AGENTSTACK_ADMIN_USERNAME` | `admin` | 緊急ログイン（break-glass）のユーザー名（1 名のみ） |
 | `AGENTSTACK_ADMIN_PASSWORD_HASH` | なし | 管理者パスワードの scrypt ハッシュ。未設定時はログイン不可（503）で全 API が 401 |
 | `AGENTSTACK_SESSION_SECRET` | なし | セッション Cookie 署名用シークレット（32 文字以上）。未設定時は同上 |
+| `AGENTSTACK_ADMIN_TOTP_SECRET` | なし | 管理者 MFA（TOTP・RFC 6238）の base32 シークレット（#85）。未設定時は管理者ログイン不可（503・fail-closed）。`npm run auth:generate` が生成し、出力される `otpauth://` URI を認証アプリに登録する |
 | `AGENTSTACK_EMERGENCY_LOGIN_ENABLED` | なし | `true` の場合のみ緊急ログインを有効化。未設定時は管理者ログイン 503（fail-closed） |
 | `AGENTSTACK_KILL_SWITCH` | なし | `1` / `true` でランタイム側の処理を停止（PH10/G3） |
 | `WORKER_HEALTH_PORT` | `3101` | ワーカーのヘルスチェックがリッスンするポート（127.0.0.1 固定） |
@@ -145,16 +146,19 @@ IdP が使用できない状況での単独ログインを想定した**緊急�
 npm run auth:generate -- <username>
 ```
 
-出力される `AGENTSTACK_ADMIN_PASSWORD_HASH` と `AGENTSTACK_SESSION_SECRET` を `.env.local` に設定すると、<http://localhost:3000> のログインフォームからサインインできます。
+出力される `AGENTSTACK_ADMIN_PASSWORD_HASH`・`AGENTSTACK_SESSION_SECRET`・`AGENTSTACK_ADMIN_TOTP_SECRET` を `.env.local` に設定し、`AGENTSTACK_EMERGENCY_LOGIN_ENABLED=true` を併せて設定すると、<http://localhost:3000> のログインフォームからサインインできます。管理者ログインには 6 桁の TOTP コードが必須です。`otpauth://` URI を認証アプリ（PO 決定: Microsoft Authenticator）に登録してから使用します。
 
 - パスワードは scrypt（N=16384、r=8、p=1）ハッシュのみを保存し、平文はどこにも残しません。
+- TOTP は 30 秒ステップ・6 桁・許容窓 ±1 ステップ（RFC 6238 標準動作・#85）。失効済み・未登録セッションは [Next 16 Proxy](src/proxy.ts) が中央で拒否し、ダッシュボードのセッション一覧（SessionsPanel）から個別に即時失効できます。
 - セッションは HMAC-SHA256 署名付きの opaque token を HttpOnly / SameSite=Lax Cookie に格納します（既定 12 時間）。改変された Cookie は復号前に拒否します。
 - 同じ IP・ユーザー名で 15 分以内に 5 回失敗すると、15 分間ログインできません（429）。
 - ログインの成否は `audit_events` に `auth.login` / `auth.login_failed`（`emergency: true` 付き）として記録されます。
 - 認証系の設定が不十分な場合は Fail Closed です（ログイン 503、全 API 401）。
 
 > [!NOTE]
-> 通常経路は Entra ID OIDC ログイン（Issue #48・実装済み）です。この緊急ログインは平常時無効で、IdP 障害時などの緊急時にのみ有効化します（作業後は無効化。発行済みセッションの個別即時失効は #85 で追跡中のため、全失効が必要なら `AGENTSTACK_SESSION_SECRET` のローテーション＋再起動を行います）。
+> 通常経路は Entra ID OIDC ログイン（Issue #48・実装済み）です。この緊急ログインは平常時無効で、IdP 障害時などの緊急時にのみ有効化します（作業後は無効化）。発行済みセッションの個別即時失効は #85 で実装済みです（ダッシュボードの SessionsPanel）。全失効が必要なら `AGENTSTACK_SESSION_SECRET` のローテーション＋再起動を行います。
+
+週末デプロイ（ローカル Docker Compose・認証有効構成）の手順は [docs/runbook-local-deploy.md](docs/runbook-local-deploy.md) を正本とします。
 
 ## ビルドとテスト
 
@@ -203,7 +207,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 
 ## 制約と既知の問題
 
-- 認証は IdP 連携前のもので、パスワードローテーション、セッションの即時失効、有効期限切れ時の自動ログアウト、MFA の代替はありません（IdP グループ→ロール→LLM 利用許可マッピング（#48）は PR #105 で実装済み・クローズ済み。上記の認証穴は 2026-12-06 に PO が #85 で方針決定済み——ローテーション不採用・セッション失効 UI・自動ログアウト・カスタム認証 MFA 必須。実装待ちで Issue #85 に追跡）。
+- 認証は IdP 連携前のもの中心です。セッションの個別即時失効・有効期限切れ自動ログアウト・TOTP MFA は #85 で実装済み（PR #125 マージ）で、ダッシュボードの SessionsPanel から運用します。パスワードローテーションは PO 決定で不採用（#85）。残る運用確認項目は Issue #85 でトラッキング（IdP グループ→ロール→LLM 利用許可マッピング（#48）は PR #105 で実装済み・クローズ済み）。
 - 利用量の token・費用は未取得の場合 `null` のまま表示します。
 - ワーカーはローカルプロセスであり、クラッシュ時の自動再起動はありません。
 - 5 枠以外の同時実行制御、マルチテナント分離、暗文保存、バックアップ手順は未実装です。
@@ -218,14 +222,14 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 | [#68](https://github.com/globaldtsols/agentstack/issues/68) | P13 承認値の実装（稼働上限の環境×作業種別条件化・Tool 呼出し 5 は 2026-11-30 実装部反映済み。残は 2026-12-11 稼働条件実測） |
 | [#69](https://github.com/globaldtsols/agentstack/issues/69) | ~~クラウド LLM 月次予算（既定 10 万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面）~~ クローズ済み（PR #101 で実装マージ） |
 | [#81](https://github.com/globaldtsols/agentstack/issues/81) | ~~P12 承認期限の実装（approval_ttl_minutes 既定 240・DB 時計判定・FI-L09d。#36 設計書 B6 に基づく）~~ クローズ済み（PR #100 で実装マージ）。管理画面の TTL 設定 UI は [#116](https://github.com/globaldtsols/agentstack/issues/116) で別追跡 |
-| [#85](https://github.com/globaldtsols/agentstack/issues/85) | 認証ハードニング（パスワードローテーション・セッション即時失効・有効期限切れ自動ログアウト・MFA 代替。#48 の射程外項目の受け皿。2026-12-06 PO 方針決定済み・実装待ち。記録は Issue の決定コメント） |
+| [#85](https://github.com/globaldtsols/agentstack/issues/85) | 認証ハードニング（セッション即時失効・自動ログアウト・TOTP MFA は PR #125 で実装マージ済み。OPEN 維持＝運用確認項目とデプロイ準備の記録。実環境デプロイパイプラインは [#126](https://github.com/globaldtsols/agentstack/issues/126) に分離。記録は Issue の決定コメント） |
 | [#94](https://github.com/globaldtsols/agentstack/issues/94) | 管理画面からの Strata エンドポイント・Cloudflare Access サービス トークン設定（#40 クローズ決定の PO 方針に基づく 2026-12-05 起票。実装は PR #97・秘密値の Azure Key Vault 対応は PR #109 でマージ済み。OPEN 維持＝実環境検証と実運用設定） |
 | [#111](https://github.com/globaldtsols/agentstack/issues/111) | M2-H ゲート充足確認（R0 承認状況の最終確認・PH10 入口条件） |
 | [#112](https://github.com/globaldtsols/agentstack/issues/112) | Limited preview の範囲・対象ユーザー定義と公開計画の策定（G3 実施の前提） |
 | [#113](https://github.com/globaldtsols/agentstack/issues/113) | G3 出口項目の実環境実施と g3-evidence 記録補記（PO 作業） |
 | [#114](https://github.com/globaldtsols/agentstack/issues/114) | G3 残存リスク承認と G3 完了判定（PH10 完了扱い） |
 | [#115](https://github.com/globaldtsols/agentstack/issues/115) | P16/P19 判断提案の承認待ち（判断欄記入）と承認後反映 |
-| [#116](https://github.com/globaldtsols/agentstack/issues/116) | 承認 TTL（approval_ttl_minutes）の管理画面設定 UI（**実装済み・PR 待ち**: 管理画面上のワークスペース単位オーバーライド `admin_settings['approval.ttl_minutes']`・行なし時のみピン中定義版 TTL にフォールバック・破損行 fail-fast・既定 240 分は変更なし。オーバーライド優先順は PO/CTO 確認待ち＝Issue #116 コメント参照） |
+| [#116](https://github.com/globaldtsols/agentstack/issues/116) | 承認 TTL（approval_ttl_minutes）の管理画面設定 UI（実装済み・PR #124 マージ済み: 管理画面上のワークスペース単位オーバーライド `admin_settings['approval.ttl_minutes']`・行なし時のみピン中定義版 TTL にフォールバック・破損行 fail-fast・既定 240 分は変更なし。PO 決定は Issue #116 の決定コメントに記録済み。OPEN 維持＝クローズ判断は PO） |
 | [#117](https://github.com/globaldtsols/agentstack/issues/117) | G4（M4 運用採用）準備：先行フェーズ追加の CTO 承認と運用採用判断 |
 | [#118](https://github.com/globaldtsols/agentstack/issues/118) | レビューゲート繰り越し minor 事項的一括対応（rc-checklist-g4 §3） |
 | [#119](https://github.com/globaldtsols/agentstack/issues/119) | リリース工程トラッキング（G3 → G4 → 本番リリース） |
