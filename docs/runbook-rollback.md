@@ -10,11 +10,12 @@
 
 ### 発動
 
+`.env.local`（gitignore 済み）に `AGENTSTACK_KILL_SWITCH=1` を設定してから、コンテナを作り直します。コンテナの環境変数は**作成時に読み込まれる**ため、シェルへのインライン指定（`AGENTSTACK_KILL_SWITCH=1 docker compose up ...`）はコンテナへ伝わりません。
+
 ```bash
+docker compose up -d --force-recreate app worker
 # API（Next.js）側: 新規タスク起動 API が 503 になる
-AGENTSTACK_KILL_SWITCH=1 docker compose up -d --force-recreate app
 # ワーカー側: claim（自動進行）が停止し、保留中のコマンドはそのまま保持される
-AGENTSTACK_KILL_SWITCH=1 docker compose up -d --force-recreate worker
 ```
 
 - 環境変数は **呼び出しごとに読み取る**ため、理論上はアプリ内リセットでも切替可能だが、運用上はコンテナ再生成で確実に適用する。
@@ -40,7 +41,7 @@ kill switch 発動の 503 と認証・セッション系の 503 を混同しな�
 ### 解除
 
 ```bash
-unset AGENTSTACK_KILL_SWITCH   # または AGENTSTACK_KILL_SWITCH=0
+# .env.local から AGENTSTACK_KILL_SWITCH を外す（または 0 に設定）
 docker compose up -d --force-recreate app worker
 ```
 
@@ -120,8 +121,9 @@ npm run worker:strata
   `WORKER_HEALTH_PORT`）/3102（driver）の両ポートをこの 2 状態で分離したアラートにすること。
 - **停止中は claim も announce も走らない**（`runtime_lease_expired_awaiting_human` は tick 内で
   発行される）。API とダッシュボードが生きていても live/モックの進行は無言で止まっている。
-- 常駐は supervisor（systemd `Restart=always`、Container Apps の restart 等）必須。repo の
-  `docker-compose.yml` は Postgres のみで app/worker の再起動は担当しない。
+- 常駐は supervisor が管理する: ローカル構成では repo の `docker-compose.yml` が app/worker に
+  `restart: unless-stopped`、worker に healthcheck を設定済み。クラウド（Container Apps 等）では
+  プラットフォームの restart ポリシーが supervisor となる。
 - Postgres 側の `lock_timeout`（5 秒・`55P03`）と `statement_timeout`（15 秒・`57014`）による失敗は
   **有界の通常失敗**で、lease fence の異常でも `runtime_commit_rejected` とは無関係。ここを
   fence 不具合と誤読して監査なしの手書き `strata_turns` UPDATE を走らせないこと（上の暫定手順を使う）。

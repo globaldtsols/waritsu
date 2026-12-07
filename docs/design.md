@@ -24,9 +24,9 @@ flowchart LR
     BR["ブラウザ<br/>http://localhost:3000"]
     subgraph DEV["開発者マシン（ローカル開発環境）"]
         ENV[".env.local<br/>DATABASE_URL・認証設定・Strata設定<br/>（gitignore済み・コミットしない）"]
-        WEB["Next.js dev サーバー（Node.js 24）<br/>npm run dev・ポート3000<br/>ダッシュボードUI・REST /api/v1/*・SSE"]
-        WRK["モックワーカー（別プロセス）<br/>npm run worker<br/>Command/Outbox処理・kill switch<br/>health: http://127.0.0.1:3101/health"]
         subgraph DC["Docker Compose"]
+            WEB["app コンテナ: Next.js 本番サーバー（Node.js 24）<br/>next start・ポート3000<br/>ダッシュボードUI・REST /api/v1/*・SSE"]
+            WRK["worker コンテナ: モックワーカー<br/>node --import tsx worker/index.ts<br/>Command/Outbox処理・kill switch<br/>health: 127.0.0.1:3101/health（コンテナ内）"]
             PG[("PostgreSQL 16.6-alpine<br/>ポート5432・DB workstack<br/>volume workstack-postgres")]
         end
     end
@@ -37,13 +37,13 @@ flowchart LR
     ENV -.->|"読み込み"| WRK
     BR -->|"HTTP（UI・/api/v1）"| WEB
     BR -->|"SSE /api/v1/events<br/>再接続時は再取得で補完"| WEB
-    WEB -->|"pg（DATABASE_URL）<br/>初回接続時にschema.sql・<br/>migration 002-008を自動適用"| PG
+    WEB -->|"pg（DATABASE_URL）<br/>初回接続時にschema.sql・<br/>migration 001-017を自動適用"| PG
     WRK -->|"pg<br/>outbox claim（SKIP LOCKED）<br/>セッション別advisory lock"| PG
     WRK -.->|"契約プローブ<br/>npm run test:contract:strata"| STR
     WRK -.->|"無効（未実装・外部送信なし。<br/>GensparkはDB内の手動枠）"| EXT
 ```
 
-- ブラウザ・Web/API・ワーカー・PostgreSQL（Dockerコンテナ）はすべて開発者マシン上で完結し、外部ネットワークへはポートを開放しない。ブラウザはDBやProvider APIへ直接アクセスしない（判断の強制点はサーバー側）。
+- ブラウザ・app コンテナ・worker コンテナ・PostgreSQL コンテナはすべて Docker Compose 上で開発者マシン内に完結し、外部ネットワークへはポートを開放しない（app の 3000 はループバック限定公開）。ブラウザはDBやProvider APIへ直接アクセスしない（判断の強制点はサーバー側）。
 - `MOCK_AUTH_ENABLED` は非production環境でのみ有効。production想定では管理者1名のみログイン可（`npm run auth:generate`）。
 - E2E（`npm run test:e2e`）は同一PostgreSQL上に専用DB `workstack_e2e_<pid>` を追加作成し、実行後にそのDBのみ削除する。
 - CI（GitHub Actions）では同一の `postgres:16.6-alpine` サービスコンテナに対し typecheck → 単体 → 統合 → E2E を実行する。
@@ -235,11 +235,13 @@ R0で要件と未決事項を整理し、人間承認を得る。M1回帰/E2E合
 
 ### 起動
 
+ローカル実行環境は Docker Compose（`docker-compose.yml`: app / worker / postgres）である。同じイメージ（`Dockerfile`）がクラウド展開時の実行形態でもある（本番パイプラインは #126 で別途追跡）。
+
 1. `.env.example`を`.env.local`へ複写。値はローカル開発用のみ。
-2. `docker compose up -d postgres`でPostgreSQLを起動。
-3. `npm run dev`でWeb/APIを起動。
-4. 別ターミナルで`npm run worker`を起動。
-5. `http://localhost:3000`を開く。初期DB schemaとデモseedは初回API/worker接続時に作成される。
+2. `docker compose up -d --build`でapp（Web/API・:3000）・worker・PostgreSQLをまとめて起動する。
+3. `http://localhost:3000`を開く。初期DB schemaとデモseedは初回API/worker接続時に作成される。
+
+コンテナ実行はproductionビルドでありモック認証は無視されるためログインが必須。管理者認証情報（break-glass＋TOTP）の設定手順は[runbook-local-deploy.md](runbook-local-deploy.md)を正本とする。コード変更をホットリロードで確認する開発では、ネイティブ構成（`npm run dev`／`npm run worker`＋`docker compose up -d postgres`）が代替となる。
 
 Docker volume `workstack-postgres`は再起動しても残る。`docker compose down -v`はDBを削除するため、明示的にデモデータを破棄すると決めた場合以外は実行しない。
 
