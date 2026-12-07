@@ -14,7 +14,7 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 - レビューゲートが依頼に含まれる場合、**指摘ゼロの APPROVE を確認するまで PR を作成しない**。ゲートは変更のリスクで決め、複数条件に該当する場合は必須ゲートの和集合を実施する。
   - 実装コード／API／スキーマ: `principal-software-engineer` または `software-engineer` と `software-architect`、`cto` の技術レビュー、続けて `qa-engineer` のテストレビュー。
   - runtime 接続、フォールト注入、kill switch、台帳整合性、本番・証拠状態の記述: 上記に加えて `escalation-engineer` を必須とする。
-  - 設計書・指示書・承認記録・マージ記録: `cto` と `pmo`。承認者・立会い・CEO 判断・証拠の実施格を含む場合は `escalation-engineer` を加える。
+  - 設計書・フェーズ計画・ゲート管理書（旧開発指示書）・承認記録・マージ記録: `cto` と `pmo`。承認者・立会い・CEO 判断・証拠の実施格を含む場合は `escalation-engineer` を加える。
   - 進捗書の現在地・サマリー・残課題・記録更新: `pmo` を必須とする。
   - 検証コマンド、実行手順、runbook、受け入れ手順、スキル本文の実行可能性を主張する変更: `qa-engineer` の抽出実走を必須とする。
   - スキル本文・レビュー骨格・ゲートルール: `cto` に加えて、変更が司るゲートを担当するスキルを必須とする。
@@ -35,6 +35,7 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 3. **PR 作成**: PR タイトルには squash 後に main 履歴へ残るため同じ conventional prefix を付ける（レビューラウンド数等はタイトルではなく本文へ）。本文には目的、変更ファイル、実施した検証、レビューゲート結果、残存リスク、承認または判断待ちを分けて記録する。
    - このセッションのブランチ → `create_pull_request` ツール
    - セッション外のブランチ（例: 別ブランチから切ったスキル専用 PR）→ `gh pr create -R globaldtsols/agentstack --base main --head <branch> --title ... --body ...`
+   - PR本文のIssue参照は原則 `Related to #N`（閉じない）。クローズ意図のある `Closes #N` は人間方針が確定しているIssueのみ。
 4. **CI 確認**: `gh pr checks <n> -R globaldtsols/agentstack`。全 check pass を確認。失敗時は原因（コード／ flake）を切り分け、flake は再実行 (`gh run rerun <run-id> --failed`) で確認する。コード起因の修復・レビューコメント対応が必要なら（『agent merge』機能有効時は）`agent-merge` の手順へ移る。
 5. **マージ**: CI green、かつ**依頼者（意思決定者）の明示的なマージ指示**を取得した後実行する。GitHub の review approve や作業者自身の判断は承認ではない。指示がないまま `gh pr merge` を行わない。
 
@@ -61,4 +62,6 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 - PR 作成後・マージ前にブランチへ追加コミットを入れたら push を忘れず、マージ後に squash コミットで反映済みか `git show origin/main --stat -1` で確認する。
 - 同じ依頼で複数の PR（例: 成果物 PR とスキル専用 PR）を作る場合、**互いに独立したブランチ**に切り、レビューゲートをそれぞれ通す。スキル PR に成果物側の変更を含めない。
 - 進捗書に番号依存の記録（PR 番号・SHA）を書かないため、マージ後の記録追記用 PR は作らない。PR 本文・Issue コメントに PR 番号や SHA を書く場合は番号確定後に書き、予測して先に書かない。
+- 検証結果の明細はPR本文/コメントに置き、ドキュメントにはコミットSHA・PR番号・日付・結果の要約のみ書く（SHAは短縮形でも検索可能だが実在するもののみ）。
+- 本リポジトリは head ブランチ自動削除オフ（`delete_branch_on_merge=false`）。ブランチを先に削除すると PR が自動 CLOSED になる（復旧は同一 HEAD 再 push → `gh pr reopen` → 再マージ）。PR #6 事故の教訓: `-m` はマージ戦略選択のオプションで、件名・本文は `-t`/`-b`（`--merge-message` は存在しない）。日付付きの履歴は docs/development-instructions-history.md。
 - 新規スキルを作ったら、AGENTS.md に「スキルのパスと用途」を 1 行追記し、アプリのスキル一覧以外からも辿れるようにする（開発進捗書は引き継ぎ文書であり、この種の索引 record の置き場ではない）。

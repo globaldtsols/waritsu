@@ -4,7 +4,7 @@
 
 > **位置付け（2026-12-05 再編・PO 指示）**: 本書は次セッション（エージェントまたは人間）へ引き継ぐための**引き継ぎ文書**であり、「現在の現在地・次セッションに引き継ぐ内容・依頼人が何をするか」を整理して保持する。追記専用の日付付き履歴記録（旧開発進捗書の第1〜29弾とフェーズ別アーカイブ）は [development-progress-history.md](development-progress-history.md) へ逐語移設して凍結済み。個別の検証明細は PR 本文と Issue コメントに置き、本書には要約と参照のみを書く。**タスク・進捗管理は 2026-12-06 より GitHub Issues 正本**（PO 指示）: 残タスク・ゲート後続処理・リリース工程（G3 → G4 → 本番リリース）は GitHub Issue（#111〜#119 等）で追跡し、本書は要約・参照・引き継ぎの整理を保持する。
 
-> 読み方注記: 「阻塞」「保留」は**通過に人間判定（承認・検収）が必要**という意味であり、開発停止を意味しない。状態語の正本は[開発指示書](development-instructions.md)の「フェーズ一覧」「Release Gate 対応」表。日付は Z 付きを除き JST 基準。
+> 読み方注記: 「阻塞」「保留」は**通過に人間判定（承認・検収）が必要**という意味であり、開発停止を意味しない。状態語の正本は[フェーズ計画・ゲート管理書](development-phase-gates.md)（旧開発指示書）の「フェーズ一覧」「Release Gate 対応」表。日付は Z 付きを除き JST 基準。
 
 ## 依頼人の TODO（人間判断・PO 作業）
 
@@ -16,11 +16,11 @@
 |---|---|---|---|
 | 1 | エンドポイント設定（管理画面での API キー・モデル名設定） | 起動後の管理画面（#94 は PR #97 で実装済み。ダッシュボード「管理」メニュー・approver ロール）で Strata エンドポイント（API キー・モデル名等）を設定。Cloudflare Access サービス トークン発行は 2026-12-06 PO 決定により不要（Cloudflare Zero Trust 不使用・Issue #94 コメント 7458263201・7458451238 参照）。反映は Strata ワーカー次回起動時。秘密値の保管先は 2026-12-06 PO 決定の通りシークレット管理 PaaS へ移行済み（Azure Key Vault 対応は PR #109 で実装。実環境投入には design.md §7「投入前の手動検証」＝RBAC「Key Vault Secrets User」付与・`AGENTSTACK_KEY_VAULT_URL` 設定・起動拒否ケース確認が前提）。#3 の前提 | Issue #94 |
 | 2 | Limited preview の範囲・対象ユーザー定義 | 承認済み範囲と対象ユーザー（Entra ID security groups・2026-11-28 決定）の定義と公開計画の策定。G3 実施の前提（他項目と並行可） | Issue #112・g3-evidence.md |
-| 3 | 実環境実施（Azure エンドポイント）と g3-evidence 記録補記 | 対象版の契約試験・実障害注入・kill switch 発動／復旧訓練・Limited preview 実施。手順は g3-evidence.md「G3 実環境実施手順」節。2026-12-05 PO 決定により PO 側が自ら担当・人間立会い不要。PH10 の完了扱いは記録が揃うまで保留 | Issue #113（Issue #40 後続の受け皿）・g3-evidence.md・指示書 G3 行 |
+| 3 | 実環境実施（Azure エンドポイント）と g3-evidence 記録補記 | 対象版の契約試験・実障害注入・kill switch 発動／復旧訓練・Limited preview 実施。手順は g3-evidence.md「G3 実環境実施手順」節。2026-12-05 PO 決定により PO 側が自ら担当・人間立会い不要。PH10 の完了扱いは記録が揃うまで保留 | Issue #113（Issue #40 後続の受け皿）・g3-evidence.md・フェーズ計画・ゲート管理書の G3 行 |
 | 4 | 2026-12-11 稼働条件実測結果の確認（P13） | 通過をもって PH8 の完了扱い保留を解消 | Issue #68 |
-| 5 | M2-H ゲート充足確認（R0 承認状況の最終確認） | 2026-12-03 承認記録の継続事項として残る人間確認（2026-11-28 の充足承認は据え置き）。PH10 入口条件の一つ | Issue #111・指示書 G3 行 |
+| 5 | M2-H ゲート充足確認（R0 承認状況の最終確認） | 2026-12-03 承認記録の継続事項として残る人間確認（2026-11-28 の充足承認は据え置き）。PH10 入口条件の一つ | Issue #111・フェーズ計画・ゲート管理書の G3 行 |
 | 6 | 実施後の残存リスク承認 | #3・#4 の記録が揃った後に実施。暫定 PO・CEO（2026-12-04 承認記録コメント 7398365484。CEO のみとの記録との齟齬は人間確認で確定） | Issue #114（Issue #40 後続の受け皿） |
-| 7 | G3 完了判定と PH10 完了扱い | #1〜#6 の記録が揃った後の人間ゲート。G3 合否と PH10 の完了扱いは人間が判定する（指示書の G3 出口項目・PH10 出口条件は本整理で変更しない） | Issue #114・指示書 G3 行 |
+| 7 | G3 完了判定と PH10 完了扱い | #1〜#6 の記録が揃った後の人間ゲート。G3 合否と PH10 の完了扱いは人間が判定する（フェーズ計画・ゲート管理書の G3 出口項目・PH10 出口条件は本整理で変更しない） | Issue #114・フェーズ計画・ゲート管理書の G3 行 |
 
 **恒久指示（PO）**:
 
@@ -32,6 +32,7 @@
 
 ### 現在地
 
+- **文書体系再編（2026-12-07）**: 旧「開発指示書（フェーズごと）」は「フェーズ計画・ゲート管理書」（[development-phase-gates.md](development-phase-gates.md)）へ改名、恒常ガイダンス（作業ルール・Copilot用プロンプト・完了報告の書式・開発中に整備するファイル）は「開発ガイドライン」（[development-guidelines.md](development-guidelines.md)）へ切り出し、不変条件（MUST）は同書の専用節へ分離した。PR・レビューゲート・マージ運用の正本は pr-workflow スキルに一元化。**ゲート条件・フェーズ状態・ゲート結果・承認状態は変更しない**（PO 承認済み。Issue #133）。
 - `origin/main` の内容: 管理画面からの Strata エンドポイント設定（Issue #94: approver 限定の「管理」メニュー・DB `admin_settings` 永続化・worker 起動時上書き・§8-4 保存時検証）と、それに追随する記録（要件 §5.6・設計 §7・措辞是正）がマージ済み。マージ記録（コミット SHA・マージ時刻・CI 状態）の正本は PR 一覧と git 履歴で、本書には記録しない（2026-12-05 規則更新）。
 - **実装完了（2026-12-05）**: Issue #69（クラウド LLM 月次予算: `cost_jpy` 台帳・UTC 暦月窓・既定 100,000 円・`admin_settings` での上限変更・warn→allow/d）・Issue #81（P12 承認期限: `approval_ttl_minutes`・migration 014）はいずれもレビューゲート指摘ゼロ APPROVE＋CI green でマージ済み（記録の正本は PR 本文と git 履歴）。予算超過警告 open/blocked 中は判断系以外の command を claim しない除外を worker 実装済み。TTL・予算上限の管理画面設定 UI は実装済み（#69 は Budget パネル、TTL 設定 UI は #116 で実装・PR 待ち）。
 - **G4 判断材料**: [rc-checklist-g4.md](rc-checklist-g4.md) を新設（RC 時点の状態概要・人間ゲート一覧・受け入れ済み繰り越し minor・運用 notes・検証ベースライン）。G4 本体（M4 運用採用判断）は未着手・人間判断。
@@ -111,14 +112,15 @@
 |---|---|
 | 要件・受入条件の変更 | [requirements.md](requirements.md)（唯一の要件正本）のみ |
 | 技術構成・内部API・運用・公式技術判断 | [design.md](design.md)（技術判断記録節へ日付付きで追記） |
-| フェーズ分割・入口・出口ゲート | [development-instructions.md](development-instructions.md)（CTO 承認制。承認なしにゲート条件を変えない） |
+| フェーズ分割・入口・出口ゲート・フェーズ／ゲート状態 | [development-phase-gates.md](development-phase-gates.md)（旧開発指示書。CTO 承認制。承認なしにゲート条件を変えない） |
+| 恒常作業ルール・Copilot用プロンプト・完了報告の書式 | [development-guidelines.md](development-guidelines.md)（2026-12-07 切り出し。不変条件（MUST）専用節を含む。変更は CTO・PO 承認制） |
 | 現在地・引き継ぎ・依頼人の TODO・残課題の状況 | 本書の該当節を**in place で更新** |
 | 日付入りの作業・検証明細 | PR 本文と Issue コメント（本書には要約と参照のみ） |
 | PR マージ記録 | 本書には記録しない（正本は PR 本文・Issue コメント・git 履歴）。現在地の内容は実装 PR と同一 PR 内で in place 更新（pr-workflow 手順 8） |
 | 残課題・バグ | GitHub Issue のみ（ドキュメントへ二重管理しない） |
 | タスク・進捗管理（残タスク・ゲート後続処理・リリース工程） | GitHub Issue が正本（2026-12-06 PO 指示）。本書は要約と参照のみ |
 | 過去の追記専用記録 | [development-progress-history.md](development-progress-history.md)（凍結。過去条目は改変しない） |
-| 指示書の履歴記録（改版履歴・承認／実施記録の詳細・PH5〜PH9 フェーズ詳細・旧§13チェックリスト） | [development-instructions-history.md](development-instructions-history.md)（凍結。2026-12-07 移設。過去条目は改変しない） |
+| 旧開発指示書の履歴記録（改版履歴・承認／実施記録の詳細・PH5〜PH9 フェーズ詳細・旧§13チェックリスト） | [development-instructions-history.md](development-instructions-history.md)（凍結。2026-12-07 移設。過去条目は改変しない） |
 
 ## 検証と PR フロー
 

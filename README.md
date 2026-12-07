@@ -45,7 +45,7 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 - PH1〜PH7 完了（PH3 は仮実装扱い）。PH8・PH9 は実装・検証完了だが**完了扱い保留**（PH8＝承認値の実装 #68 は実装部反映済み・残は 2026-12-11 稼働条件実測、PH9＝選定 runtime 契約試験 #40 は 2026-12-05 にクローズ済み〔PO 決定〕で実測は PO 側で継続）。
 - PH10 は**進行中**（準備作業先行：kill switch・ロールバック手順書・G3 証拠台帳はマージ済み）。実環境ゲート #40 は 2026-12-03 に PO が方針承認・同日午後に実環境実施を承認した上で、2026-12-05 に PO 決定によりクローズ済み（決定記録は Issue [#40](https://github.com/globaldtsols/agentstack/issues/40) のコメント 7433204674 に原文転記）。PO 決定内容: エンドポイント／Cloudflare Access サービス トークン設定は開発中の管理画面から設定する形（追跡は Issue [#94](https://github.com/globaldtsols/agentstack/issues/94)・2026-12-05 に PO が開発を指示済み。当面は環境変数設定）、実環境実施は PO 側が自ら担当するため人間立会いの要件は不要。g3-evidence 記録と実施後の残存リスク承認は PO 側実施として継続し、PH10 の完了扱いは記録が揃うまで保留です。
-- Release Gate: **G0・G1 合格（G0 の但し書き #63 は 2026-12-03 解消）**、**G2 通過判定合格（PO 承認 2026-12-03。旧保留項 #61／#62 は解除済み。AT30〜AT32 は通過判定合格と別に継続条件として保持）**、G3 進行中、G4 未着手。ゲート状態語の正本は[開発指示書](docs/development-instructions.md)の「フェーズ一覧」「Release Gate 対応」表で、[開発進捗書（引き継ぎ文書）](docs/development-progress.md)冒頭の現在地がそれを追随します。
+- Release Gate: **G0・G1 合格（G0 の但し書き #63 は 2026-12-03 解消）**、**G2 通過判定合格（PO 承認 2026-12-03。旧保留項 #61／#62 は解除済み。AT30〜AT32 は通過判定合格と別に継続条件として保持）**、G3 進行中、G4 未着手。ゲート状態語の正本は[フェーズ計画・ゲート管理書](docs/development-phase-gates.md)（旧開発指示書）の「フェーズ一覧」「Release Gate 対応」表で、[開発進捗書（引き継ぎ文書）](docs/development-progress.md)冒頭の現在地がそれを追随します。
 - M2/M2-H のモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01〜P20）」](docs/design.md)に記録し、Q02/Q04 などの人間判断を待ちます。
 
 ## アーキテクチャ
@@ -203,7 +203,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 | `db` | `schema.sql` と追加マイグレーション（002〜008） |
 | `scripts` | 統合チェック、契約プローブ、E2E 起動、認証情報生成 |
 | `tests/e2e` | Playwright E2E 仕様 |
-| `docs` | 要件定義書・基本設計書・開発指示書・開発進捗書ほか |
+| `docs` | 要件定義書・基本設計書・フェーズ計画・ゲート管理書・開発ガイドライン・開発進捗書ほか |
 
 ## 制約と既知の問題
 
@@ -254,12 +254,13 @@ git push -u origin <topic>
 |---|---|
 | [要件定義書](docs/requirements.md) | 要件・受入条件・受入テスト（AT）・未決事項 Q01〜Q07 の**唯一の正本** |
 | [基本設計書](docs/design.md) | 現行構成（ローカル環境・Azure展開のアーキテクチャ図を含む）・内部 API 案・ローカル運用・Provider Readiness・技術判断記録・仮実装/判断待ち（P01〜P20） |
-| [開発指示書（フェーズごと）](docs/development-instructions.md) | 共通の使い方とプロンプト・作業ルール・PH1〜PH10 の入口/出口ゲート（CTO 承認制）・Release Gate（G0〜G4）対応 |
-| [開発指示書アーカイブ（凍結）](docs/development-instructions-history.md) | 開発指示書から移設した日付付き改版履歴・承認／実施記録の詳細・PH5〜PH9 フェーズ詳細・旧§13仕様チェックリストの逐語保存 |
+| [フェーズ計画・ゲート管理書](docs/development-phase-gates.md) | CTO 承認済み PH1〜PH10 のフェーズ計画・入口/出口ゲート・Release Gate（G0〜G4）対応・フェーズ／ゲート状態の正本（旧称「開発指示書（フェーズごと）」） |
+| [開発ガイドライン](docs/development-guidelines.md) | 恒常ガイダンス：作業ルール（不変条件 MUST を含む）・継続用プロンプト・完了報告の書式・開発中に整備するファイル（2026-12-07 旧開発指示書から切り出し） |
+| [開発指示書アーカイブ（凍結）](docs/development-instructions-history.md) | 旧開発指示書から移設した日付付き改版履歴・承認／実施記録の詳細・PH5〜PH9 フェーズ詳細・旧§13仕様チェックリストの逐語保存 |
 | [開発進捗書（引き継ぎ文書）](docs/development-progress.md) | 依頼人の TODO・現在地・次セッション引き継ぎ（フェーズ・Gate 状態、残課題の Issue 対応表、主要決定指針） |
 | [開発進捗記録アーカイブ（凍結）](docs/development-progress-history.md) | 旧進捗書の追記専用記録（第1〜29弾とフェーズ別アーカイブ）の逐語保存 |
 
-**書き分けルール**: 要件・受入条件の変更は要件定義書のみ／技術構成・公式技術判断は基本設計書／ゲート条件の変更は開発指示書（CTO 承認なしに不可）／日付入りの作業・検証明細は PR 本文と Issue コメントへ記録し、過去分は development-progress-history.md に凍結（過去条目は改変しない）、指示書の履歴記録（改版履歴・承認／実施記録の詳細・旧§13チェックリスト）は development-instructions-history.md に凍結／残課題・バグは GitHub Issue のみ（二重管理しない）。詳細は[開発進捗書](docs/development-progress.md)の「文書体系と記録の書き分けルール」節が正本です。
+**書き分けルール**: 要件・受入条件の変更は要件定義書のみ／技術構成・公式技術判断は基本設計書／ゲート条件の変更はフェーズ計画・ゲート管理書（CTO 承認なしに不可）・恒常作業ルールと不変条件（MUST）の変更は開発ガイドライン（CTO・PO 承認なしに不可）／日付入りの作業・検証明細は PR 本文と Issue コメントへ記録し、過去分は development-progress-history.md に凍結（過去条目は改変しない）、旧開発指示書の履歴記録（改版履歴・承認／実施記録の詳細・旧§13チェックリスト）は development-instructions-history.md に凍結／残課題・バグは GitHub Issue のみ（二重管理しない）。詳細は[開発進捗書](docs/development-progress.md)の「文書体系と記録の書き分けルール」節が正本です。
 
 ## ライセンス
 
