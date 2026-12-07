@@ -1,0 +1,45 @@
+name: 📖 ドキュメント
+description: ドキュメントの追加・修正を依頼する
+title: "[Docs] "
+labels:
+  - documentation
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ドキュメント改善の提案ありがとうございます。
+
+        正本ドキュメント:
+        - [requirements.md](https://github.com/globaldtsols/waritsu/blob/main/docs/requirements.md)（要件）
+        - [design.md](https://github.com/globaldtsols/waritsu/blob/main/docs/design.md)（設計）
+        - [development-phase-gates.md](https://github.com/globaldtsols/waritsu/blob/main/docs/development-phase-gates.md)（フェーズ計画・ゲート管理）
+        - [development-guidelines.md](https://github.com/globaldtsols/waritsu/blob/main/docs/development-guidelines.md)（作業ガイドライン）
+        - [development-progress.md](https://github.com/globaldtsols/waritsu/blob/main/docs/development-progress.md)（開発の現状と証拠）
+        - [README.md](https://github.com/globaldtsols/waritsu/blob/main/README.md)
+
+        実装自体の不具合（コード側のバグ）の場合は「🐛 バグ報告」を使用してください。
+  - type: textarea
+    id: target
+    attributes:
+      label: 対象ドキュメント
+      description: 修正・追加したいドキュメントのパスまたはセクション。新規ページの場合は親を記述してください
+      placeholder: |
+        例: docs/design.md §4.2 / README の「リポジトリの構造」表
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: 変更内容と理由
+      description: どのような変更を、なぜ必要かを記述してください
+      placeholder: |
+        例: PH10 の状況が古いため「開発の現状」の #40 表記を 2026-12-05 クローズ済み状態に更新したい
+    validations:
+      required: true
+  - type: textarea
+    id: additional
+    attributes:
+      label: 補足
+      description: 参照資料・スクリーンショット・関連 Issue など
+    validations:
+      required: false

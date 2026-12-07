@@ -1,0 +1,47 @@
+name: ❓ 質問
+description: 使い方の質問や相談をする
+title: "[Question] "
+labels:
+  - question
+body:
+  - type: markdown
+    attributes:
+      value: |
+        質問ありがとうございます。
+
+        - 不具合の報告は「🐛 バグ報告」、機能の提案は「✨ 機能依頼」を使用してください
+        - 未決事項・残課題の正本は GitHub Issues です（README「制約と既知の問題」参照）
+  - type: textarea
+    id: question
+    attributes:
+      label: 質問内容
+      description: 何を知りたいかを記述してください
+      placeholder: |
+        例: 5 枠の排他割当で「未解放予約」が DB 制約で 1 件に限られているのはなぜか？
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 背景・試したこと
+      description: 質問の背景や、これまで試したこと・読んだドキュメント
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: 対象領域
+      description: 該当する領域（なければ「その他」を選択）
+      options:
+        - Web UI（src/app・src/components）
+        - 内部 API（/api/v1）
+        - Worker（worker）
+        - DB（schema・migrations）
+        - 契約・アダプター（src/contracts）
+        - ドメインロジック（src/domain・src/server）
+        - 認証
+        - ドキュメント
+        - CI
+        - その他
+    validations:
+      required: false

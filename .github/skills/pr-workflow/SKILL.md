@@ -28,7 +28,7 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 1. **コミット**: conventional prefix（`docs:` / `feat(<scope>):` 等、直近の main 履歴に合わせる）＋本文になぜ・何を＋末尾に
 
    ```
-   Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+   Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
    ```
 
 2. **push**: `git push -u origin <branch>`
