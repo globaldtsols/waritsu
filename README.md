@@ -254,11 +254,12 @@ git push -u origin <topic>
 |---|---|
 | [要件定義書](docs/requirements.md) | 要件・受入条件・受入テスト（AT）・未決事項 Q01〜Q07 の**唯一の正本** |
 | [基本設計書](docs/design.md) | 現行構成（ローカル環境・Azure展開のアーキテクチャ図を含む）・内部 API 案・ローカル運用・Provider Readiness・技術判断記録・仮実装/判断待ち（P01〜P20） |
-| [開発指示書（フェーズごと）](docs/development-instructions.md) | 共通の使い方とプロンプト・作業ルール・PH1〜PH10 の入口/出口ゲート（CTO 承認制）・各段階の仕様チェックリスト |
+| [開発指示書（フェーズごと）](docs/development-instructions.md) | 共通の使い方とプロンプト・作業ルール・PH1〜PH10 の入口/出口ゲート（CTO 承認制）・Release Gate（G0〜G4）対応 |
+| [開発指示書アーカイブ（凍結）](docs/development-instructions-history.md) | 開発指示書から移設した日付付き改版履歴・承認／実施記録の詳細・完了済みフェーズの実績・旧§13仕様チェックリストの逐語保存 |
 | [開発進捗書（引き継ぎ文書）](docs/development-progress.md) | 依頼人の TODO・現在地・次セッション引き継ぎ（フェーズ・Gate 状態、残課題の Issue 対応表、主要決定指針） |
 | [開発進捗記録アーカイブ（凍結）](docs/development-progress-history.md) | 旧進捗書の追記専用記録（第1〜29弾とフェーズ別アーカイブ）の逐語保存 |
 
-**書き分けルール**: 要件・受入条件の変更は要件定義書のみ／技術構成・公式技術判断は基本設計書／ゲート条件の変更は開発指示書（CTO 承認なしに不可）／日付入りの作業・検証明細は PR 本文と Issue コメントへ記録し、過去分は development-progress-history.md に凍結（過去条目は改変しない）／残課題・バグは GitHub Issue のみ（二重管理しない）。詳細は[開発進捗書](docs/development-progress.md)の「文書体系と記録の書き分けルール」節が正本です。
+**書き分けルール**: 要件・受入条件の変更は要件定義書のみ／技術構成・公式技術判断は基本設計書／ゲート条件の変更は開発指示書（CTO 承認なしに不可）／日付入りの作業・検証明細は PR 本文と Issue コメントへ記録し、過去分は development-progress-history.md に凍結（過去条目は改変しない）、指示書の履歴記録（改版履歴・承認／実施記録の詳細・旧§13チェックリスト）は development-instructions-history.md に凍結／残課題・バグは GitHub Issue のみ（二重管理しない）。詳細は[開発進捗書](docs/development-progress.md)の「文書体系と記録の書き分けルール」節が正本です。
 
 ## ライセンス
 
