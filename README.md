@@ -201,7 +201,7 @@ E2E は PostgreSQL でテスト専用 DB を作成・削除できる権限と、
 
 ## CI による検証
 
-main への push とすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/waritsu/actions/workflows/ci.yml) が typecheck → unit → integration → workflow → AT29 acceptance → interaction → events → fault → Strata runtime drill → usage → contract → Strata probe → kill switch → lease fencing → Playwright E2E（Chromium）を順に実行します。E2E の失敗時は Playwright のトレースを artifact で確認できます。
+main への push とすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/waritsu/actions/workflows/ci.yml) が typecheck → unit → integration → workflow → AT29 acceptance → interaction → events → fault → Strata runtime drill → usage → contract → Strata probe → kill switch → lease fencing → Playwright E2E（Chromium）を順に実行します。E2E の失敗時は Playwright のトレースを artifact で確認できます。あわせて `image-build` ジョブがローカル実行環境のイメージ（`Dockerfile`・`docker-compose.yml`）のビルドを検証します。
 
 > [!TIP]
 > Strata 契約プローブは開発マシンで実行する場合と同じ環境変数を CI のシークレットとして与えると実行され、未設定の場合は SKIPPED になります。

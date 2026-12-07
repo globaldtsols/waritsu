@@ -19,11 +19,16 @@ docker compose up -d --force-recreate app worker
 ```
 
 - 環境変数は **呼び出しごとに読み取る**ため、理論上はアプリ内リセットでも切替可能だが、運用上はコンテナ再生成で確実に適用する。
-- ヘルスエンドポイント（`GET /api/v1/health`）の `killSwitch` フィールドで発動状態を確認する。
+- `--force-recreate` は再作成完了まで数秒だけ旧コンテナが有効な過渡窓があるため、再生成完了後に状態確認（`docker compose ps`）を行い、期待状態に至らなければ再実行する。
+- ワーカーのヘルスエンドポイント（`/health`、既定 `127.0.0.1:3101`・`WORKER_HEALTH_PORT`）は **コンテナ内部のみでホスト公開しない**ため、コンテナ内から確認する:
+  ```bash
+  docker compose exec worker node -e "fetch('http://127.0.0.1:3101/health').then(r=>r.text()).then(console.log)"
+  # 発動中: {"running":"claiming_halted","killSwitch":true,"mode":"mock"}（HTTP 503）
+  ```
 
 ### 効果の確認
 
-1. `/api/v1/health` の `running` が `claiming_halted`、`killSwitch: true` になること。
+1. ワーカー `/health`（上の `docker compose exec worker`）で `running` が `claiming_halted`・`killSwitch: true`（HTTP 503）になること。
 2. 新規セッション起動 API が 503 を返すこと。
 3. 保留中の `commands` / `outbox` が `pending` のまま変化しないこと（`scripts/kill-switch-check.ts` が CI で毎回検証）。
 
@@ -46,6 +51,8 @@ docker compose up -d --force-recreate app worker
 ```
 
 解除後、保留コマンドは自動で再処理され、タスクは `queued → starting` に再開する（kill-switch-check の手順 3・4 が検証）。
+
+> **スコープ注意**: 本節の `docker compose up -d --force-recreate` が対象するのは compose サービス（app / worker / postgres）のみ。Strata live ランタイム driver（§6・`npm run worker:strata`）は独立起動で compose の管理外のため、本節の再生成ではカバーされない。kill switch の状態を driver へ反映するには、当該プロセスを別途停止・再起動する必要がある。
 
 ## 2. アプリリリースのロールバック
 
@@ -71,7 +78,7 @@ docker compose up -d --force-recreate app worker
 
 ## 5. ロールバック後検証チェックリスト
 
-- [ ] `/api/v1/health` が期待状態（キルスイッチ解除済みなら `claiming`）
+- [ ] ワーカー `/health`（`docker compose exec worker` 経由）が期待状態（キルスイッチ解除済みなら `running: true`・`killSwitch: false`）
 - [ ] 保留コマンドが再処理され `delivered_observed` になる
 - [ ] ダッシュボードのセッション一覧が正常表示
 - [ ] 人間承認・回答 API が応答する

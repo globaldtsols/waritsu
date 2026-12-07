@@ -25,7 +25,7 @@ flowchart LR
     subgraph DEV["開発者マシン（ローカル開発環境）"]
         ENV[".env.local<br/>DATABASE_URL・認証設定・Strata設定<br/>（gitignore済み・コミットしない）"]
         subgraph DC["Docker Compose"]
-            WEB["app コンテナ: Next.js 本番サーバー（Node.js 24）<br/>next start・ポート3000<br/>ダッシュボードUI・REST /api/v1/*・SSE"]
+            WEB["app コンテナ: Next.js 本番サーバー（Node.js 24）<br/>next start・ポート3000（ループバック限定公開）<br/>ダッシュボードUI・REST /api/v1/*・SSE"]
             WRK["worker コンテナ: モックワーカー<br/>node --import tsx worker/index.ts<br/>Command/Outbox処理・kill switch<br/>health: 127.0.0.1:3101/health（コンテナ内）"]
             PG[("PostgreSQL 16.6-alpine<br/>ポート5432・DB workstack<br/>volume workstack-postgres")]
         end
@@ -37,13 +37,13 @@ flowchart LR
     ENV -.->|"読み込み"| WRK
     BR -->|"HTTP（UI・/api/v1）"| WEB
     BR -->|"SSE /api/v1/events<br/>再接続時は再取得で補完"| WEB
-    WEB -->|"pg（DATABASE_URL）<br/>初回接続時にschema.sql・<br/>migration 001-017を自動適用"| PG
+    WEB -->|"pg（DATABASE_URL）<br/>初回接続時にschema.sql(001)・<br/>migration 002-017を自動適用"| PG
     WRK -->|"pg<br/>outbox claim（SKIP LOCKED）<br/>セッション別advisory lock"| PG
     WRK -.->|"契約プローブ<br/>npm run test:contract:strata"| STR
     WRK -.->|"無効（未実装・外部送信なし。<br/>GensparkはDB内の手動枠）"| EXT
 ```
 
-- ブラウザ・app コンテナ・worker コンテナ・PostgreSQL コンテナはすべて Docker Compose 上で開発者マシン内に完結し、外部ネットワークへはポートを開放しない（app の 3000 はループバック限定公開）。ブラウザはDBやProvider APIへ直接アクセスしない（判断の強制点はサーバー側）。
+- ブラウザ・app コンテナ・worker コンテナ・PostgreSQL コンテナはすべて Docker Compose 上で開発者マシン内に完結し、外部ネットワークへはポートを開放しない（app の 3000・postgres の 5432 はともにループバック限定公開）。ブラウザはDBやProvider APIへ直接アクセスしない（判断の強制点はサーバー側）。
 - `MOCK_AUTH_ENABLED` は非production環境でのみ有効。production想定では管理者1名のみログイン可（`npm run auth:generate`）。
 - E2E（`npm run test:e2e`）は同一PostgreSQL上に専用DB `workstack_e2e_<pid>` を追加作成し、実行後にそのDBのみ削除する。
 - CI（GitHub Actions）では同一の `postgres:16.6-alpine` サービスコンテナに対し typecheck → 単体 → 統合 → E2E を実行する。

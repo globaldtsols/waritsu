@@ -9,7 +9,10 @@ services:
       POSTGRES_USER: workstack
       POSTGRES_PASSWORD: workstack_local_only
     ports:
-      - "5432:5432"
+      # ループバック限定公開（design.md「外部ネットワークへポートを開放しない」を維持）。
+      # app/worker は compose ネットワーク経由（サービス名 postgres）で接続するためホスト公開は不要。
+      # ホスト公開はネイティブ検証スクリプト（localhost:5432 接続）のためだけ。
+      - "127.0.0.1:5432:5432"
     volumes:
       - workstack-postgres:/var/lib/postgresql/data
     healthcheck:

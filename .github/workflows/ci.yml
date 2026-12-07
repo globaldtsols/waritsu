@@ -142,6 +142,7 @@ jobs:
   # Issue #141: ローカル実行環境のコンテナ化。README / runbook-local-deploy が使う
   # Dockerfile（docker compose build）のドリフト防止チェック。build はダミー値の
   # DATABASE_URL build-arg 既定だけで完結するため DB サービスは不要。
+  # docker compose config は compose ファイルの構文検証のみで DB 接続を要しない。
   # 本番パイプライン（レジストリ push / IaC / Key Vault 注入）は #126 で別途管理。
   image-build:
     name: Docker image build (Dockerfile)
@@ -149,5 +150,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Validate compose config (docker-compose.yml)
+        run: docker compose config -q
       - name: Build image (waritsu:local)
         run: docker build -t waritsu:local .
