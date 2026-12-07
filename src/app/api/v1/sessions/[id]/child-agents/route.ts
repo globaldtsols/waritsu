@@ -5,7 +5,7 @@ import { childAgentReportSchema } from '@/contracts/workflow';
 import { accepted, ApiError, audit, errorResponse, hashPayload, idempotencyKeyOf, idempotent, parseBody } from '@/server/api';
 import { getLocalActor } from '@/server/auth';
 import { ensureDatabase, withTransaction } from '@/server/db';
-import { resolveApprovalTtlMinutes } from '@/domain/approval-ttl';
+import { APPROVAL_TTL_SETTING_KEY, resolveEffectiveApprovalTtlMinutes } from '@/server/ttl-settings';
 
 export const runtime = 'nodejs';
 
@@ -86,11 +86,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       }
 
       const interactionId = `request-child-${randomUUID()}`;
-      // Issue #81（P12）: 失効はピン中定義版の TTL（既定 240 分）で DB 時計基準に算出する。
+      // Issue #116: ワークスペース オーバーライド（admin_settings 'approval.ttl_minutes'）を
+      // 優先し、行がなければ Issue #81（P12）どおりピン中定義版の TTL（既定 240 分）で
+      // DB 時計基準に算出する。
+      const ttlSetting = await client.query('SELECT setting_value FROM admin_settings WHERE setting_key = $1', [APPROVAL_TTL_SETTING_KEY]);
       await client.query(
         `INSERT INTO interaction_requests (id, session_id, kind, title, prompt, options, state, version, expires_at)
          VALUES ($1, $2, 'permission', '予期せぬ子エージェントの検知', $3, '["許可（都度根拠を与える）", "拒否（隔離を維持）"]'::jsonb, 'open', 1, clock_timestamp() + make_interval(mins => $4::int))`,
-        [interactionId, id, `抑制根拠のない子エージェント（${body.childKind}・${body.childRef}）を検知し、隔離しました。許可する場合のみ今後の同種発生に対して都度の抑制根拠を与えます。`, resolveApprovalTtlMinutes(current.approval_ttl_minutes)],
+        [interactionId, id, `抑制根拠のない子エージェント（${body.childKind}・${body.childRef}）を検知し、隔離しました。許可する場合のみ今後の同種発生に対して都度の抑制根拠を与えます。`, resolveEffectiveApprovalTtlMinutes(ttlSetting.rowCount ? String(ttlSetting.rows[0].setting_value) : undefined, current.approval_ttl_minutes)],
       );
       await client.query(
         `INSERT INTO child_agent_events (id, session_id, provider, child_ref, child_kind, state, interaction_id)

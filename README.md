@@ -225,7 +225,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 | [#113](https://github.com/globaldtsols/agentstack/issues/113) | G3 出口項目の実環境実施と g3-evidence 記録補記（PO 作業） |
 | [#114](https://github.com/globaldtsols/agentstack/issues/114) | G3 残存リスク承認と G3 完了判定（PH10 完了扱い） |
 | [#115](https://github.com/globaldtsols/agentstack/issues/115) | P16/P19 判断提案の承認待ち（判断欄記入）と承認後反映 |
-| [#116](https://github.com/globaldtsols/agentstack/issues/116) | 承認 TTL（approval_ttl_minutes）の管理画面設定 UI |
+| [#116](https://github.com/globaldtsols/agentstack/issues/116) | 承認 TTL（approval_ttl_minutes）の管理画面設定 UI（**実装済み・PR 待ち**: 管理画面上のワークスペース単位オーバーライド `admin_settings['approval.ttl_minutes']`・行なし時のみピン中定義版 TTL にフォールバック・破損行 fail-fast・既定 240 分は変更なし。オーバーライド優先順は PO/CTO 確認待ち＝Issue #116 コメント参照） |
 | [#117](https://github.com/globaldtsols/agentstack/issues/117) | G4（M4 運用採用）準備：先行フェーズ追加の CTO 承認と運用採用判断 |
 | [#118](https://github.com/globaldtsols/agentstack/issues/118) | レビューゲート繰り越し minor 事項的一括対応（rc-checklist-g4 §3） |
 | [#119](https://github.com/globaldtsols/agentstack/issues/119) | リリース工程トラッキング（G3 → G4 → 本番リリース） |

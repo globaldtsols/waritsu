@@ -23,7 +23,7 @@ async function main() {
   const { pool, query } = await import('../src/server/db');
   try {
     await run(query);
-    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, approval revocation (HR13), expired-approval consumption refusal (FI-L09), per-definition approval TTL (FI-L09d), outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
+    console.log('Workflow checks passed: artifact approvals, upstream blocking, task dependencies/cycles, review separation, pinned definitions, approved tool digest, approval revocation (HR13), expired-approval consumption refusal (FI-L09), per-definition approval TTL (FI-L09d), admin approval-TTL settings with workspace override and fail-fast on corrupt rows (Issue #116), outcome_unknown reconciliation, tool limits, queued reasons, missing-definition guard, and P09 fallback audit.');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -252,9 +252,72 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
 
   // HR13（Issue #61 / AT28）: 承認済み・実行前の Tool 実行を取り消しできる。
   // 上限検証は完了済みなので、以降の取り消し検証が続行できるよう上限を持ち上げる。
-  // 12 = この時点の実使用 5（pinnedLimit=5 ループまで消費済み）+ 以降の同セッション成功提案 4
-  // （revocable/denied/期限切れ取り消し/期限切れ。FI-L09 後の vanished は retrySessionId の別定義版で本上限の外）+ 余力 3。
+  // 12 = この時点の実使用 5（pinnedLimit=5 ループまで消費済み）+ 以降の同セッション成功提案 5（ワークスペース TTL オーバーライド検証を含む）
+  // （revocable/denied/期限切れ取り消し/期限切れ。FI-L09 後の vanished は retrySessionId の別定義版で本上限の外）+ 余力 2。
   await query('UPDATE agent_definition_versions SET max_tool_calls = 12 WHERE id = (SELECT agent_definition_version_id FROM sessions WHERE id = $1)', [sessionId]);
+
+  // Issue #116: 管理画面による承認 TTL 設定（admin_settings 'approval.ttl_minutes'）と
+  // ワークスペース・オーバーライドの消費経路。監査は repo の audit_events に記録する
+  // （Issue 本文の admin_audit_log は本 repo に存在しない; #69 と同じ運用）。
+  // wsProposal はピン中の呼び出し上限 5 回のうち 1 回を消費するため、本ブロックは
+  // P13 の上限検証（409 確認と 12 への持ち上げ）の後に配置している。
+  const adminTtlRoute = await import('../src/app/api/v1/admin/settings/ttl/route');
+  const ttlGetDefault = await adminTtlRoute.GET(new Request('http://localhost/api/v1/admin/settings/ttl'));
+  assert.equal(ttlGetDefault.status, 200);
+  const ttlDefault = (await ttlGetDefault.json()).settings;
+  assert.equal(ttlDefault.minutes, 240, 'TTL 設定は未設定時に承認済み既定 240 分を返す');
+  assert.equal(ttlDefault.source, 'default', '未設定時は source=default');
+  for (const invalid of [0, 1441, 2.5, 'abc']) {
+    const bad = await adminTtlRoute.PUT(new Request('http://localhost/api/v1/admin/settings/ttl', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ approvalTtlMinutes: invalid }),
+    }));
+    assert.equal(bad.status, 422, `不正な TTL ${String(invalid)} は 422`);
+  }
+  const ttlPut = await adminTtlRoute.PUT(new Request('http://localhost/api/v1/admin/settings/ttl', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ approvalTtlMinutes: 45 }),
+  }));
+  assert.equal(ttlPut.status, 200);
+  assert.equal((await ttlPut.json()).settings.minutes, 45);
+  const ttlAudit = await one("SELECT details FROM audit_events WHERE action = 'admin_ttl_settings_updated' AND target_id = 'ttl'");
+  assert.equal(ttlAudit.details.approvalTtlMinutes, 45, 'TTL 変更が監査される');
+
+  // オーバーライド消費: 提案 interact と tool_approvals の失効は定義版 (240) ではなく 45 分を使う。
+  const wsProposal = await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ...ticketArgs, comment: 'ワークスペース TTL オーバーライド検証' } });
+  assert.equal(wsProposal.status, 201);
+  const wsWindow = Number((await one(
+    'SELECT EXTRACT(EPOCH FROM (expires_at - clock_timestamp())) / 60 AS mins FROM interaction_requests WHERE id = $1',
+    [wsProposal.body.interactionId],
+  )).mins);
+  assert.ok(wsWindow > 40 && wsWindow <= 45, `提案 interact はワークスペース TTL を使う: ${wsWindow}分`);
+  assert.equal((await call(routes.interactionDecision, wsProposal.body.interactionId, { expectedVersion: 1, decision: 'allow' })).status, 202);
+  const wsApprovalMins = Number((await one(
+    'SELECT EXTRACT(EPOCH FROM (expires_at - clock_timestamp())) / 60 AS mins FROM tool_approvals WHERE tool_call_id = $1',
+    [wsProposal.body.toolCallId],
+  )).mins);
+  assert.ok(wsApprovalMins > 40 && wsApprovalMins <= 45, `tool_approvals 失効はワークスペース TTL: ${wsApprovalMins}分`);
+  const wsDecisionAudit = await one("SELECT details FROM audit_events WHERE action = 'approval_decision_submitted' AND target_id = $1", [wsProposal.body.interactionId]);
+  assert.equal(wsDecisionAudit.details.approvalTtlMinutes, 45, '判定監査は実効 (オーバーライド) TTL を記録する');
+  await drain();
+
+  // 破損行 fail-fast: 保存値が不正ならフォールバックせず提案経路 503（沈黙降格なし・worker 起動時と同じ方針）。
+  await query("UPDATE admin_settings SET setting_value = 'corrupt' WHERE setting_key = 'approval.ttl_minutes'");
+  assert.equal(
+    (await call(routes.toolCalls, sessionId, { toolName: 'mock_ticket_update', arguments: { ...ticketArgs, comment: '破損行検証' } })).status,
+    503,
+    '破損 TTL 行は提案経路を fail-fast 503 で止める',
+  );
+  const ttlDelete = await adminTtlRoute.DELETE(new Request('http://localhost/api/v1/admin/settings/ttl', { method: 'DELETE' }));
+  assert.equal(ttlDelete.status, 200);
+  assert.deepEqual((await ttlDelete.json()).removedKeys, ['approval.ttl_minutes']);
+  // DELETE は保存値の生文字列をそのまま記録する契約（破損行でも追跡可能・route.ts 参照）。
+  // 直前の破損行検証で保存値は 'corrupt' のため、監査値も 'corrupt' になることを確認する。
+  assert.equal((await one("SELECT details FROM audit_events WHERE action = 'admin_ttl_settings_reset' AND target_id = 'ttl'")).details.previousApprovalTtlMinutes, 'corrupt', 'リセットは保存値の生文字列（破損行を含む）を監査する');
+  const ttlAfterReset = (await (await adminTtlRoute.GET(new Request('http://localhost/api/v1/admin/settings/ttl'))).json()).settings;
+  assert.equal(ttlAfterReset.source, 'default', 'リセット後は source=default に戻る');
 
   const consumedApproval = await one('SELECT id FROM tool_approvals WHERE tool_call_id = $1', [proposal.body.toolCallId]);
   const consumedRevoke = await call(routes.revoke, consumedApproval.id, { reason: '実行済みは取り消せない' });
