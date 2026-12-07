@@ -1,6 +1,6 @@
 # Waritsu（和律）汎用AIエージェントハーネス 基本設計書
 
-- 更新日：2026-12-07（名称改称：システム名称「AgentStack」→「Waritsu（和律）」（PO 指示）。タイトルと本文の名称表示を更新。技術構成・要件・判断記録の**内容は変更しない**。識別子（リポジトリ名・環境変数・コンテナ名）は旧名を維持）。前改版 2026-12-07（§7 の 2026-12-06 認証ハードニング項で #85 を実装反映へ追随——サーバー側セッションレジストリ（`auth_sessions`・migration 017）＋ `src/proxy.ts` による失効の集中検証（DB 障害時 fail-closed）、ログインは sid 付きトークン発行＋レジストリ登録（失敗時 503）、カスタム認証の TOTP MFA 必須化（`AGENTSTACK_ADMIN_TOTP_SECRET`）、セッション失効 UI/API（approver のみ・監査付き）、AuthGate 自動ログアウトを実装（PR 待ち・レビューゲート実施中）。§「スキーマと認証」と runbook §3 を追随。前改版 2026-12-06（§7 に「秘密値バックエンド Azure Key Vault 対応 実装（#94 フェーズ2）」項を新設——PO 実装指示（「Azure Key Vault 対応の実装を計画し、着手してください」）→ 実装完了・レビューゲート 6 担当 APPROVE・PR #109 作成。PO 判断の記録は Issue #94 のコメント 7458263201・7458451238。進捗書はマージ記録時に追随予定）。前改版 2026-12-06（#48 Phase 1 の実装を main へ反映——PR #105 squash `dd291c0`・2026-12-06T09:22:15Z マージ。ロール×provider 許可マトリクスは PO 承認済み（承認記録は Issue #48 のクローズ前コメント 7455405312）、Issue #48 クローズ。同日その後ろ: ローカル管理者ログインを「暫定管理者ログイン（過渡措置）」から**正式な緊急ログイン（break-glass・Issue #106）**へ位置付け直し——`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` フラグ（既定 off・fail-closed）でのみ有効、監査に `emergency: true` を付与。スキーマと認証の該当段落・§5 デプロイ構成・§7・runbook を追随）。前改版 2026-12-06（§7 の 2026-12-06 #48 項の状態を実装反映へ追随——Phase 1 実装は完了・PR 作成中（migration 016 の台帳・許可リスト・スナップショット、OIDC コールバック `/api/v1/auth/oidc/*`、管理者向けマッピング／許可リスト API、Task 起動時の fail-closed 検証と `llm_permission_denied` 監査、E2E（テスト用 fake IdP）と契約試験セル）。runbook §2 の環境変数を確定（`AGENTSTACK_OIDC_ISSUER` ほか）。過渡措置は「置き換え・削除」から「当面併存し、マトリクスの PO 人間承認時に撤去判断」へ変更）。前改版 2026-12-06（§7 に 2026-12-06 の認証ハードニング方針・秘密値保管先の統合項を新設——Issue #85 の PO 方針決定（ローテーション不採用・セッション失効 UI・自動ログアウト・カスタム認証 MFA 必須）と Issue #94 の秘密値シークレット PaaS 保管への変更判断を反映（記録は各 Issue の決定コメント 7453916312・7453917451。実装は未着手））。前改版 2026-12-06（§7 に 2026-12-06 項を新設——Issue #48 設計提案 v0 の PO 承認を反映（Phase 1・単一最上位ロール・Entra ID ゲートウェイ・provider 許可リスト fail-closed。承認記録は Issue #48 の承認記録コメント 7453051866）。Entra ID 設定手順を docs/runbook-idp-setup.md として新規作成（依頼人指示）。スキーマと認証の過渡措置段落に #48 承認済み設計への参照を追記。前改版 2026-12-05（§7 に 2026-12-05 の決定①項を新設——#40・Strata Azure エンドポイント認証方式＝Cloudflare Access サービス トークン対応（PO 決定・実装は PR #89 squash `e6bcd62`・2026-12-05T04:13:16Z マージで main 反映済み）。前改版 2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。同日その後ろ: §7 の 2026-12-01 実行レベル lease／fencing 項を意思決定者承認へ追随（DR-LEASE-01 付与・U1〜U3 暫定追随適用・Issue #36 クローズ済み・Tier0 実装は PR #82 マージで反映）。同日その後ろ: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。§7 の 2026-12-01 項末尾の確認未了注記を追随）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み））））
+- 更新日：2026-12-08（§1 のローカル開発環境アーキテクチャ図・§2 技術構成表の実行環境行・§5「起動」を Docker Compose 実態〔app／worker／postgres・同一コンテナイメージ・ループバック限定公開〕へ追随。architecture-local の puml／PNG を再生成——puml の defaultFontName を再生成環境で解決可能な Meiryo へ変更。デプロイ方針の判断（DR-DEPLOY-01）・要件・判断記録の内容は変更しない。追跡は Issue #141）。前改版 2026-12-07（名称改称：システム名称「AgentStack」→「Waritsu（和律）」（PO 指示）。タイトルと本文の名称表示を更新。技術構成・要件・判断記録の**内容は変更しない**。識別子（リポジトリ名・環境変数・コンテナ名）は旧名を維持）。前改版 2026-12-07（§7 の 2026-12-06 認証ハードニング項で #85 を実装反映へ追随——サーバー側セッションレジストリ（`auth_sessions`・migration 017）＋ `src/proxy.ts` による失効の集中検証（DB 障害時 fail-closed）、ログインは sid 付きトークン発行＋レジストリ登録（失敗時 503）、カスタム認証の TOTP MFA 必須化（`AGENTSTACK_ADMIN_TOTP_SECRET`）、セッション失効 UI/API（approver のみ・監査付き）、AuthGate 自動ログアウトを実装（PR 待ち・レビューゲート実施中）。§「スキーマと認証」と runbook §3 を追随。前改版 2026-12-06（§7 に「秘密値バックエンド Azure Key Vault 対応 実装（#94 フェーズ2）」項を新設——PO 実装指示（「Azure Key Vault 対応の実装を計画し、着手してください」）→ 実装完了・レビューゲート 6 担当 APPROVE・PR #109 作成。PO 判断の記録は Issue #94 のコメント 7458263201・7458451238。進捗書はマージ記録時に追随予定）。前改版 2026-12-06（#48 Phase 1 の実装を main へ反映——PR #105 squash `dd291c0`・2026-12-06T09:22:15Z マージ。ロール×provider 許可マトリクスは PO 承認済み（承認記録は Issue #48 のクローズ前コメント 7455405312）、Issue #48 クローズ。同日その後ろ: ローカル管理者ログインを「暫定管理者ログイン（過渡措置）」から**正式な緊急ログイン（break-glass・Issue #106）**へ位置付け直し——`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` フラグ（既定 off・fail-closed）でのみ有効、監査に `emergency: true` を付与。スキーマと認証の該当段落・§5 デプロイ構成・§7・runbook を追随）。前改版 2026-12-06（§7 の 2026-12-06 #48 項の状態を実装反映へ追随——Phase 1 実装は完了・PR 作成中（migration 016 の台帳・許可リスト・スナップショット、OIDC コールバック `/api/v1/auth/oidc/*`、管理者向けマッピング／許可リスト API、Task 起動時の fail-closed 検証と `llm_permission_denied` 監査、E2E（テスト用 fake IdP）と契約試験セル）。runbook §2 の環境変数を確定（`AGENTSTACK_OIDC_ISSUER` ほか）。過渡措置は「置き換え・削除」から「当面併存し、マトリクスの PO 人間承認時に撤去判断」へ変更）。前改版 2026-12-06（§7 に 2026-12-06 の認証ハードニング方針・秘密値保管先の統合項を新設——Issue #85 の PO 方針決定（ローテーション不採用・セッション失効 UI・自動ログアウト・カスタム認証 MFA 必須）と Issue #94 の秘密値シークレット PaaS 保管への変更判断を反映（記録は各 Issue の決定コメント 7453916312・7453917451。実装は未着手））。前改版 2026-12-06（§7 に 2026-12-06 項を新設——Issue #48 設計提案 v0 の PO 承認を反映（Phase 1・単一最上位ロール・Entra ID ゲートウェイ・provider 許可リスト fail-closed。承認記録は Issue #48 の承認記録コメント 7453051866）。Entra ID 設定手順を docs/runbook-idp-setup.md として新規作成（依頼人指示）。スキーマと認証の過渡措置段落に #48 承認済み設計への参照を追記。前改版 2026-12-05（§7 に 2026-12-05 の決定①項を新設——#40・Strata Azure エンドポイント認証方式＝Cloudflare Access サービス トークン対応（PO 決定・実装は PR #89 squash `e6bcd62`・2026-12-05T04:13:16Z マージで main 反映済み）。前改版 2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。同日その後ろ: §7 の 2026-12-01 実行レベル lease／fencing 項を意思決定者承認へ追随（DR-LEASE-01 付与・U1〜U3 暫定追随適用・Issue #36 クローズ済み・Tier0 実装は PR #82 マージで反映）。同日その後ろ: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。§7 の 2026-12-01 項末尾の確認未了注記を追随）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み））））
 - 対応要件：[要件定義書](requirements.md) 文書版1.3（2026-11-27）
 - 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[フェーズ計画・ゲート管理書](development-phase-gates.md)（旧開発指示書）。
 - 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
@@ -24,9 +24,9 @@ flowchart LR
     BR["ブラウザ<br/>http://localhost:3000"]
     subgraph DEV["開発者マシン（ローカル開発環境）"]
         ENV[".env.local<br/>DATABASE_URL・認証設定・Strata設定<br/>（gitignore済み・コミットしない）"]
-        WEB["Next.js dev サーバー（Node.js 24）<br/>npm run dev・ポート3000<br/>ダッシュボードUI・REST /api/v1/*・SSE"]
-        WRK["モックワーカー（別プロセス）<br/>npm run worker<br/>Command/Outbox処理・kill switch<br/>health: http://127.0.0.1:3101/health"]
         subgraph DC["Docker Compose"]
+            WEB["app コンテナ: Next.js 本番サーバー（Node.js 24）<br/>next start・ポート3000（ループバック限定公開）<br/>ダッシュボードUI・REST /api/v1/*・SSE"]
+            WRK["worker コンテナ: モックワーカー<br/>node --import tsx worker/index.ts<br/>Command/Outbox処理・kill switch<br/>health: 127.0.0.1:3101/health（コンテナ内）"]
             PG[("PostgreSQL 16.6-alpine<br/>ポート5432・DB workstack<br/>volume workstack-postgres")]
         end
     end
@@ -37,13 +37,13 @@ flowchart LR
     ENV -.->|"読み込み"| WRK
     BR -->|"HTTP（UI・/api/v1）"| WEB
     BR -->|"SSE /api/v1/events<br/>再接続時は再取得で補完"| WEB
-    WEB -->|"pg（DATABASE_URL）<br/>初回接続時にschema.sql・<br/>migration 002-008を自動適用"| PG
+    WEB -->|"pg（DATABASE_URL）<br/>初回接続時にschema.sql(001)・<br/>migration 002-017を自動適用"| PG
     WRK -->|"pg<br/>outbox claim（SKIP LOCKED）<br/>セッション別advisory lock"| PG
     WRK -.->|"契約プローブ<br/>npm run test:contract:strata"| STR
     WRK -.->|"無効（未実装・外部送信なし。<br/>GensparkはDB内の手動枠）"| EXT
 ```
 
-- ブラウザ・Web/API・ワーカー・PostgreSQL（Dockerコンテナ）はすべて開発者マシン上で完結し、外部ネットワークへはポートを開放しない。ブラウザはDBやProvider APIへ直接アクセスしない（判断の強制点はサーバー側）。
+- ブラウザ・app コンテナ・worker コンテナ・PostgreSQL コンテナはすべて Docker Compose 上で開発者マシン内に完結し、外部ネットワークへはポートを開放しない（app の 3000・postgres の 5432 はともにループバック限定公開）。ブラウザはDBやProvider APIへ直接アクセスしない（判断の強制点はサーバー側）。
 - `MOCK_AUTH_ENABLED` は非production環境でのみ有効。production想定では管理者1名のみログイン可（`npm run auth:generate`）。
 - E2E（`npm run test:e2e`）は同一PostgreSQL上に専用DB `workstack_e2e_<pid>` を追加作成し、実行後にそのDBのみ削除する。
 - CI（GitHub Actions）では同一の `postgres:16.6-alpine` サービスコンテナに対し typecheck → 単体 → 統合 → E2E を実行する。
@@ -93,7 +93,7 @@ IdP 連携本体（Issue #48・Phase 1＝単一最上位ロール）の設計は
 | 画面通知 | SSE。再接続時はイベントIDとDBスナップショットで復元 |
 | 認証 | 初期モック認証はローカル開発限定。production は IdP 連携までの間、環境変数で注入した管理者アカウントのみ許可。実認証は接続先/配置からQ04で選定し、Microsoft環境ではEntra IDを候補にする |
 | テスト | Vitest、PostgreSQLを使用する統合テスト、Playwright |
-| 実行環境 | 初期はローカル。後続でWebとワーカーを別プロセスとしてコンテナ配置 |
+| 実行環境 | ローカルは Docker Compose（app／worker／postgres・同一コンテナイメージ・ループバック限定公開）。クラウドは DR-DEPLOY-01（本番パイプラインは #126 で追跡） |
 
 - 5枠のために多数のマイクロサービスを作らない。
 - サーバーレスの短いHTTPリクエスト内だけで長時間SDK購読を維持しない。
@@ -235,11 +235,13 @@ R0で要件と未決事項を整理し、人間承認を得る。M1回帰/E2E合
 
 ### 起動
 
+ローカル実行環境は Docker Compose（`docker-compose.yml`: app / worker / postgres）である。同じイメージ（`Dockerfile`）がクラウド展開時の実行形態でもある（本番パイプラインは #126 で別途追跡）。
+
 1. `.env.example`を`.env.local`へ複写。値はローカル開発用のみ。
-2. `docker compose up -d postgres`でPostgreSQLを起動。
-3. `npm run dev`でWeb/APIを起動。
-4. 別ターミナルで`npm run worker`を起動。
-5. `http://localhost:3000`を開く。初期DB schemaとデモseedは初回API/worker接続時に作成される。
+2. `docker compose up -d --build`でapp（Web/API・:3000）・worker・PostgreSQLをまとめて起動する。
+3. `http://localhost:3000`を開く。初期DB schemaとデモseedは初回API/worker接続時に作成される。
+
+コンテナ実行はproductionビルドでありモック認証は無視されるためログインが必須。管理者認証情報（break-glass＋TOTP）の設定手順は[runbook-local-deploy.md](runbook-local-deploy.md)を正本とする。コード変更をホットリロードで確認する開発では、ネイティブ構成（`npm run dev`／`npm run worker`＋`docker compose up -d postgres`）が代替となる。
 
 Docker volume `workstack-postgres`は再起動しても残る。`docker compose down -v`はDBを削除するため、明示的にデモデータを破棄すると決めた場合以外は実行しない。
 
@@ -260,7 +262,7 @@ Playwright ChromiumとOSごとの依存が必要。過去のDev Containerの共�
 
 ### セキュリティ
 
-ローカルApproverは開発用固定identityであり、本番認証ではない。`NODE_ENV=production`ではmock authを拒否し、`npm run auth:generate`で生成した管理者アカウントのみ受け付ける。生成したパスワードとシークレットは`.env.local`（本番はKey Vault/Secrets Manager）にのみ置き、リポジトリへコミットしない。実サービス接続や外部操作を行わない。
+ローカルApproverは開発用固定identityであり、本番認証ではない。`NODE_ENV=production`ではmock authを拒否し、`npm run auth:generate`で生成した管理者アカウントのみ受け付ける（コンテナ構成での生成手順は runbook-idp-setup.md §3）。生成したパスワードとシークレットは`.env.local`（本番はKey Vault/Secrets Manager）にのみ置き、リポジトリへコミットしない。実サービス接続や外部操作を行わない。
 
 ### デプロイ方針（2026-11-27・意思決定者決定 DR-DEPLOY-01）
 

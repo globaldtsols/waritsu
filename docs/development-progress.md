@@ -1,6 +1,6 @@
 # Waritsu（和律）開発進捗書（引き継ぎ文書）
 
-更新日：2026-12-07。同日：システム名称を「Waritsu（和律）」へ改称（PO 指示）。文書・UI の名称表示のみ更新。GitHub リポジトリ名は同日に PO 承認のうえ `globaldtsols/waritsu` へ変更済み（旧 URL `globaldtsols/agentstack` は GitHub リダイレクトで有効）。環境変数・コンテナ名等の識別子は旧名を維持。
+更新日：2026-12-08。同日：ローカル実行環境を Docker Compose 化（app / worker コンテナ＋`Dockerfile`。Issue #141）。README・runbook・設計書・ロールバックランブックの起動／運用手順をコンテナ基準へ更新。2026-12-07：システム名称を「Waritsu（和律）」へ改称（PO 指示）。文書・UI の名称表示のみ更新。GitHub リポジトリ名は同日に PO 承認のうえ `globaldtsols/waritsu` へ変更済み（旧 URL `globaldtsols/agentstack` は GitHub リダイレクトで有効）。環境変数・コンテナ名等の識別子は旧名を維持。
 
 > **位置付け（2026-12-05 再編・PO 指示）**: 本書は次セッション（エージェントまたは人間）へ引き継ぐための**引き継ぎ文書**であり、「現在の現在地・次セッションに引き継ぐ内容・依頼人が何をするか」を整理して保持する。追記専用の日付付き履歴記録（旧開発進捗書の第1〜29弾とフェーズ別アーカイブ）は [development-progress-history.md](development-progress-history.md) へ逐語移設して凍結済み。個別の検証明細は PR 本文と Issue コメントに置き、本書には要約と参照のみを書く。**タスク・進捗管理は 2026-12-06 より GitHub Issues 正本**（PO 指示）: 残タスク・ゲート後続処理・リリース工程（G3 → G4 → 本番リリース）は GitHub Issue（#111〜#119 等）で追跡し、本書は要約・参照・引き継ぎの整理を保持する。
 
@@ -40,7 +40,8 @@
 - **完了（2026-12-06）**: Issue #106——PR #51 の管理者ログインを「暫定（過渡措置）」から**正式な緊急ログイン（break-glass）**へ正式化（PO 決定: IdP 障害時の単独ログインを想定）。`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` フラグ（既定 off・fail-closed）でのみ有効、監査に `emergency: true` を付与。手順は runbook-idp-setup.md §3。
 - **決定（2026-12-06）**: ①認証ハードニング（#85）: パスワードローテーション不採用、セッション即時失効（端末・セッション一覧 UI からの選択失効）、有効期限切れ自動ログアウト、カスタム認証 MFA 必須を PO 決定（記録は Issue #85 コメント 7453916312）。PH・ゲート割当は設計で提案のうえ CTO 承認制。②秘密値の保管先（#94）: DB 平文からシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）への移行を PO 決定（記録は Issue #94 コメント 7453917451）。#94 の Azure Key Vault 対応は実装マージ済み（PR #109・実環境検証待ち）。#85 は 2026-12-07 に実装完了（レビューゲート実施中・PR 待ち）。
 - **完了（実装・統合まで）**: Issue #94 の管理画面設定は PR #97 でマージ済み。approver ロールがダッシュボードの「管理」メニューから Strata エンドポイント（base URL / API キー / モデル / タイムアウト / Access サービスートークン）を設定できる。設定は `admin_settings` テーブル（migration 013）へ永続化され、ワーカー起動時に環境変数をキー単位で上書きする（反映はワーカー次回起動時）。DB 内の秘密値は平文保持だが、保管先は 2026-12-06 PO 決定によりシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）への移行へ更新済み（Azure Key Vault 対応は PR #109 で実装マージ・実環境投入には design.md §7 の投入前手動検証が前提）。実運用への反映は依頼人 TODO #1（管理画面でのエンドポイント設定）。
-- ローカル検証環境（Windows worktree）: ポータブル Node.js v24.23.0（`%TEMP%\node-portable\node-v24.23.0-win-x64`。shell 呼び出しごとに `$env:Path` 先頭へ追加）。検証スクリプトは `--env-file=.env.local` が必要（ローカル `.env.local` にダミー `DATABASE_URL` を置く。コミットしない）。
+- **ローカル実行環境のコンテナ化（2026-12-08）**: app（Web/API）／worker／PostgreSQL を Docker Compose（`docker-compose.yml`＋`Dockerfile`・worker は同一イメージ）で起動する。README クイックスタート・runbook-local-deploy・設計書 §1・§5 をコンテナ基準へ更新。ロールバックランブックの kill switch 手順は「`.env.local` 設定＋`docker compose up -d --force-recreate app worker`」に改訂（コンテナの env は作成時読み込みのため、シェル インライン指定はコンテナに伝わらない）。ネイティブ構成（`npm run dev`／`npm run worker`）はホットリロード開発の代替として残す。CI に Dockerfile の image-build ジョブを追加。本番パイプライン（レジストリ／IaC／Key Vault 注入）は従来どおり #126 で追跡。
+- ローカル検証環境（Windows worktree）: コンテナ実行では不要。ネイティブ開発・検証スクリプト用にポータブル Node.js v24.23.0（`%TEMP%\node-portable\node-v24.23.0-win-x64`。shell 呼び出しごとに `$env:Path` 先頭へ追加）。検証スクリプトは `--env-file=.env.local` が必要（ローカル `.env.local` にダミー `DATABASE_URL` を置く。コミットしない）。
 
 ### フェーズ状態
 

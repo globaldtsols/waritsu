@@ -1,3 +1,6 @@
+# ローカル実行環境（Issue #141）: postgres + app（Next.js Web/API）+ worker（モックワーカー）。
+# クラウド展開でも同じコンテナ形で稼働させる前提。本番パイプライン（レジストリ／IaC／Key Vault 注入）は #126 で別途管理。
+# シークレットはイメージへ焼き込まず、実行時に .env.local（gitignore 済み）から env_file で注入する。
 services:
   postgres:
     image: postgres:16.6-alpine
@@ -6,7 +9,10 @@ services:
       POSTGRES_USER: workstack
       POSTGRES_PASSWORD: workstack_local_only
     ports:
-      - "5432:5432"
+      # ループバック限定公開（design.md「外部ネットワークへポートを開放しない」を維持）。
+      # app/worker は compose ネットワーク経由（サービス名 postgres）で接続するためホスト公開は不要。
+      # ホスト公開はネイティブ検証スクリプト（localhost:5432 接続）のためだけ。
+      - "127.0.0.1:5432:5432"
     volumes:
       - workstack-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -14,6 +20,56 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+
+  # ダッシュボード Web/API（next start、ポート3000）。イメージは worker と共有し、ここでだけ build する。
+  app:
+    build:
+      context: .
+    image: waritsu:local
+    # .env.local は任意（未作成時は認証設定 fail-closed・503 の挙動になる）。
+    env_file:
+      - path: .env.local
+        required: false
+    environment:
+      # compose 内 postgres サービスへ接続（.env.local の localhost 値より environment が優先される）。
+      DATABASE_URL: postgresql://workstack:workstack_local_only@postgres:5432/workstack
+    ports:
+      # ループバック限定公開（design.md「外部ネットワークへポートを開放しない」を維持）。
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    # liveness 判定: HTTP レスポンスがあれば生存（worker と同じ意味論）。接続不能のみ停止とみなす。
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/').then(() => process.exit(0)).catch(() => process.exit(1))\""]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
+
+  # モックワーカー（worker/index.ts を tsx で実行）。health（127.0.0.1:3101）はコンテナ内部のみでホスト公開しない。
+  # compose ps に表示される 3000/tcp は共有イメージの EXPOSE 継承であり、ワーカーのポートではない（health は 3101・コンテナ内部のみ）。
+  # 共有イメージ waritsu:local は app 側の build で作られる（`docker compose up -d --build` または先に `docker compose build app`）。worker 単独の up は build しない。
+  worker:
+    image: waritsu:local
+    command: ["node", "--import", "tsx", "worker/index.ts"]
+    env_file:
+      - path: .env.local
+        required: false
+    environment:
+      DATABASE_URL: postgresql://workstack:workstack_local_only@postgres:5432/workstack
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    # liveness 判定: HTTP レスポンス（503＝kill switch 発動中を含む）があれば生存。接続不能のみ停止とみなす。
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:' + (process.env.WORKER_HEALTH_PORT || 3101) + '/health').then(() => process.exit(0)).catch(() => process.exit(1))\""]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
 
 volumes:
   workstack-postgres:

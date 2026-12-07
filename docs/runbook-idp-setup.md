@@ -54,7 +54,7 @@
 
 IdP（Entra ID）が使用できず通常経路でログインできない場合に、ローカル管理者アカウントで単独ログインするための手順。平常時はフラグを無効（未設定）に保つ。
 
-1. **事前準備（平常時に一度だけ）**: `npm run auth:generate -- <username>` で認証情報を生成し、シークレットストア（本番は Key Vault 等）へ `AGENTSTACK_ADMIN_USERNAME`・`AGENTSTACK_ADMIN_PASSWORD_HASH`・`AGENTSTACK_SESSION_SECRET`・`AGENTSTACK_ADMIN_TOTP_SECRET` を保管する。平文パスワードは当方で密に保管する（リポジトリ・DB には置かない）。**#85（2026-12-07）**: `AGENTSTACK_ADMIN_TOTP_SECRET` は管理者ログインに必須（未設定時はログイン API が 503・fail-closed）。スクリプト出力の `otpauth://` URI を認証アプリ（Microsoft Authenticator 等）で登録する。シークレットは平常時は Key Vault に保管し、緊急ログイン実行時にだけアプリ側へ投入する手順を推奨する。
+1. **事前準備（平常時に一度だけ）**: `npm run auth:generate -- <username>` で認証情報を生成し、シークレットストア（本番は Key Vault 等）へ `AGENTSTACK_ADMIN_USERNAME`・`AGENTSTACK_ADMIN_PASSWORD_HASH`・`AGENTSTACK_SESSION_SECRET`・`AGENTSTACK_ADMIN_TOTP_SECRET` を保管する。Docker Compose 環境では `docker compose run --rm app node --import tsx scripts/generate-admin-credentials.ts <username>` でも同じ出力が得られる（イメージは `waritsu:local` をビルド済みでよい）。平文パスワードは当方で密に保管する（リポジトリ・DB には置かない）。**#85（2026-12-07）**: `AGENTSTACK_ADMIN_TOTP_SECRET` は管理者ログインに必須（未設定時はログイン API が 503・fail-closed）。スクリプト出力の `otpauth://` URI を認証アプリ（Microsoft Authenticator 等）で登録する。シークレットは平常時は Key Vault に保管し、緊急ログイン実行時にだけアプリ側へ投入する手順を推奨する。
 2. **有効化（緊急時に）**: `AGENTSTACK_EMERGENCY_LOGIN_ENABLED=true` を設定してアプリを再起動する。フラグが `true`（前後空白・大文字小文字を区別しない）の場合のみログインが受理される。未設定・`true` 以外は 503（fail-closed）。
 3. **使用**: `POST /api/v1/auth/login`（username/password/totpCode）でログインする。#85 以降、TOTP 6 桁コードが必須（認証アプリの現在コード・±30 秒の許容窓）。コード誤り・未入力はパスワード誤りと同じ汎用エラーで拒否される（ユーザー列挙・試行状況の漏えい防止）。成败は監査イベント `auth.login` / `auth.login_failed` に `emergency: true` が付いて記録され、成功時は `mfa: 'totp'` が記録される（`GET /api/v1/audit-events` で確認可能）。同一 IP・ユーザー名の失敗は 15 分間に 5 回でブロック（429）。
 4. **監査確認（使用後）**: `auth.login`（`emergency: true`）の記録、発行者・日時・後続操作を確認する。

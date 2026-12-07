@@ -50,13 +50,13 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 ## アーキテクチャ
 
-技術構成の**正本は[基本設計書](docs/design.md)**です。ここにある UML（UML 配置図）はその要約であり、設計書の改訂と同期して更新します。図のソースは PlantUML（`docs/images/*.puml`）で、Java 11 以上（例: `brew install --cask temurin`）と PlantUML を用意すれば再生成できます。リポジトリルートで `curl -LO https://github.com/plantuml/plantuml/releases/download/v1.2025.8/plantuml-1.2025.8.jar` を実行後、`java -jar plantuml-1.2025.8.jar -tpng docs/images/architecture-*.puml` とするとコミット済みの PNG が puml と同じ `docs/images/` に出力されます（コミット対象は PNG と puml のみです）。
+技術構成の**正本は[基本設計書](docs/design.md)**です。ここにある UML（UML 配置図）はその要約であり、設計書の改訂と同期して更新します。図のソースは PlantUML（`docs/images/*.puml`）で、Java 11 以上（例: `brew install --cask temurin`）と PlantUML を用意すれば再生成できます。リポジトリルートで `curl -LO https://github.com/plantuml/plantuml/releases/download/v1.2025.8/plantuml-1.2025.8.jar` を実行後、`java -jar plantuml-1.2025.8.jar -tpng docs/images/architecture-*.puml` とするとコミット済みの PNG が puml と同じ `docs/images/` に出力されます（コミット対象は PNG と puml のみです）。puml 冒頭でフォント（`defaultFontName`・`architecture-local.puml` は Meiryo、`architecture-production.puml` は Hiragino Sans）を指定しているため、再生成環境には解決可能な CJK フォントが必要です。フォント未解決だと日本語が豆腐（□）描画になるため、再生成マシンに実在するフォント（macOS 等では「Hiragino Sans」等）へ差し替えて再生成してください（`docs/images/architecture-local.puml` 冒頭の注記参照）。
 
 ### 現行構成（ローカル検証・モック実装）
 
 ![ローカル開発環境のアーキテクチャ](docs/images/architecture-local.png)
 
-- Web（Next.js の UI と内部 API）とバックグラウンドワーカーは同一マシン上の**独立プロセス**として分離しています。
+- Web（Next.js の UI と内部 API）とバックグラウンドワーカーは、Docker Compose 上の**コンテナ**（app / worker サービス）として同一マシン上で分離し、同一イメージ（`Dockerfile`）を共有します。
 - データ・状態の永続化は Docker Compose の PostgreSQL 16.6 **コンテナ**（ボリューム）に集約し、オブジェクトストレージ・キュー・キャッシュは使いません。
 - LLM は Strata（OpenAI 互換）テストエンドポイントまたはモックのみを向き、実サービス API には接続しません（未決事項 Q04）。
 
@@ -73,42 +73,50 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 | 条件 | バージョン | 備考 |
 |---|---|---|
-| Node.js | 24 | `node -v` で確認 |
-| npm | 11 | `package-lock.json` の lockfileVersion に合わせる |
-| Docker Compose | any | PostgreSQL 16.6 コンテナの起動に使用 |
+| Node.js | 24 | `node -v` で確認。ネイティブ開発（`npm run dev`）と検証スクリプト実行のみ必要。コンテナ実行では不要 |
+| npm | 11 | `package-lock.json` の lockfileVersion に合わせる。同上（ネイティブ開発・検証スクリプトのみ） |
+| Docker Compose | v2.24 以上 | app / worker / PostgreSQL 16.6 コンテナの起動に使用（`docker-compose.yml` が env_file ロング構文を使う） |
 | PostgreSQL クライアント権限 | 16 | E2E 実行時にテスト DB の作成・削除が必要 |
 | Chromium / Chrome | any | E2E 実行時のみ。CI では Playwright 版 Chromium を自動インストール |
 
 ## クイックスタート
 
-1. リポジトリをクローンし、依存関係をインストールします。
+実行環境は **Docker Compose**（`docker-compose.yml`）です。app（Web/API）・worker（モックワーカー）・PostgreSQL をまとめて起動します。同じイメージ（`Dockerfile`）がクラウド展開時の実行形態でもあります（本番パイプラインは [#126](https://github.com/globaldtsols/waritsu/issues/126) で別途追跡）。
+
+1. リポジトリをクローンし、設定ファイルを作成します。
 
    ```bash
    git clone https://github.com/globaldtsols/waritsu.git
    cd waritsu
    cp .env.example .env.local
-   npm install
    ```
 
-2. PostgreSQL を起動します。
+2. イメージをビルドして全サービスを起動します。スキーマ（`db/schema.sql` と `db/migrations/`）は最初の DB 接続時に自動で適用されます。
 
    ```bash
-   docker compose up -d postgres
+   docker compose up -d --build
    ```
 
-3. ダッシュボードと API を起動します。スキーマ（`db/schema.sql` と `db/migrations/`）は最初の DB 接続時に自動で適用されます。
+3. 管理者認証情報を設定します（production ビルドではモック認証が無視され、ログインが必須になるため）。
 
    ```bash
-   npm run dev
+   docker compose run --rm app node --import tsx scripts/generate-admin-credentials.ts <username>
    ```
 
-4. 別のターミナルでモックワーカーを起動します（`Command` / `Outbox` を処理し、セッションを終了させます）。
+   出力される `AGENTSTACK_ADMIN_PASSWORD_HASH`・`AGENTSTACK_SESSION_SECRET`・`AGENTSTACK_ADMIN_TOTP_SECRET` を `.env.local` に設定し、`AGENTSTACK_EMERGENCY_LOGIN_ENABLED=true` も併せて設定してから `docker compose up -d --force-recreate app worker` で作り直します。詳細は [docs/runbook-local-deploy.md](docs/runbook-local-deploy.md) を正本とします。
 
-   ```bash
-   npm run worker
-   ```
+4. `otpauth://` URI を認証アプリ（PO 決定: Microsoft Authenticator）に登録し、<http://localhost:3000> を開いてユーザー名＋パスワード＋6 桁 TOTP コードでサインインします。
 
-5. <http://localhost:3000> を開きます。ローカル開発（`NODE_ENV=development`）ではモックの Approver としてそのままダッシュボードが表示されます。
+### ネイティブ開発（ホットリロード。コンテナ実行の代替）
+
+コード変更をホットリロードで確認する場合はネイティブ構成を使います（Node.js 24 と `npm install` が必要）。
+
+```bash
+docker compose up -d postgres
+npm install
+npm run dev      # Web/API。ダッシュボードはモック Approver としてそのまま表示されます（NODE_ENV=development）
+npm run worker   # モックワーカー（Command / Outbox 処理・セッション終了）
+```
 
 ## 構成（環境変数）
 
@@ -116,7 +124,7 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 | 環境変数 | 既定値 | 説明 |
 |---|---|---|
-| `DATABASE_URL` | `postgresql://workstack:workstack_local_only@localhost:5432/workstack` | PostgreSQL 接続文字列 |
+| `DATABASE_URL` | `postgresql://workstack:workstack_local_only@localhost:5432/workstack` | PostgreSQL 接続文字列（ネイティブスクリプトは localhost。app/worker コンテナは `docker-compose.yml` の `environment` で `…@postgres:5432/…` に上書き） |
 | `MOCK_AUTH_ENABLED` | `true` | 開発・テスト専用のモック認証。**production では設定していても常に無視されます** |
 | `AGENTSTACK_ADMIN_USERNAME` | `admin` | 緊急ログイン（break-glass）のユーザー名（1 名のみ） |
 | `AGENTSTACK_ADMIN_PASSWORD_HASH` | なし | 管理者パスワードの scrypt ハッシュ。未設定時はログイン不可（503）で全 API が 401 |
@@ -142,8 +150,16 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
 IdP が使用できない状況での単独ログインを想定した**緊急ログイン（break-glass・Issue #106）**です。`AGENTSTACK_EMERGENCY_LOGIN_ENABLED=true` を明示設定した場合のみ有効で、平常時は未設定（fail-closed・ログイン 503）にします。手順の正本は [docs/runbook-idp-setup.md](docs/runbook-idp-setup.md) §3 です。
 
+ネイティブ構成の場合:
+
 ```bash
 npm run auth:generate -- <username>
+```
+
+コンテナ構成の場合（ローカルに Node.js 不要）:
+
+```bash
+docker compose run --rm app node --import tsx scripts/generate-admin-credentials.ts <username>
 ```
 
 出力される `AGENTSTACK_ADMIN_PASSWORD_HASH`・`AGENTSTACK_SESSION_SECRET`・`AGENTSTACK_ADMIN_TOTP_SECRET` を `.env.local` に設定し、`AGENTSTACK_EMERGENCY_LOGIN_ENABLED=true` を併せて設定すると、<http://localhost:3000> のログインフォームからサインインできます。管理者ログインには 6 桁の TOTP コードが必須です。`otpauth://` URI を認証アプリ（PO 決定: Microsoft Authenticator）に登録してから使用します。
@@ -185,7 +201,7 @@ E2E は PostgreSQL でテスト専用 DB を作成・削除できる権限と、
 
 ## CI による検証
 
-main への push とすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/waritsu/actions/workflows/ci.yml) が typecheck → unit → integration → workflow → AT29 acceptance → interaction → events → fault → Strata runtime drill → usage → contract → Strata probe → kill switch → lease fencing → Playwright E2E（Chromium）を順に実行します。E2E の失敗時は Playwright のトレースを artifact で確認できます。
+main への push とすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/waritsu/actions/workflows/ci.yml) が typecheck → unit → integration → workflow → AT29 acceptance → interaction → events → fault → Strata runtime drill → usage → contract → Strata probe → kill switch → lease fencing → Playwright E2E（Chromium）を順に実行します。E2E の失敗時は Playwright のトレースを artifact で確認できます。あわせて `image-build` ジョブがローカル実行環境のイメージ（`Dockerfile`・`docker-compose.yml`）のビルドを検証します。
 
 > [!TIP]
 > Strata 契約プローブは開発マシンで実行する場合と同じ環境変数を CI のシークレットとして与えると実行され、未設定の場合は SKIPPED になります。
@@ -210,7 +226,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 
 - 認証は IdP 連携前のもの中心です。セッションの個別即時失効・有効期限切れ自動ログアウト・TOTP MFA は #85 で実装済み（PR #125 マージ）で、ダッシュボードの SessionsPanel から運用します。パスワードローテーションは PO 決定で不採用（#85）。残る運用確認項目は Issue #85 でトラッキング（IdP グループ→ロール→LLM 利用許可マッピング（#48）は PR #105 で実装済み・クローズ済み）。
 - 利用量の token・費用は未取得の場合 `null` のまま表示します。
-- ワーカーはローカルプロセスであり、クラッシュ時の自動再起動はありません。
+- ワーカーはネイティブ構成（`npm run worker`）ではクラッシュ時の自動再起動がありません。コンテナ構成（本書クイックスタート）では `restart: unless-stopped` によりプロセス終了時に自動再起動しますが、素の Docker Compose は unhealthy 検知時も再起動しないため、health の悪化と再起動ループはログ・`docker compose ps` で人が確認します（Podman＋外部 compose プロバイダ経路では STATUS 列に health が出ないため、[docs/runbook-rollback.md](docs/runbook-rollback.md) §1 の `podman inspect` 手法を使う。監視運用は同 runbook §6「driver / ワーカーの停止と監視」参照）。
 - 5 枠以外の同時実行制御、マルチテナント分離、暗文保存、バックアップ手順は未実装です。
 
 未決事項・残課題は GitHub Issue が正本です。タスク・進捗管理は 2026-12-06 より GitHub Issues 正本（PO 指示）で、リリース工程（G3 → G4 → 本番リリース）は [#119](https://github.com/globaldtsols/waritsu/issues/119) でトラッキングします。
