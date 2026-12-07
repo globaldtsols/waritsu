@@ -1,6 +1,6 @@
 # Waritsu（和律）
 
-[![CI](https://github.com/globaldtsols/agentstack/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/globaldtsols/agentstack/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI](https://github.com/globaldtsols/waritsu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/globaldtsols/waritsu/actions/workflows/ci.yml?query=branch%3Amain)
 ![Node.js](https://img.shields.io/badge/Node.js-24-green)
 ![Next.js](https://img.shields.io/badge/Next.js-16-blue)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
@@ -44,7 +44,7 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 ## 開発の現状
 
 - PH1〜PH7 完了（PH3 は仮実装扱い）。PH8・PH9 は実装・検証完了だが**完了扱い保留**（PH8＝承認値の実装 #68 は実装部反映済み・残は 2026-12-11 稼働条件実測、PH9＝選定 runtime 契約試験 #40 は 2026-12-05 にクローズ済み〔PO 決定〕で実測は PO 側で継続）。
-- PH10 は**進行中**（準備作業先行：kill switch・ロールバック手順書・G3 証拠台帳はマージ済み）。実環境ゲート #40 は 2026-12-03 に PO が方針承認・同日午後に実環境実施を承認した上で、2026-12-05 に PO 決定によりクローズ済み（決定記録は Issue [#40](https://github.com/globaldtsols/agentstack/issues/40) のコメント 7433204674 に原文転記）。PO 決定内容: エンドポイント／Cloudflare Access サービス トークン設定は開発中の管理画面から設定する形（追跡は Issue [#94](https://github.com/globaldtsols/agentstack/issues/94)・2026-12-05 に PO が開発を指示済み。当面は環境変数設定）、実環境実施は PO 側が自ら担当するため人間立会いの要件は不要。g3-evidence 記録と実施後の残存リスク承認は PO 側実施として継続し、PH10 の完了扱いは記録が揃うまで保留です。
+- PH10 は**進行中**（準備作業先行：kill switch・ロールバック手順書・G3 証拠台帳はマージ済み）。実環境ゲート #40 は 2026-12-03 に PO が方針承認・同日午後に実環境実施を承認した上で、2026-12-05 に PO 決定によりクローズ済み（決定記録は Issue [#40](https://github.com/globaldtsols/waritsu/issues/40) のコメント 7433204674 に原文転記）。PO 決定内容: エンドポイント／Cloudflare Access サービス トークン設定は開発中の管理画面から設定する形（追跡は Issue [#94](https://github.com/globaldtsols/waritsu/issues/94)・2026-12-05 に PO が開発を指示済み。当面は環境変数設定）、実環境実施は PO 側が自ら担当するため人間立会いの要件は不要。g3-evidence 記録と実施後の残存リスク承認は PO 側実施として継続し、PH10 の完了扱いは記録が揃うまで保留です。
 - Release Gate: **G0・G1 合格（G0 の但し書き #63 は 2026-12-03 解消）**、**G2 通過判定合格（PO 承認 2026-12-03。旧保留項 #61／#62 は解除済み。AT30〜AT32 は通過判定合格と別に継続条件として保持）**、G3 進行中、G4 未着手。ゲート状態語の正本は[フェーズ計画・ゲート管理書](docs/development-phase-gates.md)（旧開発指示書）の「フェーズ一覧」「Release Gate 対応」表で、[開発進捗書（引き継ぎ文書）](docs/development-progress.md)冒頭の現在地がそれを追随します。
 - M2/M2-H のモック実装で置いた仮の判断は[基本設計書「仮実装・判断待ち（P01〜P20）」](docs/design.md)に記録し、Q02/Q04 などの人間判断を待ちます。
 
@@ -84,7 +84,7 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 1. リポジトリをクローンし、依存関係をインストールします。
 
    ```bash
-   git clone https://github.com/globaldtsols/agentstack.git
+   git clone https://github.com/globaldtsols/waritsu.git
    cd agentstack
    cp .env.example .env.local
    npm install
@@ -185,7 +185,7 @@ E2E は PostgreSQL でテスト専用 DB を作成・削除できる権限と、
 
 ## CI による検証
 
-main への push とすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/agentstack/actions/workflows/ci.yml) が typecheck → unit → integration → workflow → AT29 acceptance → interaction → events → fault → Strata runtime drill → usage → contract → Strata probe → kill switch → lease fencing → Playwright E2E（Chromium）を順に実行します。E2E の失敗時は Playwright のトレースを artifact で確認できます。
+main への push とすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/waritsu/actions/workflows/ci.yml) が typecheck → unit → integration → workflow → AT29 acceptance → interaction → events → fault → Strata runtime drill → usage → contract → Strata probe → kill switch → lease fencing → Playwright E2E（Chromium）を順に実行します。E2E の失敗時は Playwright のトレースを artifact で確認できます。
 
 > [!TIP]
 > Strata 契約プローブは開発マシンで実行する場合と同じ環境変数を CI のシークレットとして与えると実行され、未設定の場合は SKIPPED になります。
@@ -212,27 +212,27 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 - ワーカーはローカルプロセスであり、クラッシュ時の自動再起動はありません。
 - 5 枠以外の同時実行制御、マルチテナント分離、暗文保存、バックアップ手順は未実装です。
 
-未決事項・残課題は GitHub Issue が正本です。タスク・進捗管理は 2026-12-06 より GitHub Issues 正本（PO 指示）で、リリース工程（G3 → G4 → 本番リリース）は [#119](https://github.com/globaldtsols/agentstack/issues/119) でトラッキングします。
+未決事項・残課題は GitHub Issue が正本です。タスク・進捗管理は 2026-12-06 より GitHub Issues 正本（PO 指示）で、リリース工程（G3 → G4 → 本番リリース）は [#119](https://github.com/globaldtsols/waritsu/issues/119) でトラッキングします。
 
 | Issue | 内容 |
 |---|---|
-| [#40](https://github.com/globaldtsols/agentstack/issues/40) | ~~PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施）~~ 2026-12-05T06:14:25Z に PO 決定でクローズ済み（エンドポイント設定は管理画面方式＝#94・実環境実施は PO 側担当・立会い不要。g3-evidence 記録は PO 側実施後に補記） |
-| [#48](https://github.com/globaldtsols/agentstack/issues/48) | ~~IdP グループ → ロール → LLM（provider）利用許可マッピングの設計~~ 2026-12-06 クローズ済み（v0 PO 承認・Phase 1 実装マージ PR #105・ロール×provider 許可マトリクス PO 承認済み。設定手順は [docs/runbook-idp-setup.md](docs/runbook-idp-setup.md)） |
-| [#54](https://github.com/globaldtsols/agentstack/issues/54) | E2E flake: resilience.spec.ts の決策ダイアログ試験が CI で不定期に失敗（タイムアウト緩和済み・未完全解消） |
-| [#68](https://github.com/globaldtsols/agentstack/issues/68) | P13 承認値の実装（稼働上限の環境×作業種別条件化・Tool 呼出し 5 は 2026-11-30 実装部反映済み。残は 2026-12-11 稼働条件実測） |
-| [#69](https://github.com/globaldtsols/agentstack/issues/69) | ~~クラウド LLM 月次予算（既定 10 万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面）~~ クローズ済み（PR #101 で実装マージ） |
-| [#81](https://github.com/globaldtsols/agentstack/issues/81) | ~~P12 承認期限の実装（approval_ttl_minutes 既定 240・DB 時計判定・FI-L09d。#36 設計書 B6 に基づく）~~ クローズ済み（PR #100 で実装マージ）。管理画面の TTL 設定 UI は [#116](https://github.com/globaldtsols/agentstack/issues/116) で別追跡 |
-| [#85](https://github.com/globaldtsols/agentstack/issues/85) | 認証ハードニング（セッション即時失効・自動ログアウト・TOTP MFA は PR #125 で実装マージ済み。OPEN 維持＝運用確認項目とデプロイ準備の記録。実環境デプロイパイプラインは [#126](https://github.com/globaldtsols/agentstack/issues/126) に分離。記録は Issue の決定コメント） |
-| [#94](https://github.com/globaldtsols/agentstack/issues/94) | 管理画面からの Strata エンドポイント・Cloudflare Access サービス トークン設定（#40 クローズ決定の PO 方針に基づく 2026-12-05 起票。実装は PR #97・秘密値の Azure Key Vault 対応は PR #109 でマージ済み。OPEN 維持＝実環境検証と実運用設定） |
-| [#111](https://github.com/globaldtsols/agentstack/issues/111) | M2-H ゲート充足確認（R0 承認状況の最終確認・PH10 入口条件） |
-| [#112](https://github.com/globaldtsols/agentstack/issues/112) | Limited preview の範囲・対象ユーザー定義と公開計画の策定（G3 実施の前提） |
-| [#113](https://github.com/globaldtsols/agentstack/issues/113) | G3 出口項目の実環境実施と g3-evidence 記録補記（PO 作業） |
-| [#114](https://github.com/globaldtsols/agentstack/issues/114) | G3 残存リスク承認と G3 完了判定（PH10 完了扱い） |
-| [#115](https://github.com/globaldtsols/agentstack/issues/115) | P16/P19 判断提案の承認待ち（判断欄記入）と承認後反映 |
-| [#116](https://github.com/globaldtsols/agentstack/issues/116) | 承認 TTL（approval_ttl_minutes）の管理画面設定 UI（実装済み・PR #124 マージ済み: 管理画面上のワークスペース単位オーバーライド `admin_settings['approval.ttl_minutes']`・行なし時のみピン中定義版 TTL にフォールバック・破損行 fail-fast・既定 240 分は変更なし。PO 決定は Issue #116 の決定コメントに記録済み。OPEN 維持＝クローズ判断は PO） |
-| [#117](https://github.com/globaldtsols/agentstack/issues/117) | G4（M4 運用採用）準備：先行フェーズ追加の CTO 承認と運用採用判断 |
-| [#118](https://github.com/globaldtsols/agentstack/issues/118) | レビューゲート繰り越し minor 事項的一括対応（rc-checklist-g4 §3） |
-| [#119](https://github.com/globaldtsols/agentstack/issues/119) | リリース工程トラッキング（G3 → G4 → 本番リリース） |
+| [#40](https://github.com/globaldtsols/waritsu/issues/40) | ~~PH10/M3 実ランタイムゲート（G3 出口項目の実環境実施）~~ 2026-12-05T06:14:25Z に PO 決定でクローズ済み（エンドポイント設定は管理画面方式＝#94・実環境実施は PO 側担当・立会い不要。g3-evidence 記録は PO 側実施後に補記） |
+| [#48](https://github.com/globaldtsols/waritsu/issues/48) | ~~IdP グループ → ロール → LLM（provider）利用許可マッピングの設計~~ 2026-12-06 クローズ済み（v0 PO 承認・Phase 1 実装マージ PR #105・ロール×provider 許可マトリクス PO 承認済み。設定手順は [docs/runbook-idp-setup.md](docs/runbook-idp-setup.md)） |
+| [#54](https://github.com/globaldtsols/waritsu/issues/54) | E2E flake: resilience.spec.ts の決策ダイアログ試験が CI で不定期に失敗（タイムアウト緩和済み・未完全解消） |
+| [#68](https://github.com/globaldtsols/waritsu/issues/68) | P13 承認値の実装（稼働上限の環境×作業種別条件化・Tool 呼出し 5 は 2026-11-30 実装部反映済み。残は 2026-12-11 稼働条件実測） |
+| [#69](https://github.com/globaldtsols/waritsu/issues/69) | ~~クラウド LLM 月次予算（既定 10 万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面）~~ クローズ済み（PR #101 で実装マージ） |
+| [#81](https://github.com/globaldtsols/waritsu/issues/81) | ~~P12 承認期限の実装（approval_ttl_minutes 既定 240・DB 時計判定・FI-L09d。#36 設計書 B6 に基づく）~~ クローズ済み（PR #100 で実装マージ）。管理画面の TTL 設定 UI は [#116](https://github.com/globaldtsols/waritsu/issues/116) で別追跡 |
+| [#85](https://github.com/globaldtsols/waritsu/issues/85) | 認証ハードニング（セッション即時失効・自動ログアウト・TOTP MFA は PR #125 で実装マージ済み。OPEN 維持＝運用確認項目とデプロイ準備の記録。実環境デプロイパイプラインは [#126](https://github.com/globaldtsols/waritsu/issues/126) に分離。記録は Issue の決定コメント） |
+| [#94](https://github.com/globaldtsols/waritsu/issues/94) | 管理画面からの Strata エンドポイント・Cloudflare Access サービス トークン設定（#40 クローズ決定の PO 方針に基づく 2026-12-05 起票。実装は PR #97・秘密値の Azure Key Vault 対応は PR #109 でマージ済み。OPEN 維持＝実環境検証と実運用設定） |
+| [#111](https://github.com/globaldtsols/waritsu/issues/111) | M2-H ゲート充足確認（R0 承認状況の最終確認・PH10 入口条件） |
+| [#112](https://github.com/globaldtsols/waritsu/issues/112) | Limited preview の範囲・対象ユーザー定義と公開計画の策定（G3 実施の前提） |
+| [#113](https://github.com/globaldtsols/waritsu/issues/113) | G3 出口項目の実環境実施と g3-evidence 記録補記（PO 作業） |
+| [#114](https://github.com/globaldtsols/waritsu/issues/114) | G3 残存リスク承認と G3 完了判定（PH10 完了扱い） |
+| [#115](https://github.com/globaldtsols/waritsu/issues/115) | P16/P19 判断提案の承認待ち（判断欄記入）と承認後反映 |
+| [#116](https://github.com/globaldtsols/waritsu/issues/116) | 承認 TTL（approval_ttl_minutes）の管理画面設定 UI（実装済み・PR #124 マージ済み: 管理画面上のワークスペース単位オーバーライド `admin_settings['approval.ttl_minutes']`・行なし時のみピン中定義版 TTL にフォールバック・破損行 fail-fast・既定 240 分は変更なし。PO 決定は Issue #116 の決定コメントに記録済み。OPEN 維持＝クローズ判断は PO） |
+| [#117](https://github.com/globaldtsols/waritsu/issues/117) | G4（M4 運用採用）準備：先行フェーズ追加の CTO 承認と運用採用判断 |
+| [#118](https://github.com/globaldtsols/waritsu/issues/118) | レビューゲート繰り越し minor 事項的一括対応（rc-checklist-g4 §3） |
+| [#119](https://github.com/globaldtsols/waritsu/issues/119) | リリース工程トラッキング（G3 → G4 → 本番リリース） |
 
 ## 開発への参加
 
