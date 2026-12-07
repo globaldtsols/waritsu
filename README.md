@@ -204,6 +204,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 | `scripts` | 統合チェック、契約プローブ、E2E 起動、認証情報生成 |
 | `tests/e2e` | Playwright E2E 仕様 |
 | `docs` | 要件定義書・基本設計書・フェーズ計画・ゲート管理書・開発ガイドライン・開発進捗書ほか |
+| `.github` | CI ワークフロー（`workflows`）、Copilot スキル（`skills`）、Issue テンプレート（`ISSUE_TEMPLATE`） |
 
 ## 制約と既知の問題
 
@@ -240,6 +241,7 @@ main への push とすべての PR において、[GitHub Actions の CI](https
 2. CI の全チェックが green になることを確認します（E2E を除外してマージしません）。
 3. レビュー承認後に squash merge します。
 4. 文書は[書き分けルール](#ドキュメント)に従い、該当する正本だけへ反映します。
+5. Issue の起票時は [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE) のテンプレート（バグ報告・機能依頼・ドキュメント・判断依頼・タスク・質問）を使用します。
 
 ```bash
 git switch -c <topic> origin/main

@@ -1,0 +1,103 @@
+name: ✨ 機能依頼
+description: 新機能や拡張の提案をする
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        機能依頼ありがとうございます。ユースケースを理解できると設計しやすくなります。
+
+        提出前に [既存の依頼](https://github.com/globaldtsols/waritsu/issues?q=is%3Aissue%20state%3Aopen%20label%3Aenhancement) を検索してください。
+        要件の正本は [requirements.md](https://github.com/globaldtsols/waritsu/blob/main/docs/requirements.md)、設計の正本は [design.md](https://github.com/globaldtsols/waritsu/blob/main/docs/design.md) です。
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: 事前チェック
+      options:
+        - label: 既存の依頼を検索し、重複していないことを確認した
+          required: true
+        - label: 1 件 1 機能の依頼である（複数の機能は別々に起票する）
+          required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 解決したい課題
+      description: 解決したい問題やゴールを、提案する手段ではなく問題中心に記述してください
+      placeholder: |
+        例: 複数セッションを並行で運用したいが、5 枠の割当状況が一目で分からず、空枠を探すのが大変
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: 提案する解決策
+      description: どのように動けばよいか、理想の体験を具体的に記述してください
+      placeholder: |
+        例: ダッシュボードに枠の空き／割当状況を一覧表示し、未割当の枠をハイライトする
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 検討した代替手段
+      description: 検討した代替案や、現在使っている回避策
+    validations:
+      required: false
+  - type: textarea
+    id: use_case
+    attributes:
+      label: ユースケース例
+      description: 実際に使う場面を具体的なシナリオで記述してください
+      placeholder: |
+        例:
+        1. PO が朝ダッシュボードを開く
+        2. 空いている枠と進行中タスクを一目で確認する
+        3. 空枠に新しいタスクを割り当てる
+    validations:
+      required: false
+  - type: dropdown
+    id: category
+    attributes:
+      label: 対象領域
+      options:
+        - Web UI（src/app・src/components）
+        - 内部 API（/api/v1）
+        - Worker（worker）
+        - DB（schema・migrations）
+        - 契約・アダプター（src/contracts）
+        - ドメインロジック（src/domain・src/server）
+        - 認証
+        - ドキュメント
+        - CI
+        - その他
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: 優先度
+      description: どの程度重要ですか？（最終的な優先順位は PO／PMO の判断です）
+      options:
+        - Critical（作業がブロックされている）
+        - High（生産性に大きな影響）
+        - Medium（あると有用）
+        - Low（あればよい）
+    validations:
+      required: true
+  - type: input
+    id: phase_gate
+    attributes:
+      label: 関連フェーズ・ゲート
+      description: "関連するフェーズやゲート（例: PH10、G3）。なければ空欄"
+      placeholder: "例: PH10 / G3"
+    validations:
+      required: false
+  - type: textarea
+    id: additional
+    attributes:
+      label: 補足
+      description: モックアップ・他ツールとの比較・技術的な考慮事項や制約など
+    validations:
+      required: false

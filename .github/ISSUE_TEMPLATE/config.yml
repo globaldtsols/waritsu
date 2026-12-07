@@ -1,0 +1,4 @@
+# Issue テンプレートの chooser 設定（GitHub 公式仕様: blank_issues_enabled）
+# false = 一般ユーザーにはテンプレートのみ表示。Maintainer は「Maintainers only」としてブランク作成可
+# API / gh CLI / エージェント経由の Issue 作成には影響しない
+blank_issues_enabled: false

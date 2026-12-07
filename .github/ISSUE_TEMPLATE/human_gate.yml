@@ -1,0 +1,67 @@
+name: 🔒 Human gate・判断依頼
+description: 人間の承認・判断・実行が必要な項目を起票する（エージェントは代理しない）
+title: "[Gate] "
+labels:
+  - human-gate
+body:
+  - type: markdown
+    attributes:
+      value: |
+        人間の承認・判断・実行が必要な項目の起票用です。
+
+        - **エージェントは人間の判断の代理行為をしません**（`human-gate` ラベルの定義に一致）。判断は判断者が Issue コメントに原文を記録します
+        - 判断の反映・クローズ判断は判断者（PO 等）のみ行います
+        - ゲート状態の正本は [development-phase-gates.md](https://github.com/globaldtsols/waritsu/blob/main/docs/development-phase-gates.md) です
+  - type: input
+    id: gate_ref
+    attributes:
+      label: ゲート／フェーズ参照
+      description: 該当するゲート・フェーズ・追跡 Issue
+      placeholder: "例: G3 / PH10 / #119"
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: 依頼する判断
+      description: 何について、誰が判断すべきかを記述してください
+      placeholder: |
+        例: G3 残存リスクの承認と G3 完了判定（PH10 の完了扱い）について PO が判断
+    validations:
+      required: true
+  - type: dropdown
+    id: decider
+    attributes:
+      label: 判断者
+      options:
+        - PO
+        - CTO
+        - PMO
+        - 依頼者
+        - その他
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 背景と証拠
+      description: 判断の背景・根拠となるドキュメントや Issue・PR へのリンクを記述してください
+      placeholder: |
+        例: docs/development-phase-gates.md の G3 出口項目 / g3-evidence 台帳 / 関連 PR …
+    validations:
+      required: true
+  - type: input
+    id: deadline
+    attributes:
+      label: 期限
+      description: 判断が必要な期限（なければ空欄）
+      placeholder: "例: 2026-12-31"
+    validations:
+      required: false
+  - type: textarea
+    id: criteria
+    attributes:
+      label: 判断基準・選択肢
+      description: 判断の選択肢や、それぞれの場合の影響（なければ空欄）
+    validations:
+      required: false

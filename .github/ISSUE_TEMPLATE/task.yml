@@ -1,0 +1,53 @@
+name: 📋 タスク
+description: 作業単位・トラッキング項目を起票する
+title: "[Task] "
+labels:
+  - task
+body:
+  - type: markdown
+    attributes:
+      value: |
+        タスク・進捗管理は GitHub Issues が正本です（PO 指示 2026-12-06）。作業単位の起票に使用します。
+
+        リリース工程（G3 → G4 → 本番リリース）のトラッキングは [#119](https://github.com/globaldtsols/waritsu/issues/119) を参照してください。
+  - type: textarea
+    id: task_content
+    attributes:
+      label: 作業内容
+      description: 行いたい作業を記述してください
+      placeholder: |
+        例: 管理画面の枠割当一覧に最終アクセス時刻を表示する
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 対象領域
+      description: 該当する領域（なければ「その他」を選択）
+      options:
+        - Web UI（src/app・src/components）
+        - 内部 API（/api/v1）
+        - Worker（worker）
+        - DB（schema・migrations）
+        - 契約・アダプター（src/contracts）
+        - ドメインロジック（src/domain・src/server）
+        - 認証
+        - ドキュメント
+        - CI
+        - その他
+    validations:
+      required: false
+  - type: input
+    id: related
+    attributes:
+      label: 関連 Issue・PR・フェーズ
+      description: "関連する参照（例: #119、PR #125、PH10）。なければ空欄"
+    validations:
+      required: false
+  - type: textarea
+    id: done_criteria
+    attributes:
+      label: 完了定義
+      description: 完了と見なす基準（テスト・文書・ゲート充足など）
+    validations:
+      required: false
