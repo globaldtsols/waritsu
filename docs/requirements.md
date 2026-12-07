@@ -18,7 +18,7 @@
 > **【補足注記 2026-12-07】** 開発指示書の構造再編により、旧§13チェックリスト（各段階の仕様チェックリスト）の逐語原文は[指示書アーカイブ](development-instructions-history.md)（凍結）へ移設済み。開発指示書本文は節名ベースの構成となり、§ 採番は持たない。旧章の欠番整理（0, 4, 10, 13, 15）と旧章番号参照の据え置き方針は**不変**。
 > **【補足注記 2026-12-07（位置付け再編）】** 旧「開発指示書（フェーズごと）」を「フェーズ計画・ゲート管理書」（[development-phase-gates.md](development-phase-gates.md)・旧ファイル名 docs/development-instructions.md）へ改名した。恒常ガイダンス（作業ルール・Copilot用プロンプト・完了報告の書式・開発中に整備するファイル）は「開発ガイドライン」（[development-guidelines.md](development-guidelines.md)）へ切り出し、不変条件（MUST・HR13／HR14・ゲート通過証跡）は同文書の専用節へ分離した。**ゲート条件・入口／出口条件・フェーズ状態・ゲート結果・承認状態は変更しない**。履歴記録・凍結アーカイブ・署名文書・支援資料（g3-evidence.md・p01-p20-decision-support.md 等）における「開発指示書」参照は改称前の同一文書を指すものとして有効。
 >
-> **【名称改称 2026-12-07】** システム名称を「AgentStack」から「Waritsu（和律）」へ改称した（PO 指示）。本書のタイトルと本文中の名称表示を更新した。要件・受入条件・テスト条件・リリースゲートの**内容は変更しない**。リポジトリ名（globaldtsols/agentstack）・環境変数（AGENTSTACK_*）・DB・コンテナ等の識別子は旧名を維持する。履歴記録・凍結アーカイブ・既存識別子における「AgentStack」「agentstack」は改称前の同一システム・同一物を指すものとして有効。（2026-12-07 追記: GitHub リポジトリ名は PO 承認のうえ globaldtsols/waritsu へ変更した。旧 URL globaldtsols/agentstack への参照は GitHub リダイレクトにより有効。）
+> **【名称改称 2026-12-07】** システム名称を「AgentStack」から「Waritsu（和律）」へ改称した（PO 指示）。本書のタイトルと本文中の名称表示を更新した。要件・受入条件・テスト条件・リリースゲートの**内容は変更しない**。環境変数（AGENTSTACK_*）・DB・コンテナ等の識別子は旧名を維持する（リポジトリ名は下記追記の通り変更済み）。履歴記録・凍結アーカイブ・既存識別子における「AgentStack」「agentstack」は改称前の同一システム・同一物を指すものとして有効。（2026-12-07 追記: GitHub リポジトリ名は PO 承認のうえ globaldtsols/waritsu へ変更した。旧 URL globaldtsols/agentstack への参照は GitHub リダイレクトにより有効。）
 
 
 ## 0. Product Brief（PRD要約）

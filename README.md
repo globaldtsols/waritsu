@@ -85,7 +85,7 @@ AI セッションを最大 5 つの固定枠（slot）で運用する「汎用 
 
    ```bash
    git clone https://github.com/globaldtsols/waritsu.git
-   cd agentstack
+   cd waritsu
    cp .env.example .env.local
    npm install
    ```
