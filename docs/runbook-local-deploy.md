@@ -2,7 +2,7 @@
 
 対象: ローカル Docker Compose 環境に管理者認証（break-glass＋TOTP MFA）を有効化した構成でアプリを反映する運用手順。2026-12-07 の PO 決定（週末デプロイ対象環境＝ローカル Docker Compose・#85 決定コメント 7468952055）に基づき、本 runbook を正本とする。
 
-スコープ外: ステージング／本番など実環境へのデプロイ。デプロイパイプライン（Dockerfile・IaC・Key Vault 注入）は [#126](https://github.com/globaldtsols/agentstack/issues/126) で別追跡。ローカル構成では Azure Key Vault は使用しない（`AGENTSTACK_SECRET_BACKEND` は既定 `db` のまま）。
+スコープ外: ステージング／本番など実環境へのデプロイ。デプロイパイプライン（Dockerfile・IaC・Key Vault 注入）は [#126](https://github.com/globaldtsols/waritsu/issues/126) で別追跡。ローカル構成では Azure Key Vault は使用しない（`AGENTSTACK_SECRET_BACKEND` は既定 `db` のまま）。
 
 ## 前提
 
@@ -76,4 +76,4 @@
 - 認証の概要・環境変数: README「認証とアクセス制御」「構成（環境変数）」
 - IdP 設定・break-glass 手順の正本: [runbook-idp-setup.md](runbook-idp-setup.md) §3・§4（TOTP シークレット喪失時の復旧は §4 運用 notes）
 - ロールバック／kill switch: [runbook-rollback.md](runbook-rollback.md)（`docker-compose.yml` は postgres のみで、app/worker の再起動は担当しない点に留意）
-- デプロイ準備の判断記録: [#85](https://github.com/globaldtsols/agentstack/issues/85) の決定コメント
+- デプロイ準備の判断記録: [#85](https://github.com/globaldtsols/waritsu/issues/85) の決定コメント

@@ -34,13 +34,13 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 2. **push**: `git push -u origin <branch>`
 3. **PR 作成**: PR タイトルには squash 後に main 履歴へ残るため同じ conventional prefix を付ける（レビューラウンド数等はタイトルではなく本文へ）。本文には目的、変更ファイル、実施した検証、レビューゲート結果、残存リスク、承認または判断待ちを分けて記録する。
    - このセッションのブランチ → `create_pull_request` ツール
-   - セッション外のブランチ（例: 別ブランチから切ったスキル専用 PR）→ `gh pr create -R globaldtsols/agentstack --base main --head <branch> --title ... --body ...`
+   - セッション外のブランチ（例: 別ブランチから切ったスキル専用 PR）→ `gh pr create -R globaldtsols/waritsu --base main --head <branch> --title ... --body ...`
    - PR本文のIssue参照は原則 `Related to #N`（閉じない）。クローズ意図のある `Closes #N` は人間方針が確定しているIssueのみ。
-4. **CI 確認**: `gh pr checks <n> -R globaldtsols/agentstack`。全 check pass を確認。失敗時は原因（コード／ flake）を切り分け、flake は再実行 (`gh run rerun <run-id> --failed`) で確認する。コード起因の修復・レビューコメント対応が必要なら（『agent merge』機能有効時は）`agent-merge` の手順へ移る。
+4. **CI 確認**: `gh pr checks <n> -R globaldtsols/waritsu`。全 check pass を確認。失敗時は原因（コード／ flake）を切り分け、flake は再実行 (`gh run rerun <run-id> --failed`) で確認する。コード起因の修復・レビューコメント対応が必要なら（『agent merge』機能有効時は）`agent-merge` の手順へ移る。
 5. **マージ**: CI green、かつ**依頼者（意思決定者）の明示的なマージ指示**を取得した後実行する。GitHub の review approve や作業者自身の判断は承認ではない。指示がないまま `gh pr merge` を行わない。
 
    ```bash
-   gh pr merge <n> --squash --delete-branch=false -R globaldtsols/agentstack
+   gh pr merge <n> --squash --delete-branch=false -R globaldtsols/waritsu
    ```
 
    （ブランチ削除は次の工程でまとめて行うため `false`。）
