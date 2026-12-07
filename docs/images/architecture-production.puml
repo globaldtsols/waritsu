@@ -1,4 +1,4 @@
-' AgentStack ステージング／本番 UML デプロイ図（目標構成・DR-DEPLOY-01 提案・未実装）
+' 和律ステージング／本番 UML デプロイ図（目標構成・DR-DEPLOY-01 提案・未実装）
 ' 正本: docs/design.md §5「デプロイ方針」。
 ' 再生成: README「アーキテクチャ」節の手順（java -jar <jar> -tpng docs/images/architecture-*.puml）
 @startuml architecture-production

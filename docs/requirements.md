@@ -1,4 +1,4 @@
-# AgentStack 汎用AIエージェントハーネス Product Requirements Document
+# Waritsu（和律）汎用AIエージェントハーネス Product Requirements Document
 
 - 文書版：1.3（2026-11-27 Microsoftのプロダクト／要件管理の公開ガイダンスを参照し、顧客課題、成果指標、優先順位、リリースゲート、Responsible AI、UI／Channel責任境界を統合）
 - 作成日：2026-10-03
@@ -7,7 +7,7 @@
 - 基になる設計：『最大5AIセッション統合ダッシュボード_基本設計書_v1.0.docx』第1〜14章
 - 位置付け：製品成果と要件の正本。顧客課題、対象利用者、成功指標、機能・非機能要件、受入条件、リリースゲート、未決事項を管理する。技術構成・内部API・型・テスト条件は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。
 - 現状：ローカルモックのWeb/API/DB/ワーカーと手動ハンドオフを実装済み。汎用ハーネス、実サービス接続、接続契約試験、本番公開は未実施。実装・検証の記録は[開発進捗](development-progress.md)を参照。
-- 確認済み前提：汎用ハーネスをAgentStack自体に持たせ、開発支援と承認付き業務フローを初期用途とする。Copilot Studio環境・ライセンスは利用可能との利用者申告あり。対象API・機能の利用権、課金条件、テナント設定は未検証。
+- 確認済み前提：汎用ハーネスを和律自体に持たせ、開発支援と承認付き業務フローを初期用途とする。Copilot Studio環境・ライセンスは利用可能との利用者申告あり。対象API・機能の利用権、課金条件、テナント設定は未検証。
 
 > **既存モックの安全条件を維持し、要件の承認後に段階的に汎用ハーネスへ拡張します。**
 > GitHub Copilotを「このアプリの開発者として利用すること」と、完成したアプリが「GitHub Copilotのセッションを管理すること」は別です。前者だけで後者のAPI利用権限が得られるとは扱わないでください。
@@ -17,13 +17,15 @@
 
 > **【補足注記 2026-12-07】** 開発指示書の構造再編により、旧§13チェックリスト（各段階の仕様チェックリスト）の逐語原文は[指示書アーカイブ](development-instructions-history.md)（凍結）へ移設済み。開発指示書本文は節名ベースの構成となり、§ 採番は持たない。旧章の欠番整理（0, 4, 10, 13, 15）と旧章番号参照の据え置き方針は**不変**。
 > **【補足注記 2026-12-07（位置付け再編）】** 旧「開発指示書（フェーズごと）」を「フェーズ計画・ゲート管理書」（[development-phase-gates.md](development-phase-gates.md)・旧ファイル名 docs/development-instructions.md）へ改名した。恒常ガイダンス（作業ルール・Copilot用プロンプト・完了報告の書式・開発中に整備するファイル）は「開発ガイドライン」（[development-guidelines.md](development-guidelines.md)）へ切り出し、不変条件（MUST・HR13／HR14・ゲート通過証跡）は同文書の専用節へ分離した。**ゲート条件・入口／出口条件・フェーズ状態・ゲート結果・承認状態は変更しない**。履歴記録・凍結アーカイブ・署名文書・支援資料（g3-evidence.md・p01-p20-decision-support.md 等）における「開発指示書」参照は改称前の同一文書を指すものとして有効。
+>
+> **【名称改称 2026-12-07】** システム名称を「AgentStack」から「Waritsu（和律）」へ改称した（PO 指示）。本書のタイトルと本文中の名称表示を更新した。要件・受入条件・テスト条件・リリースゲートの**内容は変更しない**。リポジトリ名（globaldtsols/agentstack）・環境変数（AGENTSTACK_*）・DB・コンテナ等の識別子は旧名を維持する。履歴記録・凍結アーカイブ・既存識別子における「AgentStack」「agentstack」は改称前の同一システム・同一物を指すものとして有効。
 
 
 ## 0. Product Brief（PRD要約）
 
 ### 0.1 Product statement
 
-AgentStackは、複数のAIエージェント／Runtimeを**最大5枠の統制下**で運用し、人間が質問、承認、成果物、費用、実行状態を一つのStandard UIから監督できる汎用エージェントハーネスである。
+和律は、複数のAIエージェント／Runtimeを**最大5枠の統制下**で運用し、人間が質問、承認、成果物、費用、実行状態を一つのStandard UIから監督できる汎用エージェントハーネスである。
 
 > **UI is replaceable. Channels are optional. Governance is centralized. Runtime is pluggable.**
 >
@@ -73,7 +75,7 @@ AgentStackは、複数のAIエージェント／Runtimeを**最大5枠の統制�
 | Outcome | Traceability completeness | 要求→Task→Run／Session→ArtifactVersion→検証→人間判断が欠落なく辿れる割合 | リリース対象は100% |
 | Outcome | Cost per accepted outcome | 受入合格したUC単位の費用。Channel／Control Plane／Runtime／Model／Tool／Storageを別単位で記録 | Q05でTarget確定。未取得はnull |
 | Quality | Acceptance pass rate | 対象版に対する受入試験の合格率。skipは合格へ算入しない | Safety Gateは100%、その他はGate定義に従う |
-| Guardrail | 無承認の副作用実行 | 有効なAgentStack Approvalなしに成立した副作用操作 | 0件 |
+| Guardrail | 無承認の副作用実行 | 有効な和律 Approvalなしに成立した副作用操作 | 0件 |
 | Guardrail | 権限昇格／AI自己承認 | actorId偽装、Channel Role、AI自己判断で成立した承認 | 0件 |
 | Guardrail | 5枠超過／二重実行 | 未解放Sessionの上限違反、同一枠の重複実行 | 0件 |
 | Guardrail | 結果不明POSTの無条件再送 | 冪等根拠なしで再送した外部副作用 | 0件 |
@@ -137,7 +139,7 @@ Impact AssessmentはG0で初版を作成し、intended use追加、Risk境界変
 
 ### 1.1 目的
 
-AgentStack自体に、実行基盤に依存しないエージェント定義・実行制御・人間承認・成果物管理・観測を備えた汎用ハーネスを持たせる。ダッシュボードはその監督・操作画面とする。汎用性は能力別契約と責任分界で確保し、全提供元の同時実装を意味しない。
+和律自体に、実行基盤に依存しないエージェント定義・実行制御・人間承認・成果物管理・観測を備えた汎用ハーネスを持たせる。ダッシュボードはその監督・操作画面とする。汎用性は能力別契約と責任分界で確保し、全提供元の同時実装を意味しない。
 
 最大5つのAIエージェントの担当業務、セッション状態、質問、承認要求、成果物を1画面で把握する。AIがユーザーの回答を必要としたら、対応している提供元へダッシュボードから回答する。
 
@@ -153,7 +155,7 @@ AgentStack自体に、実行基盤に依存しないエージェント定義・�
 - 開発支援と承認付き業務フローを対象とする。後者の対象システム・具体的操作・実操作か模擬操作かはR0で確定する。
 - 推奨MVPは実行基盤1つ、承認付きツール1つ、代表開発フロー1つ。採用製品と業務操作は未決であり、この文書改訂だけでは有効化しない。
 - Standard UIをMVPの正規フロントエンドとし、Optional IntegrationなしでUC01／UC02を完結可能にする。
-- Standard UI、AgentStack API、Governance Plane、Runtime Adapter、Agent Runtimeの責任を分離する。
+- Standard UI、和律 API、Governance Plane、Runtime Adapter、Agent Runtimeの責任を分離する。
 
 ### 1.3 初期対象外
 
@@ -165,9 +167,9 @@ AgentStack自体に、実行基盤に依存しないエージェント定義・�
 - 本指示書を受け取っただけで行うクラウド契約・有料接続・公開。
 - Studioの画面・全コネクタ・公開チャネルの再現、推論ループやsandboxの全面自作。
 - 複数実Provider、長期Memory、複雑な自動委譲の一括導入。必要性を確認し後続候補とする。
-- Optional IntegrationをAgentStack Core、Standard UI、Human ApprovalまたはAgent Runtimeの必須依存にする構成。
+- Optional Integrationを和律 Core、Standard UI、Human ApprovalまたはAgent Runtimeの必須依存にする構成。
 - Optional IntegrationからGovernance Planeを迂回してRuntime／Toolへ直接接続する構成。
-- Channel固有のApproval、Identity、Role、業務状態をAgentStackの正本として無条件に採用する構成。
+- Channel固有のApproval、Identity、Role、業務状態を和律の正本として無条件に採用する構成。
 - Standard UI／APIからLocal Runtimeを使用するために不要な外部AI Subscription、License、API従量課金を必須化する構成。
 - Copilot Managed Runtime（CMR）をStandard UIまたはStandard UIの必須Hosting Runtimeとして採用する構成。CMRは将来のOptional Integration候補としてのみ再評価できる。
 
@@ -184,12 +186,12 @@ AgentStack自体に、実行基盤に依存しないエージェント定義・�
 | Task / ArtifactVersion | 受入条件を持つ仕事 / 企画・要件・コード・検証結果などの変更不可な成果物版 |
 | Approval | 人間の本人性と権限を検証し、対象操作・要求版・成果物版に結び付ける判断 |
 | Memory | 実行をまたいで再利用する情報。会話ログ・成果物・監査と区別し、保存範囲と削除方針を持つ |
-| Standard UI | AgentStackが標準提供する正規Web UI。表示・入力・操作を担当するが、Governance判断と業務状態の正本は保持しない |
-| Channel | 利用者からAgentStackへ入力し、AgentStackの結果を返すInteraction経路。Standard UIまたはOptional Integrationが該当し得る |
-| Optional Integration | Teams、Slack、Copilot系その他の外部サービスとAgentStack APIを接続する任意のChannel Adapter。Core／Runtimeの必須依存ではない |
-| Channel Adapter | External Channel固有のIdentity、Message、InteractionをAgentStack APIの共通契約へ変換するAdapter |
+| Standard UI | 和律が標準提供する正規Web UI。表示・入力・操作を担当するが、Governance判断と業務状態の正本は保持しない |
+| Channel | 利用者から和律へ入力し、和律の結果を返すInteraction経路。Standard UIまたはOptional Integrationが該当し得る |
+| Optional Integration | Teams、Slack、Copilot系その他の外部サービスと和律 APIを接続する任意のChannel Adapter。Core／Runtimeの必須依存ではない |
+| Channel Adapter | External Channel固有のIdentity、Message、Interactionを和律 APIの共通契約へ変換するAdapter |
 | Runtime Adapter | Governance PlaneとAgent Runtimeの間で、実行、状態、Tool loop等のRuntime固有契約を共通契約へ変換するAdapter |
-| Governance Plane | Human Approval、Tool Policy、5枠、Budget、Task／Run／Session、ArtifactVersion、Audit等の組織統制を管理するAgentStack側の責任境界 |
+| Governance Plane | Human Approval、Tool Policy、5枠、Budget、Task／Run／Session、ArtifactVersion、Audit等の組織統制を管理する和律側の責任境界 |
 
 Channel AdapterとRuntime Adapterは別の責任境界とし、標準構成では同一Adapterに両方の責任を持たせない。
 
@@ -207,7 +209,7 @@ StudioのGitHub Copilot harnessはStudioのオーケストレーション基盤�
 | 接続・検証 | 実Providerはdisabled。過去の検証記録あり | 接続先・版別の能力証拠、現環境のE2E再確認 |
 | Product outcome | 実装・安全条件中心。Baseline未確定 | UC完遂率、介入時間、追跡性、受入成果単価を測定しQ05でTarget承認 |
 | UI／Channel | ローカルWeb UIから内部APIを利用 | Standard UIを正規経路とし、Optional Integrationなしで主要UCを完結 |
-| Optional Integration | 未実装 | Channel AdapterとしてCore／Runtimeから分離し、AgentStack API経由で接続 |
+| Optional Integration | 未実装 | Channel AdapterとしてCore／Runtimeから分離し、和律 API経由で接続 |
 | Cost boundary | Provider単位の使用量を想定 | Standard UI／Control Plane／Integration／Runtime／Model／Tool／Storageを分離 |
 
 設計上のAgentAdapterやApproval等を、実装済みの型・テーブル・安全保証として扱わない。
@@ -218,22 +220,22 @@ StudioのGitHub Copilot harnessはStudioのオーケストレーション基盤�
 
 | ID | 要件・MVP分類 | 責任主体 | 受入条件・検証方法 |
 |---|---|---|---|
-| HR01 | Agent定義とInstructionsの版管理：Must | AgentStack | 起動時の定義版・入力版を記録し、変更で既存実行を黙って差し替えない。AT23 |
-| HR02 | Knowledgeの出典・ACL・投入範囲：Must。独自検索基盤は条件付き | AgentStackと知識提供元 | 許可されたプロジェクト/利用者の情報のみ参照し、出典と取得時刻を追跡。AT21/24 |
-| HR03 | Tool登録・入出力検証・副作用分類・承認：Must。MCPは条件付き | AgentStackとruntime | 未登録/未許可Toolを拒否。承認対象・引数変更で再承認。秘密値を出力しない。AT08/19/25 |
-| HR04 | Skillの版・依存Tool・権限：Later | AgentStackとruntime | Skill変更を追跡でき、導入だけで権限を増やさない。AT25 |
-| HR05 | Modelとfallback方針：選定モデル固定はMust、自動切替はLater | AgentStackとruntime | 使用モデルと条件を記録。費用・権限・データ境界の変更は無承認で適用しない。AT23/26 |
-| HR06 | Memory：実行中コンテキストの境界はMust、長期記憶はLater | AgentStackとruntime | セッション/プロジェクト/利用者の範囲を混ぜず、長期保存は保持・削除方針の承認後のみ。AT24 |
-| HR07 | Connected agents：制御外子AIの拒否はMust、自動委譲はLater | AgentStackとruntime | 独立した補助AIも5枠へ算入。抑制根拠なしでは厳格モード起動拒否。AT01/02/13 |
-| HR08 | 実行・モデル/ツール反復・待機・停止・復旧：Must、操作ごとの能力は条件付き | AgentStackとruntime | 回数/時間/予算上限を確認し、unknownと停止要求中は予約維持。未対応の停止を成功にしない。AT03/06/07/10/12/26 |
-| HR09 | 成果物・人間承認・業務フロー：Must | AgentStack | 上流版変更で下流を止め、旧承認を流用せず、実行終了と検証合格を分離。AT09/17/18/27 |
-| HR10 | Preview/Evaluate相当の試験・評価：Must | AgentStackと検証担当 | UC01/02の入力・期待値・対象版・実行証跡・不合格理由を保存。AT27 |
-| HR11 | Publish相当の設定版有効化/復元：Must。Teams等への配布は対象外 | AgentStackと管理者 | 承認済み版だけを新規実行に使用。復元でも稼働中の版を上書きしない。AT23 |
-| HR12 | Monitor・監査・使用量：Must | AgentStackとruntime | Task/実行/Command/Toolを関連付け、単位・観測時刻・取得元を記録。未取得はnull。AT20/26 |
-| HR13 | Human Approval Governance：Must | AgentStack | Human ApprovalをRuntime／Channel非依存で強制し、AI自己承認、無権限承認、stale／expired／consumed Approval、Gate迂回を拒否。AT08/09/28 |
-| HR14 | UI／Channel Independence：Must | AgentStack | Standard UI／APIだけで主要UCが成立し、Optional Integrationを必須依存とせず、全Channelに同一Governanceを強制。AT29〜32 |
-| NFR01 | Security／実認証・RBAC・秘密情報保護：実接続前Must | AgentStackと環境管理者 | ローカルidentityを本番に転用せず、AI自己承認と対象外アクセスを拒否。AT08/19/21/28 |
-| NFR02 | Safety／コード・ファイル・通信の隔離と注入対策：実ツール前Must | runtimeとAgentStack | sandbox／許可リストの強制点を特定し、悪意ある入力でも境界外操作を拒否。AT25 |
+| HR01 | Agent定義とInstructionsの版管理：Must | 和律 | 起動時の定義版・入力版を記録し、変更で既存実行を黙って差し替えない。AT23 |
+| HR02 | Knowledgeの出典・ACL・投入範囲：Must。独自検索基盤は条件付き | 和律と知識提供元 | 許可されたプロジェクト/利用者の情報のみ参照し、出典と取得時刻を追跡。AT21/24 |
+| HR03 | Tool登録・入出力検証・副作用分類・承認：Must。MCPは条件付き | 和律とruntime | 未登録/未許可Toolを拒否。承認対象・引数変更で再承認。秘密値を出力しない。AT08/19/25 |
+| HR04 | Skillの版・依存Tool・権限：Later | 和律とruntime | Skill変更を追跡でき、導入だけで権限を増やさない。AT25 |
+| HR05 | Modelとfallback方針：選定モデル固定はMust、自動切替はLater | 和律とruntime | 使用モデルと条件を記録。費用・権限・データ境界の変更は無承認で適用しない。AT23/26 |
+| HR06 | Memory：実行中コンテキストの境界はMust、長期記憶はLater | 和律とruntime | セッション/プロジェクト/利用者の範囲を混ぜず、長期保存は保持・削除方針の承認後のみ。AT24 |
+| HR07 | Connected agents：制御外子AIの拒否はMust、自動委譲はLater | 和律とruntime | 独立した補助AIも5枠へ算入。抑制根拠なしでは厳格モード起動拒否。AT01/02/13 |
+| HR08 | 実行・モデル/ツール反復・待機・停止・復旧：Must、操作ごとの能力は条件付き | 和律とruntime | 回数/時間/予算上限を確認し、unknownと停止要求中は予約維持。未対応の停止を成功にしない。AT03/06/07/10/12/26 |
+| HR09 | 成果物・人間承認・業務フロー：Must | 和律 | 上流版変更で下流を止め、旧承認を流用せず、実行終了と検証合格を分離。AT09/17/18/27 |
+| HR10 | Preview/Evaluate相当の試験・評価：Must | 和律と検証担当 | UC01/02の入力・期待値・対象版・実行証跡・不合格理由を保存。AT27 |
+| HR11 | Publish相当の設定版有効化/復元：Must。Teams等への配布は対象外 | 和律と管理者 | 承認済み版だけを新規実行に使用。復元でも稼働中の版を上書きしない。AT23 |
+| HR12 | Monitor・監査・使用量：Must | 和律とruntime | Task/実行/Command/Toolを関連付け、単位・観測時刻・取得元を記録。未取得はnull。AT20/26 |
+| HR13 | Human Approval Governance：Must | 和律 | Human ApprovalをRuntime／Channel非依存で強制し、AI自己承認、無権限承認、stale／expired／consumed Approval、Gate迂回を拒否。AT08/09/28 |
+| HR14 | UI／Channel Independence：Must | 和律 | Standard UI／APIだけで主要UCが成立し、Optional Integrationを必須依存とせず、全Channelに同一Governanceを強制。AT29〜32 |
+| NFR01 | Security／実認証・RBAC・秘密情報保護：実接続前Must | 和律と環境管理者 | ローカルidentityを本番に転用せず、AI自己承認と対象外アクセスを拒否。AT08/19/21/28 |
+| NFR02 | Safety／コード・ファイル・通信の隔離と注入対策：実ツール前Must | runtimeと和律 | sandbox／許可リストの強制点を特定し、悪意ある入力でも境界外操作を拒否。AT25 |
 | NFR03 | Reliability／復旧・保持：Must、SLO／RTO／RPO／MTTRはQ05で確定 | 業務責任者と運用担当 | 重要FlowごとにTarget、観測窓、Failure mode、復旧条件を定め、結果不明・再起動・復旧・削除を検証。AT06/07/10/12/24/26 |
 | NFR04 | Performance／Accessibility：Must、数値はQ05で確定 | Product Ownerと開発担当 | API／画面／要対応のLatency・Throughputを測定し、キーボード操作、色非依存、日本語表示を検証。AT22/33 |
 | NFR05 | Cost efficiency：Must、数値はQ05で確定 | 業務責任者と運用担当 | Control Plane／Channel／Runtime／Model／Tool／Storageの単位と取得元を分離し、未取得をnullとする。AT20/26/32/33 |
@@ -260,13 +262,13 @@ StudioのGitHub Copilot harnessはStudioのオーケストレーション基盤�
 
 ##### HR14-01 Standard UI Independence
 
-基本経路を `User → Standard UI → AgentStack API → Governance Plane → Runtime Adapter → Agent Runtime` とする。Standard UIは対話、Task、Run／Session、要対応、Human Approval入力、Artifact、Tool結果、Connection、Audit／Usageを提供するが、権限・Policy・業務状態の正本を保持しない。
+基本経路を `User → Standard UI → 和律 API → Governance Plane → Runtime Adapter → Agent Runtime` とする。Standard UIは対話、Task、Run／Session、要対応、Human Approval入力、Artifact、Tool結果、Connection、Audit／Usageを提供するが、権限・Policy・業務状態の正本を保持しない。
 
 **受入条件**：Optional Integrationをすべて無効化してもStandard UI／APIからUC01／UC02を実行でき、UI制御を改変したAPI直呼びにも同じServer-side Governanceが適用される。
 
 ##### HR14-02 Optional Integration Isolation
 
-基本経路を `External Channel → Channel Adapter → AgentStack API → Governance Plane → Runtime Adapter → Agent Runtime` とする。Optional IntegrationからRuntime Adapter、Agent Runtime、承認対象Toolへの直接経路を設けない。Human Approval、Approver Authority、Risk／Tool Policy、actionDigest、Task、Run／Session、ArtifactVersion、5枠、Budget、Auditの正本を保持しない。
+基本経路を `External Channel → Channel Adapter → 和律 API → Governance Plane → Runtime Adapter → Agent Runtime` とする。Optional IntegrationからRuntime Adapter、Agent Runtime、承認対象Toolへの直接経路を設けない。Human Approval、Approver Authority、Risk／Tool Policy、actionDigest、Task、Run／Session、ArtifactVersion、5枠、Budget、Auditの正本を保持しない。
 
 **受入条件**：Integrationの停止・削除でCoreの正本状態を失わず、ChannelからRuntime／ToolへGovernanceを迂回できない。
 
@@ -276,11 +278,11 @@ StudioのGitHub Copilot harnessはStudioのオーケストレーション基盤�
 
 ##### HR14-04 Identity Boundary
 
-Channel identityとAgentStack identityを検証可能に対応付け、最終認可は信頼できるIdentity SourceとServer-side Policyで行う。対応付け不能時は権限付き操作をFail Closedとする。
+Channel identityと和律 identityを検証可能に対応付け、最終認可は信頼できるIdentity SourceとServer-side Policyで行う。対応付け不能時は権限付き操作をFail Closedとする。
 
 ##### HR14-05 Cost Independence
 
-Optional Integration固有の従量課金、Subscription、LicenseをStandard UI／API／Local Runtime利用の必須条件にしない。Standard UI／Hosting、AgentStack Control Plane、Optional Integration、Runtime、Model Inference、Tool／External API、Storage／Databaseのコストを区別し、未取得を0と扱わない。
+Optional Integration固有の従量課金、Subscription、LicenseをStandard UI／API／Local Runtime利用の必須条件にしない。Standard UI／Hosting、和律 Control Plane、Optional Integration、Runtime、Model Inference、Tool／External API、Storage／Databaseのコストを区別し、未取得を0と扱わない。
 
 ##### HR14-06 Optional Integration Lifecycle
 
@@ -320,7 +322,7 @@ Integration単位でenabled／disabledを管理する。disabled状態では新�
 #### DR-CMR-01：Copilot Managed RuntimeのStandard UI採用可否
 
 - **Status**：Rejected for Standard UI / Candidate for Optional Integration
-- **Decision**：CMRをAgentStackのStandard UIまたは必須Hosting Runtimeに採用せず、通常の `Standard UI → AgentStack API` 経路へ介在させない。
+- **Decision**：CMRを和律のStandard UIまたは必須Hosting Runtimeに採用せず、通常の `Standard UI → 和律 API` 経路へ介在させない。
 - **Rationale**：Local Runtime利用時にもUI／APIアクセスへ外部従量課金が波及し、高頻度利用、Cost independence、Runtime選択の自由を損なう構成を避ける。
 - **Allowed future use**：顧客がMicrosoft 365固有Channelを必要とし、Identity、費用、DLP／ACP、利用条件、HR13／HR14適合を検証した場合にOptional Integrationとして評価できる。
 - **Revisit trigger**：料金モデル、Hosting境界、顧客価値、契約条件が変わり、Standard UI採用がOutcome／Guardrail／Cost targetを満たす証拠が得られた場合。
@@ -343,9 +345,9 @@ Integration単位でenabled／disabledを管理する。disabled状態では新�
 11. 公式に確認できない能力は初期無効。SDK/API版と接続先での契約テストが通って初めて有効化する。
 12. AIの自由文、取得文書、ソースコード中の指示を、権限付きコマンドとして直接実行しない。
 13. **Standard UI／APIだけで主要UCを成立させ、Optional Integrationを必須依存にしない。**
-14. **Optional IntegrationはAgentStack API／Governance Planeを介し、Runtime／Toolへ直接接続しない。**
+14. **Optional Integrationは和律 API／Governance Planeを介し、Runtime／Toolへ直接接続しない。**
 15. **Channelの違いでHuman Approval、Tool Policy、5枠、Budget、Version、Auditを弱めない。**
-16. **Optional Integration固有のApproval／Identity／Cost modelをAgentStackの組織判断または必須コストにしない。**
+16. **Optional Integration固有のApproval／Identity／Cost modelを和律の組織判断または必須コストにしない。**
 
 ### 2.1 「5」のカウント対象
 
@@ -412,7 +414,7 @@ AI出力はZod等のスキーマで検証する。不正形式は同じ枠へ修
 
 ## 5. 必須画面と操作
 
-本章はAgentStack Standard UIの要件を定義する。UIは表示・入力・操作を担当するが、Human Approval、Risk／Tool Policy、5枠、Task、Run／Session、ArtifactVersion、Budget、Auditの正本および最終判断を保持しない。UIのボタン非表示・無効化はUX補助であり、Security／Authorization／Governanceの強制点ではない。UIを迂回したAPI Requestにも同一Policyを強制する。
+本章は和律 Standard UIの要件を定義する。UIは表示・入力・操作を担当するが、Human Approval、Risk／Tool Policy、5枠、Task、Run／Session、ArtifactVersion、Budget、Auditの正本および最終判断を保持しない。UIのボタン非表示・無効化はUX補助であり、Security／Authorization／Governanceの強制点ではない。UIを迂回したAPI Requestにも同一Policyを強制する。
 
 ### 5.1 ダッシュボード
 
@@ -564,8 +566,8 @@ AgentDefinitionVersion、ToolDefinition、SkillVersion、Model設定、Knowledge
 
 本章のProvider／Runtime AdapterとOptional IntegrationのChannel Adapterを区別する。
 
-- **Channel Adapter**：`External Channel ↔ AgentStack API`。Channel固有Identity、Message、Interaction、Correlationを共通契約へ変換する。Governance／業務状態の正本を持たない。
-- **Runtime Adapter**：`AgentStack Governance Plane ↔ Agent Runtime`。実行、状態、Tool loop、Pause／Resume／Cancel、終了根拠、Capabilityを変換する。
+- **Channel Adapter**：`External Channel ↔ 和律 API`。Channel固有Identity、Message、Interaction、Correlationを共通契約へ変換する。Governance／業務状態の正本を持たない。
+- **Runtime Adapter**：`和律 Governance Plane ↔ Agent Runtime`。実行、状態、Tool loop、Pause／Resume／Cancel、終了根拠、Capabilityを変換する。
 - Optional IntegrationからRuntime AdapterまたはToolを直接呼び出す標準経路を設けない。
 
 ### 9.1 共通契約（独自提案）
@@ -643,7 +645,7 @@ interface AgentAdapter {
 - Channelから受け取ったactorId、Role、Approval状態だけで権限付き操作を許可しない。
 - Channel AdapterからRuntime Adapter／Toolへの直接Credential引渡し・直接実行経路を設けない。
 - Channel Credential、Runtime Credential、Model／Tool Credentialを用途別に分離する。
-- Optional Integration停止中もAgentStack自身のSafety Gate、Audit、正本状態を維持する。
+- Optional Integration停止中も和律自身のSafety Gate、Audit、正本状態を維持する。
 
 ## 12. モックの必須シナリオ
 

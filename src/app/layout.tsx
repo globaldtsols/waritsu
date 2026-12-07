@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'AgentStack | AI Control Room',
+  title: '和律 | AI Control Room',
   description: '5つのAIセッションを安全に運用するモックダッシュボード',
 };
 

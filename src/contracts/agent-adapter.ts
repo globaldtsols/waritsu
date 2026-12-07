@@ -36,7 +36,7 @@ export const providerCapabilities: Record<string, Record<Capability, CapabilityS
   // strata_onprem: オンプレ Strata（OpenAI 互換・ホスト型接続、#40・PO 承認 2026-11-28）。
   // 初期値は承認済み能力表（未計測を supported/0 で偽らない・HR14-05）。
   // 2026-11-28 の実環境契約試験（scripts/strata-contract-check.ts）で start / tool_call / usage を
-  // 実測 PASS → supported に更新。answer / approval_decision / complete / reconcile は AgentStack
+  // 実測 PASS → supported に更新。answer / approval_decision / complete / reconcile は和律
   // ライフサイクル経由の未検証のため conditional、child_agents は unverified のまま（#40 後続試験）。
   strata_onprem: {
     start: 'supported', answer: 'conditional', approval_decision: 'conditional', complete: 'conditional',

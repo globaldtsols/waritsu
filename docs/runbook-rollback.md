@@ -1,4 +1,4 @@
-# AgentStack ロールバックランブック
+# Waritsu（和律）ロールバックランブック
 
 作成日: 2026-11-27（PH10 準備・CTO 模擬協議）
 対象: Docker Compose / クラウド PaaS 共通の手動運用手順。

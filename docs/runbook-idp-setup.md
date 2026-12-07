@@ -3,14 +3,14 @@
 作成日: 2026-12-06。根拠: 承認済み設計（[design.md](design.md) §7 の 2026-12-06 項・Issue #48 承認記録コメント 7453051866）。
 対象: Phase 1（単一最上位ロール・Entra ID を OIDC ゲートウェイとする方式 (a)）。
 
-> **状態（更新）**: AgentStack 側の OIDC 検証・マッピング台帳・provider 許可リストは**実装済み**（migration 016・OIDC コールバック・管理 API・Task 起動時の fail-closed 検証）。§2 の環境変数は実装の変数名で確定。Entra ID 側（§1）は依頼人・IdP 管理者が実施する。
+> **状態（更新）**: 和律側の OIDC 検証・マッピング台帳・provider 許可リストは**実装済み**（migration 016・OIDC コールバック・管理 API・Task 起動時の fail-closed 検証）。§2 の環境変数は実装の変数名で確定。Entra ID 側（§1）は依頼人・IdP 管理者が実施する。
 
 ## 0. 前提・依頼人指定情報
 
 | 項目 | 値 | 所在 |
 |---|---|---|
 | IdP ゲートウェイ | Entra ID（方式 (a)・2026-11-27 PO 承認） | Issue #48 コメント |
-| 上流 IdP（SAML） | Entra ID の SAML 外部 ID フェデレーションで吸収（AgentStack は SAML SP を持たない） | Issue #48 本文 |
+| 上流 IdP（SAML） | Entra ID の SAML 外部 ID フェデレーションで吸収（和律は SAML SP を持たない） | Issue #48 本文 |
 | 対象セキュリティグループ | `RMG_Waritsu_admin` | 依頼人指定（2026-12-06） |
 | 識別子 | UPN（依頼人指定。実装時の claim 評価詳細は実装フェーズで CTO と確定） | 依頼人指定（2026-12-06） |
 | Limited preview 期間 | 当分の間（終了日未定。決定時は別途記録） | 依頼人指定（2026-12-06） |
@@ -19,15 +19,15 @@
 ## 1. Entra ID 側（先行準備可能）
 
 1. **セキュリティグループの確認／作成**: グループ `RMG_Waritsu_admin` を Entra ID に作成（または既存グループを確認）。種別はセキュリティグループ（グループベースのアクセス制御用）。
-2. **ユーザー→グループ割当**: 対象ユーザーを `RMG_Waritsu_admin` に割り当てる（IdP 側の責務。AgentStack 側では行わない）。
+2. **ユーザー→グループ割当**: 対象ユーザーを `RMG_Waritsu_admin` に割り当てる（IdP 側の責務。和律側では行わない）。
 3. **上流 IdP（AD FS 等）のフェデレーション**: 対象ユーザーの SAML 連携を Entra ID の外部 ID にフェデレーションし、Entra ID が最終 IdP となる構成にする。
-4. **App registration の作成**: AgentStack 用の App registration を作成し、以下を設定。
-   - 認証: Web。redirect URI は AgentStack の OIDC callback `https://<AgentStack ホスト>/api/v1/auth/oidc/callback`（実装済み。`AGENTSTACK_OIDC_REDIRECT_URI` で固定した場合はその値を Entra 側に相同で登録する。未設定時はリクエスト Origin から組み立てられるが、固定値の登録を推奨）。
+4. **App registration の作成**: 和律用の App registration を作成し、以下を設定。
+   - 認証: Web。redirect URI は 和律の OIDC callback `https://<和律ホスト>/api/v1/auth/oidc/callback`（実装済み。`AGENTSTACK_OIDC_REDIRECT_URI` で固定した場合はその値を Entra 側に相同で登録する。未設定時はリクエスト Origin から組み立てられるが、固定値の登録を推奨）。
    - トークンVersion: 2.0（ID トークン使用）。
 5. **groups claim の発行**: App registration の manifest（または Token configuration）で ID トークンへグループ claim を optional 追加し、グループの識別子（ID / UPN・name）を含めるよう設定する。依頼人指定では識別子に UPN を使う。
 6. **条件付きアクセス・MFA**: Entra 側ポリシーで Multi-factor Authentication／条件付きアクセスの導入は推奨とする（認証ハードニング方針は 2026-12-06 に PO 決定済み——MFA はカスタム認証ユーザー必須ほか。記録は Issue #85 コメント 7453916312・design.md §7。実装は未着手。エージェントは IdP 設定を代行しない。実施は依頼人・IdP 管理者）。
 
-## 2. AgentStack 側（実装済みの適用手順）
+## 2. 和律側（実装済みの適用手順）
 
 1. **OIDC 接続設定（環境変数で確定済み）**:
 

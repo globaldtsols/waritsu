@@ -38,7 +38,7 @@ export function LoginForm({ onAuthenticated }: { onAuthenticated: (actor: Actor)
   return (
     <main className="login-page">
       <form className="login-card" onSubmit={submit}>
-        <p className="eyebrow">AgentStack</p>
+        <p className="eyebrow">和律</p>
         <h1>AI Control Room ログイン</h1>
         <p className="login-note">
           IdP（Entra ID / SAML）連携までは、管理者アカウントでのみログインできます。
@@ -63,7 +63,7 @@ export function LoginForm({ onAuthenticated }: { onAuthenticated: (actor: Actor)
           autoComplete="current-password"
           required
         />
-        {/* #85（PO 決定④: MFA 必須）: TOTP 6 桁コード。認証アプリで AgentStack を登録して使用。 */}
+        {/* #85（PO 決定④: MFA 必須）: TOTP 6 桁コード。認証アプリの登録名は TOTP issuer が旧名「AgentStack」のまま（据え置き）。 */}
         <label className="field-label" htmlFor="login-totp">MFA コード（6 桁）</label>
         <input
           id="login-totp"
