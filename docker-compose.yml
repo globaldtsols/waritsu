@@ -40,8 +40,16 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    # liveness 判定: HTTP レスポンスがあれば生存（worker と同じ意味論）。接続不能のみ停止とみなす。
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/').then(() => process.exit(0)).catch(() => process.exit(1))\""]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
 
   # モックワーカー（worker/index.ts を tsx で実行）。health（127.0.0.1:3101）はコンテナ内部のみでホスト公開しない。
+  # compose ps に表示される 3000/tcp は共有イメージの EXPOSE 継承であり、ワーカーのポートではない（health は 3101・コンテナ内部のみ）。
   worker:
     image: waritsu:local
     command: ["node", "--import", "tsx", "worker/index.ts"]

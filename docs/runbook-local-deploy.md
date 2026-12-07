@@ -79,5 +79,5 @@
 
 - 認証の概要・環境変数: README「認証とアクセス制御」「構成（環境変数）」
 - IdP 設定・break-glass 手順の正本: [runbook-idp-setup.md](runbook-idp-setup.md) §3・§4（TOTP シークレット喪失時の復旧は §4 運用 notes）
-- ロールバック／kill switch: [runbook-rollback.md](runbook-rollback.md)（`docker-compose.yml` の app/worker は `restart: unless-stopped`・worker は healthcheck 済み）
+- ロールバック／kill switch: [runbook-rollback.md](runbook-rollback.md)（`docker-compose.yml` の app/worker は `restart: unless-stopped`・healthcheck 済み）
 - デプロイ準備の判断記録: [#85](https://github.com/globaldtsols/waritsu/issues/85) の決定コメント

@@ -1,8 +1,10 @@
 ' 和律ローカル開発環境 UML デプロイ図（現行構成・実装済み）
 ' 正本: docs/design.md §1「現在の構成（ローカルモック）」。
 ' 再生成: README「アーキテクチャ」節の手順（java -jar <jar> -tpng docs/images/architecture-*.puml）
+' フォント: Meiryo（Windows 標準の CJK フォント）。他環境で再生成する場合は defaultFontName を
+' その環境に実在する CJK フォント（例: macOS なら Hiragino Sans）へ変更すること。未解決だと日本語が豆腐（□）になる。
 @startuml architecture-local
-skinparam defaultFontName "Hiragino Sans"
+skinparam defaultFontName "Meiryo"
 skinparam defaultFontSize 13
 skinparam dpi 160
 skinparam shadowing false
@@ -25,7 +27,7 @@ node "**開発者マシン**\n<<device>>" as DEV #F1F5F9 {
   node "**Docker Compose**\nコンテナオーケストレーション\n（Docker Engine 上）" as DC #F8FAFC {
     node "**app コンテナ**\n<<execution environment>>\nNext.js 本番サーバー（next start）\nNode.js 24・ポート 3000（ループバック）\nUI・REST /api/v1/*・SSE" as ENW #DBEAFE
     node "**worker コンテナ**\n<<execution environment>>\nモックワーカー（node --import tsx）\nCommand/Outbox 処理\nhealth: 127.0.0.1:3101/health（コンテナ内）" as ENR #DBEAFE
-    database "**PostgreSQL 16.6**\n<<database>>\nコンテナ・ポート 5432\nDB workstack" as PG #DCFCE7
+    database "**PostgreSQL 16.6**\n<<database>>\nコンテナ・ポート 5432（ループバック）\nDB workstack" as PG #DCFCE7
   }
 }
 

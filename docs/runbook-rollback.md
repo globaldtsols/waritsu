@@ -19,7 +19,7 @@ docker compose up -d --force-recreate app worker
 ```
 
 - 環境変数は **呼び出しごとに読み取る**ため、理論上はアプリ内リセットでも切替可能だが、運用上はコンテナ再生成で確実に適用する。
-- `--force-recreate` は再作成完了まで数秒だけ旧コンテナが有効な過渡窓があるため、再生成完了後に状態確認（`docker compose ps`）を行い、期待状態に至らなければ再実行する。
+- `--force-recreate` は再作成完了まで数秒だけ旧コンテナが有効な過渡窓があるため、再生成完了後に状態確認（`docker compose ps`。Podman＋外部 compose プロバイダの場合は STATUS 列に health 注記が出ないため、`podman inspect --format '{{.Name}} {{.State.Health.Status}}' <container>` で health を確認する）を行い、期待状態に至らなければ再実行する。
 - ワーカーのヘルスエンドポイント（`/health`、既定 `127.0.0.1:3101`・`WORKER_HEALTH_PORT`）は **コンテナ内部のみでホスト公開しない**ため、コンテナ内から確認する:
   ```bash
   docker compose exec worker node -e "fetch('http://127.0.0.1:3101/health').then(r=>r.text()).then(console.log)"
@@ -129,7 +129,7 @@ npm run worker:strata
 - **停止中は claim も announce も走らない**（`runtime_lease_expired_awaiting_human` は tick 内で
   発行される）。API とダッシュボードが生きていても live/モックの進行は無言で止まっている。
 - 常駐は supervisor が管理する: ローカル構成では repo の `docker-compose.yml` が app/worker に
-  `restart: unless-stopped`、worker に healthcheck を設定済み。クラウド（Container Apps 等）では
+  `restart: unless-stopped` と healthcheck を設定済み。クラウド（Container Apps 等）では
   プラットフォームの restart ポリシーが supervisor となる。
 - Postgres 側の `lock_timeout`（5 秒・`55P03`）と `statement_timeout`（15 秒・`57014`）による失敗は
   **有界の通常失敗**で、lease fence の異常でも `runtime_commit_rejected` とは無関係。ここを
