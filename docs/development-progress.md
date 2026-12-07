@@ -118,7 +118,7 @@
 | 残課題・バグ | GitHub Issue のみ（ドキュメントへ二重管理しない） |
 | タスク・進捗管理（残タスク・ゲート後続処理・リリース工程） | GitHub Issue が正本（2026-12-06 PO 指示）。本書は要約と参照のみ |
 | 過去の追記専用記録 | [development-progress-history.md](development-progress-history.md)（凍結。過去条目は改変しない） |
-| 指示書の履歴記録（改版履歴・承認／実施記録の詳細・旧§13チェックリスト） | [development-instructions-history.md](development-instructions-history.md)（凍結。2026-12-07 移設。過去条目は改変しない） |
+| 指示書の履歴記録（改版履歴・承認／実施記録の詳細・PH5〜PH9 フェーズ詳細・旧§13チェックリスト） | [development-instructions-history.md](development-instructions-history.md)（凍結。2026-12-07 移設。過去条目は改変しない） |
 
 ## 検証と PR フロー
 
