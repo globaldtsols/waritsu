@@ -63,7 +63,7 @@
 
    - <http://localhost:3000> でユーザー名＋パスワード＋6 桁 TOTP コードでログインできる（TOTP は 30 秒ステップ・許容窓 ±1 ステップ）
    - `auth_sessions` テーブルに登録行が作られる
-   - ダッシュボードにセッション一覧（SessionsPanel）が表示される
+   - ダッシュボードの「管理」タブ（approver ロール）にセッション一覧（SessionsPanel）が表示される
    - SessionsPanel から失効 → 当該セッションの API が 401 になる（中央失効）
    - セッション期限切れ後、60 秒ポーリングで自動ログアウトする
    - `audit_events` に `auth.login` / `auth.login_failed` が記録される
@@ -74,6 +74,6 @@
 ## 関連
 
 - 認証の概要・環境変数: README「認証とアクセス制御」「構成（環境変数）」
-- IdP 設定・break-glass 手順の正本: [runbook-idp-setup.md](runbook-idp-setup.md) §3（TOTP シークレット喪失時の再登録を含む）
+- IdP 設定・break-glass 手順の正本: [runbook-idp-setup.md](runbook-idp-setup.md) §3・§4（TOTP シークレット喪失時の復旧は §4 運用 notes）
 - ロールバック／kill switch: [runbook-rollback.md](runbook-rollback.md)（`docker-compose.yml` は postgres のみで、app/worker の再起動は担当しない点に留意）
 - デプロイ準備の判断記録: [#85](https://github.com/globaldtsols/agentstack/issues/85) の決定コメント

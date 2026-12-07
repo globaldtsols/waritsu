@@ -149,7 +149,7 @@ npm run auth:generate -- <username>
 出力される `AGENTSTACK_ADMIN_PASSWORD_HASH`・`AGENTSTACK_SESSION_SECRET`・`AGENTSTACK_ADMIN_TOTP_SECRET` を `.env.local` に設定し、`AGENTSTACK_EMERGENCY_LOGIN_ENABLED=true` を併せて設定すると、<http://localhost:3000> のログインフォームからサインインできます。管理者ログインには 6 桁の TOTP コードが必須です。`otpauth://` URI を認証アプリ（PO 決定: Microsoft Authenticator）に登録してから使用します。
 
 - パスワードは scrypt（N=16384、r=8、p=1）ハッシュのみを保存し、平文はどこにも残しません。
-- TOTP は 30 秒ステップ・6 桁・許容窓 ±1 ステップ（RFC 6238 標準動作・#85）。失効済み・未登録セッションは [Next 16 Proxy](src/proxy.ts) が中央で拒否し、ダッシュボードのセッション一覧（SessionsPanel）から個別に即時失効できます。
+- TOTP は 30 秒ステップ・6 桁・許容窓 ±1 ステップ（RFC 6238 標準動作・#85）。失効済み・未登録セッションは [Next 16 Proxy](src/proxy.ts) が中央で拒否し、ダッシュボードの「管理」タブ（approver ロール）のセッション一覧（SessionsPanel）から個別に即時失効できます。
 - セッションは HMAC-SHA256 署名付きの opaque token を HttpOnly / SameSite=Lax Cookie に格納します（既定 12 時間）。改変された Cookie は復号前に拒否します。
 - 同じ IP・ユーザー名で 15 分以内に 5 回失敗すると、15 分間ログインできません（429）。
 - ログインの成否は `audit_events` に `auth.login` / `auth.login_failed`（`emergency: true` 付き）として記録されます。
