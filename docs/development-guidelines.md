@@ -38,7 +38,7 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 
 以下は旧「開発指示書」の作業ルール11〜13（2026-12-07 切り出し。文言は変更しない）であり、ガイダンスではなく**不変条件**である。実施メカニズム: エージェントレビューゲートと CI 必須チェック（[.github/skills/pr-workflow/SKILL.md](../.github/skills/pr-workflow/SKILL.md)）、承認記録（Issue/PR）、実装テスト（HR13 状態遷移・AT28〜AT34 回帰）による強制とする（ブランチ保護は現リポジトリでは未設定）。
 
-1. Human Approval（HR13）はAI出力・リクエスト本文のactorIdだけでは成立させない。stale／expired／consumed／actionDigest不一致の承認を再使用中せず、副作用Tool実行直前に承認とPolicyを再検証し、確認できない場合は Fail Closed とする。UI・Channel側の承認だけでゲートを外さない。
+1. Human Approval（HR13）はAI出力・リクエスト本文のactorIdだけでは成立させない。stale／expired／consumed／actionDigest不一致の承認を再中使用せず、副作用Tool実行直前に承認とPolicyを再検証し、確認できない場合は Fail Closed とする。UI・Channel側の承認だけでゲートを外さない。
 2. Standard UI／AgentStack API 経路に Optional Integration や Copilot Managed Runtime（DR-CMR-01）の必須依存を作らない。Channel／Integration を追加する場合は AgentStack API→Governance Plane 経由とし、UI と同じ Risk分類・承認・5枠・予算・版・actionDigest・監査を適用する（HR14）。
 3. AT28〜AT34 や Release Gate（G0〜G4）の通過を、文書改訂・モック構成・AIレビューだけでは「通過」と扱わない。実施した版の証跡を記録する。
 
