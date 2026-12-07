@@ -113,7 +113,7 @@
 | 要件・受入条件の変更 | [requirements.md](requirements.md)（唯一の要件正本）のみ |
 | 技術構成・内部API・運用・公式技術判断 | [design.md](design.md)（技術判断記録節へ日付付きで追記） |
 | フェーズ分割・入口・出口ゲート・フェーズ／ゲート状態 | [development-phase-gates.md](development-phase-gates.md)（旧開発指示書。CTO 承認制。承認なしにゲート条件を変えない） |
-| 恒常作業ルール・Copilot用プロンプト・完了報告の書式 | [development-guidelines.md](development-guidelines.md)（2026-12-07 切り出し。不変条件（MUST）専用節を含む。変更は CTO・PO 承認制） |
+| 恒常作業ルール（不変条件 MUST を含む）・Copilot用プロンプト・完了報告の書式 | [development-guidelines.md](development-guidelines.md)（2026-12-07 切り出し。不変条件（MUST）専用節を含む。変更は CTO・PO 承認制） |
 | 現在地・引き継ぎ・依頼人の TODO・残課題の状況 | 本書の該当節を**in place で更新** |
 | 日付入りの作業・検証明細 | PR 本文と Issue コメント（本書には要約と参照のみ） |
 | PR マージ記録 | 本書には記録しない（正本は PR 本文・Issue コメント・git 履歴）。現在地の内容は実装 PR と同一 PR 内で in place 更新（pr-workflow 手順 8） |

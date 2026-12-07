@@ -1,9 +1,9 @@
 # agentstack 開発ガイドライン
 
-- 更新日：2026-12-07（新規。[フェーズ計画・ゲート管理書](development-phase-gates.md)（旧「開発指示書（フェーズごと）」・旧ファイル名 docs/development-instructions.md）から恒常ガイダンスを切り出し。旧作業ルール11〜13（HR13・HR14/DR-CMR-01・ゲート通過証跡）は**不変条件（MUST）**として本書の専用節へ分離した。**ゲート条件・フェーズ状態・ゲート結果・承認状態とは無関係な恒常規則のみを収める**。）
+- 更新日：2026-12-07（新規。[フェーズ計画・ゲート管理書](development-phase-gates.md)（旧「開発指示書（フェーズごと）」・旧ファイル名 docs/development-instructions.md）から恒常ガイダンスを切り出し。旧作業ルール11〜13（HR13・HR14/DR-CMR-01・ゲート通過証跡）は**不変条件（MUST）**として本書の専用節へ分離した。作業ルール10の対象は既存文書（AGENTS.md・本書・フェーズ計画・ゲート管理書）として明示——切り出しに伴う指示対象の明確化で、趣旨は変更しない。**ゲート条件・フェーズ状態・ゲート結果・承認状態とは無関係な恒常規則のみを収める**。）
 - 対応版：[要件定義書](requirements.md) 文書版1.3（2026-11-27）、[基本設計書](design.md)
 - 位置付け：エージェントと人間の開発作業に適用する**恒常ガイダンス**。安全条件・作業ルール・継続用プロンプト・完了報告の書式を収める。ゲートや承認の定義は行わない——承認済みフェーズ計画とゲート定義・状態の正本は[フェーズ計画・ゲート管理書](development-phase-gates.md)、リポジトリ恒常規則（Source of truth）は [AGENTS.md](../AGENTS.md)、PR・レビューゲート・マージ運用は [.github/skills/pr-workflow/SKILL.md](../.github/skills/pr-workflow/SKILL.md) が正本。
-- 効力：作業ルール1〜10はガイダンス（SHOULD級）とする。不変条件（MUST）節はガイダンスではなく**必須条件**であり、弱める・回避するにはフェーズ計画・ゲート管理書のゲート条件と同様に CTO・PO の承認を要する。
+- 効力：作業ルール1〜10はガイダンス（SHOULD級）とするが、本文の追加・変更・削除は README「書き分けルール」と開発進捗書「文書体系と記録の書き分けルール」に従い CTO・PO の承認を要する。不変条件（MUST）節はガイダンスではなく**必須条件**であり、弱める・回避するにはフェーズ計画・ゲート管理書のゲート条件と同様に CTO・PO の承認を要する。
 
 ## 共通の使い方とプロンプト
 
@@ -36,7 +36,7 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 
 ## 不変条件（MUST）
 
-以下は旧「開発指示書」の作業ルール11〜13（2026-12-07 切り出し。文言は変更しない）であり、ガイダンスではなく**不変条件**である。実施メカニズム: エージェントレビューゲートと CI 必須チェック（[.github/skills/pr-workflow/SKILL.md](../.github/skills/pr-workflow/SKILL.md)）、ブランチ保護、承認記録（Issue/PR）、実装テスト（HR13 状態遷移・AT28〜AT34 回帰）による強制とする。
+以下は旧「開発指示書」の作業ルール11〜13（2026-12-07 切り出し。文言は変更しない）であり、ガイダンスではなく**不変条件**である。実施メカニズム: エージェントレビューゲートと CI 必須チェック（[.github/skills/pr-workflow/SKILL.md](../.github/skills/pr-workflow/SKILL.md)）、承認記録（Issue/PR）、実装テスト（HR13 状態遷移・AT28〜AT34 回帰）による強制とする（ブランチ保護は現リポジトリでは未設定）。
 
 1. Human Approval（HR13）はAI出力・リクエスト本文のactorIdだけでは成立させない。stale／expired／consumed／actionDigest不一致の承認を再使用中せず、副作用Tool実行直前に承認とPolicyを再検証し、確認できない場合は Fail Closed とする。UI・Channel側の承認だけでゲートを外さない。
 2. Standard UI／AgentStack API 経路に Optional Integration や Copilot Managed Runtime（DR-CMR-01）の必須依存を作らない。Channel／Integration を追加する場合は AgentStack API→Governance Plane 経由とし、UI と同じ Risk分類・承認・5枠・予算・版・actionDigest・監査を適用する（HR14）。
@@ -50,6 +50,8 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 - docs/design.md：基本設計書（現行構成・実装構成提案・内部API案・目標構成・運用・Provider Readiness・技術判断・仮判断）。
 - docs/development-phase-gates.md：フェーズ計画・ゲート管理書（旧開発指示書。CTO承認済みフェーズ分割（PH1〜PH10）・各フェーズの入口・出口ゲート・Release Gate（G0〜G4）対応・フェーズ／ゲート状態の正本）。
 - docs/development-guidelines.md：開発ガイドライン（本書。恒常ガイダンスと不変条件（MUST））。
+- AGENTS.md：リポジトリ恒常規則（Source of truth・作業境界・検証と Git ワークフロー・タスク→スキル対応表）。
+- .github/skills/pr-workflow/SKILL.md：PR 作成・レビューゲート・CI 確認・マージ・リモートブランチ削除運用の正本。
 - docs/development-progress.md：開発進捗書（引き継ぎ文書：依頼人の TODO、現在地、次セッション引き継ぎ、残課題のIssue対応表）。タスク・進捗管理は 2026-12-06 より GitHub Issue が正本（PO 指示）で、本文は要約と参照のみ保持する。日付入りの詳細記録は PR 本文と Issue コメントへ書く（過去の追記専用記録は development-progress-history.md に凍結・改変しない）。
 - docs/development-instructions-history.md：指示書アーカイブ（凍結。旧開発指示書から移設した日付付き改版履歴・承認／実施記録の詳細・PH5〜PH9 フェーズ詳細・旧§13チェックリストの逐語保存。以後改変・更新しない）。
 - 必要に応じて短いリポジトリ用Copilot指示ファイルを作る。ただし本書・フェーズ計画・ゲート管理書の全文を常時読込用へ重複コピーせず、安全条件と各文書への参照に絞る。

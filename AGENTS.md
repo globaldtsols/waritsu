@@ -81,7 +81,7 @@ Do not report a validation that was not run. Use exact pass/fail and relevant en
 - Prefer existing package-manager, scaffold, refactoring, test, and formatting tools.
 - Use `git diff --check` for basic whitespace validation.
 - Use `.github/skills/pr-workflow/SKILL.md` for PR creation and merge work; merging requires explicit approval from the requester.
-- When the main purpose of the task is a specific responsibility, use the matching skill file under `.github/skills/`:
+- When the main purpose of the task is a specific responsibility, use the matching skill file `.github/skills/<name>/SKILL.md`:
   - `requirements-engineer`: requirements analysis, requirement definitions, acceptance criteria, traceability
   - `software-architect`: system design, architecture options, ADRs, non-functional design
   - `software-engineer`: detailed design, feature implementation, unit tests, developer docs
