@@ -59,34 +59,22 @@ jobs:
       pull-requests: read # PR メタデータ・レビュー・レビュースレッドの読み取り
       issues: read # timeline の review_requested 読み取り（停滞検知）
     outputs:
-      run_full_ci: ${{ steps.decide.outputs.run_full_ci || steps.decide_full.outputs.run_full_ci }}
-      gate_reason: ${{ steps.decide.outputs.gate_reason || steps.decide_full.outputs.gate_reason }}
+      run_full_ci: ${{ steps.decide.outputs.run_full_ci || steps.decide_full.outputs.run_full_ci || steps.decide_bootstrap.outputs.run_full_ci }}
+      gate_reason: ${{ steps.decide.outputs.gate_reason || steps.decide_full.outputs.gate_reason || steps.decide_bootstrap.outputs.gate_reason }}
     steps:
       # 判定スクリプトはデフォルトブランチ側で実行する（PR 自身のゲート改変を防ぐ）。
-      # 初回導入期（デフォルトブランチに scripts/ci-gate.ts が存在しない期間）は次の
-      # ブートストラップステップが PR head から取り込む。その期間は人間の
-      # レビューゲートでカバーする。
+      # 初回導入期（デフォルトブランチに scripts/ci-gate.ts が存在しない期間）は
+      # フォールバックステップがフル CI 実行に倒す（PR head のコードを実行しない）。
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
-
-      - name: Bootstrap gate script (初回導入期)
-        if: github.event_name == 'pull_request'
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          if [ ! -f scripts/ci-gate.ts ]; then
-            echo "::warning::scripts/ci-gate.ts がデフォルトブランチに存在しないため、PR #${PR_NUMBER} の head からブートストラップします（初回導入期のみ）"
-            git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-bootstrap"
-            git checkout refs/remotes/origin/pr-bootstrap -- scripts/ci-gate.ts
-          fi
 
       - uses: actions/setup-node@v4
         with:
           node-version: 24
 
       - name: Install dependencies
-        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '')
+        if: (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '')) && hashFiles('scripts/ci-gate.ts') != ''
         env:
           # gate ジョブはブラウザを実行しないため Playwright のブラウザDLを省略（高速化）。
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
@@ -94,7 +82,7 @@ jobs:
 
       - name: Evaluate gate (PR)
         id: decide
-        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '')
+        if: (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '')) && hashFiles('scripts/ci-gate.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
           AI_REVIEWER_LOGINS: ${{ vars.AI_REVIEWER_LOGINS }}
@@ -114,6 +102,15 @@ jobs:
           {
             echo "run_full_ci=true"
             echo "gate_reason=non-pr-event"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Fallback (初回導入期はデフォルトブランチに判定スクリプトなし → フル CI 実行)
+        id: decide_bootstrap
+        if: steps.decide.outcome == 'skipped'
+        run: |
+          {
+            echo "run_full_ci=true"
+            echo "gate_reason=bootstrap-script-absent"
           } >> "$GITHUB_OUTPUT"
 
   verify:
