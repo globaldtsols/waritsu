@@ -93,7 +93,7 @@ function checkSkillFile(file: string): void {
       fail(file, 'frontmatter が YAML マップではありません');
     } else {
       const values = parsed as Record<string, unknown>;
-      name = typeof values.name === 'string' ? values.name.trim() : null;
+      name = typeof values.name === 'string' ? values.name : null;
       description = typeof values.description === 'string' ? values.description.trim() : null;
       if (name !== skillName) {
         fail(file, `frontmatter name (${name ?? 'missing'}) がディレクトリ名 (${skillName}) と一致しません`);
