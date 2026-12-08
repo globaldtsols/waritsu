@@ -5,6 +5,9 @@
 # CHANGES_REQUESTED なし）を満たしたら ci.yml を dispatch する。
 # 判定ロジック・重複防止（同一 SHA でフル CI 済みなら再 dispatch しない）は
 # scripts/ci-gate.ts の poll モードに共通化してある。
+# 変更集合にゲート／ワークフロー定義ファイル（.github/workflows/**・
+# scripts/ci-gate.ts）を含む PR は自動 dispatch しない（head 側定義で実行される
+# ためゲートを信用できない。手動 workflow_dispatch を使用）。
 # AI レビュワー未指名 PR は ci.yml の pull_request トリガーで既に即時実行済みの
 # ため、このポーラーは延期中（AI 指名済み）の PR の検知・解除が主目的。
 
@@ -34,16 +37,32 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Check open PRs (open PR が無ければ早期終了)
+        id: open_prs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" --jq 'length')
+          echo "count=${count}" >> "$GITHUB_OUTPUT"
+          echo "open PR count: ${count}"
+
       - uses: actions/checkout@v4
+        if: steps.open_prs.outputs.count != '0'
 
       - uses: actions/setup-node@v4
+        if: steps.open_prs.outputs.count != '0'
         with:
           node-version: 24
 
       - name: Install dependencies
+        if: steps.open_prs.outputs.count != '0'
+        env:
+          # ポーラーはブラウザを実行しないため Playwright のブラウザDLを省略（高速化）。
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
         run: npm ci --no-audit --no-fund
 
       - name: Poll gate status
+        if: steps.open_prs.outputs.count != '0'
         env:
           GH_TOKEN: ${{ github.token }}
           AI_REVIEWER_LOGINS: ${{ vars.AI_REVIEWER_LOGINS }}

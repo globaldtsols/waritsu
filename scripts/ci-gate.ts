@@ -82,12 +82,20 @@ export const DEFAULT_STALL_HOURS = 24;
 
 /** AI レビュワー login 一覧を解釈する（空エントリ・重複を除外）。 */
 export function parseAiReviewerLogins(raw: string | undefined): string[] {
-  if (!raw) return [...DEFAULT_AI_REVIEWER_LOGINS];
+  if (raw === undefined || raw.trim().length === 0) {
+    return [...DEFAULT_AI_REVIEWER_LOGINS];
+  }
   const logins = raw
     .split(/[,\n]/)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
-  if (logins.length === 0) return [...DEFAULT_AI_REVIEWER_LOGINS];
+  if (logins.length === 0) {
+    // 「設定されたが有効な login を持たない」誤設定は失敗として顕在化させる
+    // （既定に黙ってフォールバックすると、意図した上書きと打ち間違いが区別できない）。
+    throw new Error(
+      'AI_REVIEWER_LOGINS は設定されていますが有効な login がありません（カンマまたは改行区切りの一覧を指定してください）',
+    );
+  }
   return [...new Set(logins)];
 }
 
@@ -97,13 +105,23 @@ export function isDocsOnlyChange(filenames: string[]): boolean | null {
   return filenames.every((f) => f.startsWith('docs/') || f.endsWith('.md'));
 }
 
+/** ゲート判定自体を変えるファイル（ワークフロー定義・判定ロジック）を含みますか。 */
+const GATE_SENSITIVE_FILES = new Set(['scripts/ci-gate.ts']);
+
+export function touchesGateSensitiveFiles(filenames: string[]): boolean {
+  return filenames.some(
+    (f) => f.startsWith('.github/workflows/') || GATE_SENSITIVE_FILES.has(f),
+  );
+}
+
 /**
  * フル CI を実行するかを判定する。判定順序:
  * 1. PR 系イベント以外 → 実行（non-pr-event）
  * 2. force 指定 → 実行（forced）
  * 3. docs のみ → スキップ（docs-only。AI 指名でもスキップが優先）
  * 4. AI レビュワー未指名・未レビュー → 実行（no-ai-reviewer。現状維持）
- * 5. AI 指名・未レビュー → 停滞（既定 24h）なら実行、それ未満は延期
+ * 5. AI 指名・未レビュー → 停滞（既定 24h）かつ未解決スレッドなし・CHANGES_REQUESTED なし
+ *    なら実行（stall-fallback）。停滞していても人の指摘が残っていれば延期を優先する
  * 6. AI レビュー済み → 全スレッド resolved かつ CHANGES_REQUESTED 無ければ実行
  */
 export function decideCiGate(input: CiGateInput): CiGateDecision {
@@ -124,11 +142,15 @@ export function decideCiGate(input: CiGateInput): CiGateDecision {
     return { runFull: true, reason: 'no-ai-reviewer' };
   }
   if (aiReviewAuthors.length === 0) {
-    // AI 指名済み・まだレビューが無い。停滞時のみフォールバック実行。
+    // AI 指名済み・まだレビューが無い。停滞（既定 24h）時だけフォールバック実行するが、
+    // 未解決のレビュースレッドまたは未処理の CHANGES_REQUESTED が残っていれば
+    // 「指摘解決」を優先して延期する（フォールバックで指摘を無視しない）。
     const stalled =
       input.hoursSinceAiDesignation !== null &&
       input.hoursSinceAiDesignation >= input.stallHoursThreshold;
-    if (stalled) {
+    const reviewClear =
+      input.unresolvedThreadCount === 0 && !input.changesRequestedOutstanding;
+    if (stalled && reviewClear) {
       return { runFull: true, reason: 'stall-fallback' };
     }
     return { runFull: false, reason: 'awaiting-ai-review' };
@@ -224,14 +246,18 @@ export function fetchPrGateData(
   ]).trim();
   const changedFiles = filesOut.length > 0 ? filesOut.split('\n') : [];
 
-  // reviewDecision と未解決スレッド数を GraphQL で取得（first:100 で足りないと
-  // 思われる規模の PR はほぼ無いが、超える場合は過大評価側＝延期に倒れる）。
+  // reviewDecision と未解決スレッド数を GraphQL で取得する。reviewThreads は
+  // first:100 で切り詰めるため、pageInfo.hasNextPage が true なら 100 件超の未解決数が
+  // 不明 → 「少なくとも 1 件未解決」として延期側（安全側）に倒す。
   const gql = ghJson<{
     data: {
       repository: {
         pullRequest: {
           reviewDecision: string | null;
-          reviewThreads: { nodes: Array<{ isResolved: boolean }> };
+          reviewThreads: {
+            nodes: Array<{ isResolved: boolean }>;
+            pageInfo: { hasNextPage: boolean };
+          } | null;
         } | null;
       };
     };
@@ -239,7 +265,7 @@ export function fetchPrGateData(
     'api',
     'graphql',
     '-f',
-    'query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewDecision reviewThreads(first: 100) { nodes { isResolved } } } } }',
+    'query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewDecision reviewThreads(first: 100) { nodes { isResolved } pageInfo { hasNextPage } } } } }',
     '-f',
     `owner=${repo.split('/')[0]}`,
     '-f',
@@ -251,9 +277,16 @@ export function fetchPrGateData(
   if (prNode === null) {
     throw new Error(`PR #${prNumber} not found in ${repo}`);
   }
-  const unresolvedThreadCount = prNode.reviewThreads.nodes.filter(
-    (n) => !n.isResolved,
-  ).length;
+  const reviewThreads = prNode.reviewThreads;
+  // reviewThreads が読めない異常系は安全側（未解決あり＝延期）に倒す。
+  const unresolvedInPage =
+    reviewThreads === null
+      ? 1
+      : reviewThreads.nodes.filter((n) => !n.isResolved).length;
+  const unresolvedThreadCount =
+    reviewThreads !== null && reviewThreads.pageInfo.hasNextPage
+      ? Math.max(unresolvedInPage, 1) // 切り詰めあり → 過大評価側（延期）
+      : unresolvedInPage;
 
   // timeline の review_requested から AI 指名経過時間を計算（失敗しても null 続行）。
   let hoursSinceAiDesignation: number | null = null;
@@ -351,6 +384,11 @@ export interface RunInfo {
 
 /** ランのジョブ一覧からフル CI の状態を分類する。 */
 export function classifyRun(jobs: RunJobInfo[]): FullCiState {
+  if (jobs.length === 0) {
+    // ラン直後はジョブがまだ生成されない。gate-skipped と誤分類すると
+    // 二重 dispatch を誘発するため running として扱う。
+    return 'running';
+  }
   const gateJob = jobs.find((j) => j.name === GATE_JOB_NAME);
   if (gateJob !== undefined && gateJob.conclusion === 'failure') {
     return 'gate-failed';
@@ -521,7 +559,7 @@ function runCheck(opts: CliOptions): void {
       `未解決スレッド: ${data.unresolvedThreadCount}`,
   );
   console.log(
-    `[ci-gate] PR #${data.number}: run_full_ci=${decision.runFull} reason=${decision.reason}`,
+    `[ci-gate] PR #${data.number}: run_full_ci=${decision.runFull} reason=${decision.reason} ai_reviewer_logins=${aiReviewerLogins.join(',')}`,
   );
 }
 
@@ -562,6 +600,7 @@ function runPoll(opts: CliOptions): void {
   let dispatched = 0;
   let deferred = 0;
   let skipped = 0;
+  let errors = 0;
   for (const pr of prs) {
     if (pr.baseRefName !== 'main') {
       console.log(`[ci-gate] PR #${pr.number}: base=${pr.baseRefName}（main 以外）→ skip`);
@@ -583,6 +622,16 @@ function runPoll(opts: CliOptions): void {
     }
     try {
       const data = fetchPrGateData(opts.repo, pr.number, aiReviewerLogins);
+      if (touchesGateSensitiveFiles(data.changedFiles)) {
+        // 変更集合にゲート／ワークフロー定義を含む PR は、dispatch が head 側定義で
+        // 実行されるため自動 dispatch してもゲートを信用できない → 手動
+        // workflow_dispatch（必要なら force=true）を要求する。
+        console.log(
+          `[ci-gate] PR #${pr.number}: ゲート／ワークフロー定義ファイルを変更 → skip（自動 dispatch 対象外。手動 workflow_dispatch を使用）`,
+        );
+        skipped++;
+        continue;
+      }
       const input = toGateInput(data, {
         isPullRequestEvent: true,
         force: false,
@@ -604,14 +653,31 @@ function runPoll(opts: CliOptions): void {
         );
         continue;
       }
-      if (decision.reason === 'stall-fallback' && !hasStallComment(opts.repo, pr.number)) {
-        postStallComment(opts.repo, pr.number, opts.stallHours);
-      }
       if (opts.dryRun) {
+        // dry-run は書き込み操作（コメント投稿・dispatch）を一切行わず、予定のみ出力する。
+        if (decision.reason === 'stall-fallback') {
+          console.log(
+            `[ci-gate] PR #${pr.number}: [dry-run] stall 通知コメントの投稿を予定`,
+          );
+        }
         console.log(
           `[ci-gate] PR #${pr.number}: [dry-run] dispatch 予定: ${pr.headRefName} @ ${pr.headSha}（${decision.reason}）`,
         );
       } else {
+        if (
+          decision.reason === 'stall-fallback' &&
+          !hasStallComment(opts.repo, pr.number)
+        ) {
+          try {
+            postStallComment(opts.repo, pr.number, opts.stallHours);
+          } catch (err) {
+            // コメント投稿の失敗で dispatch 本体を止めない（フォールバック CI が主眼）。
+            console.warn(
+              `[ci-gate] PR #${pr.number}: stall 通知コメントの投稿に失敗（dispatch は続行）:`,
+              err,
+            );
+          }
+        }
         // dispatch 時に PR 番号を渡すと ci.yml 側でもう一度判定される（多層防御）。
         gh([
           'workflow',
@@ -631,12 +697,20 @@ function runPoll(opts: CliOptions): void {
       dispatched++;
     } catch (err) {
       console.error(`[ci-gate] PR #${pr.number}: 処理エラー（続行）:`, err);
-      skipped++;
+      errors++;
     }
   }
   console.log(
-    `[ci-gate] poll 完了: dispatch=${dispatched} defer=${deferred} skip=${skipped} total=${prs.length}`,
+    `[ci-gate] poll 完了: dispatch=${dispatched} defer=${deferred} skip=${skipped} errors=${errors} total=${prs.length}`,
   );
+  if (errors > 0) {
+    // 構造的失敗（トークン権限変更・API 仕様変更など）はスケジュール実行の失敗として
+    // 顕在化させ、放置しない。個別 PR の失敗続行方針は維持する。
+    appendSummary(
+      `## CI レビューゲートポーラー\n\n⚠️ ${errors} 件の PR で処理エラーが発生しました（詳細は run ログ）。視認性のためスケジュール実行を失敗として扱います。`,
+    );
+    process.exitCode = 1;
+  }
 }
 
 // 直接実行された場合のみ CLI を動かす（vitest から import しても副作用なし）。

@@ -7,7 +7,7 @@
 #   判定ロジックは scripts/ci-gate.ts（以下の gate ジョブ）に共通化してある。
 # - AI レビュワー未指名の PR は従来どおり即時実行。docs のみ変更の PR はスキップ。
 # - GitHub に「レビュースレッド解決」イベントが無いため、ci-review-poll.yml が
-#   時間的にポーリングし、解決を検知したら本ワークフローを dispatch する。
+#   30 分ごとにポーリングし、解決を検知したら本ワークフローを dispatch する。
 # - push main トリガーは削除（pull_request との二重実行解消）。代替として
 #   毎夜 18:30 UTC（JST 03:30）に main の schedule フル CI をフォールバックさせる。
 # - workflow_dispatch: pr_number 指定時はその PR を再判定、force=true でゲートを
@@ -62,7 +62,24 @@ jobs:
       run_full_ci: ${{ steps.decide.outputs.run_full_ci || steps.decide_full.outputs.run_full_ci }}
       gate_reason: ${{ steps.decide.outputs.gate_reason || steps.decide_full.outputs.gate_reason }}
     steps:
+      # 判定スクリプトはデフォルトブランチ側で実行する（PR 自身のゲート改変を防ぐ）。
+      # 初回導入期（デフォルトブランチに scripts/ci-gate.ts が存在しない期間）は次の
+      # ブートストラップステップが PR head から取り込む。その期間は人間の
+      # レビューゲートでカバーする。
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Bootstrap gate script (初回導入期)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ ! -f scripts/ci-gate.ts ]; then
+            echo "::warning::scripts/ci-gate.ts がデフォルトブランチに存在しないため、PR #${PR_NUMBER} の head からブートストラップします（初回導入期のみ）"
+            git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-bootstrap"
+            git checkout refs/remotes/origin/pr-bootstrap -- scripts/ci-gate.ts
+          fi
 
       - uses: actions/setup-node@v4
         with:
@@ -70,6 +87,9 @@ jobs:
 
       - name: Install dependencies
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '')
+        env:
+          # gate ジョブはブラウザを実行しないため Playwright のブラウザDLを省略（高速化）。
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
         run: npm ci --no-audit --no-fund
 
       - name: Evaluate gate (PR)
@@ -99,8 +119,11 @@ jobs:
   verify:
     name: typecheck / unit / integration / build / e2e (Chromium)
     needs: gate
-    # ゲートがフル CI 必要と判定した場合のみ実行。ゲート失敗時はこのジョブを
+    # ゲートがフル CI 必要と判定した場合のみ実行。ゲートジョブ失敗時はこのジョブを
     # スキップし、ラン全体を failure として可視化する。
+    # 注意: 延期・スキップ時（run_full_ci=false）はランの結論が success（green）になる。
+    # 延期・スキップは「CI green」ではない。マージ前提（pr-workflow SKILL: 現在の
+    # head SHA でのフル CI green）は手続き的に遵守する。
     if: needs.gate.outputs.run_full_ci == 'true'
     # ubuntu-24.04 (LTS) を固定。ubuntu-latest が 26.04 になった時点で
     # Playwright 1.56.1 の install/deps が "does not support ubuntu26.04-x64" で失敗した（CI #7 初回ラン）。
