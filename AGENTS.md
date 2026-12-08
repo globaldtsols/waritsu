@@ -20,6 +20,7 @@ This repository uses Next.js 16 and is not assumed to match older Next.js conven
 - Standing work guidelines (work rules, MUST invariants, prompts, report format): `docs/development-guidelines.md`
 - Current status and evidence: `docs/development-progress.md`
 - Repository conventions and commands: `README.md`
+- Skill common contract and role boundaries: `docs/common-skill-specification.md`, `docs/role-responsibility-matrix.md`, `docs/overlap-and-conflict-review.md`
 
 Do not silently change requirements, approval state, gate results, or production-readiness claims. Treat these documents as evidence; when they conflict, report the conflict and stop before acting on it unless the user explicitly resolves it.
 
@@ -72,6 +73,7 @@ Use the scripts in `package.json` as the default runner.
 - `npm run build`
 - `npm run test:integration`
 - `npm run test:e2e`
+- `npm run test:skills` (for changes under `.github/skills/` or the shared skill documents)
 
 Do not report a validation that was not run. Use exact pass/fail and relevant environment limitations.
 

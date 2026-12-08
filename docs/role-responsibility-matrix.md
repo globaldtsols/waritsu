@@ -1,4 +1,4 @@
-# 10専門スキル 役割分担表 v1.0.0
+# 10専門スキル 役割分担表 v1.0.1
 
 ## 記号
 
@@ -6,6 +6,21 @@
 - **r**: 主要レビュー・助言
 - **c**: 必要時に協議
 - **-**: 原則として担当外
+
+## 略称
+
+| 略称 | スキル |
+|---|---|
+| pdm | product-manager |
+| re | requirements-engineer |
+| sa | software-architect |
+| se | software-engineer |
+| pse | principal-software-engineer |
+| qa | qa-engineer |
+| cto | cto |
+| pjm | project-manager |
+| pmo | pmo |
+| ee | escalation-engineer |
 
 | 活動 | pdm | re | sa | se | pse | qa | cto | pjm | pmo | ee |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -16,9 +31,9 @@
 | 高度な実装課題・コード品質 | - | c | r | r | a | r | c | - | - | r |
 | テスト戦略・品質評価 | c | r | r | r | r | a | c | c | c | c |
 | 技術戦略・投資・標準例外 | r | c | r | c | r | c | a | c | r | c |
-| プロジェクト計画・進捗・raid | c | c | c | c | c | r | c | a | r | c |
+| プロジェクト計画・進捗・RAID | c | c | c | c | c | r | c | a | r | c |
 | 管理標準・横断ガバナンス | c | c | c | - | - | c | r | r | a | - |
-| 重大障害の切り分け・rca | - | c | r | r | r | r | c | c | - | a |
+| 重大障害の切り分け・RCA | - | c | r | r | r | r | c | c | - | a |
 
 ## 主要成果物の作成責任
 

@@ -1,6 +1,6 @@
 # Waritsu（和律）開発進捗書（引き継ぎ文書）
 
-更新日：2026-12-08。同日：ローカル実行環境を Docker Compose 化（app / worker コンテナ＋`Dockerfile`。Issue #141）。README・runbook・設計書・ロールバックランブックの起動／運用手順をコンテナ基準へ更新。同日：CI ワークフロー再編——AI レビュワーゲート導入（`ci.yml` の gate ジョブ＋`ci-review-poll.yml` ポーリング。追跡 Issue #143）。2026-12-07：システム名称を「Waritsu（和律）」へ改称（PO 指示）。文書・UI の名称表示のみ更新。GitHub リポジトリ名は同日に PO 承認のうえ `globaldtsols/waritsu` へ変更済み（旧 URL `globaldtsols/agentstack` は GitHub リダイレクトで有効）。環境変数・コンテナ名等の識別子は旧名を維持。
+更新日：2026-12-08。同日：ローカル実行環境を Docker Compose 化（app / worker コンテナ＋`Dockerfile`。Issue #141）。README・runbook・設計書・ロールバックランブックの起動／運用手順をコンテナ基準へ更新。同日：CI ワークフロー再編——AI レビュワーゲート導入（`ci.yml` の gate ジョブ＋`ci-review-poll.yml` ポーリング。追跡 Issue #143）。同日：10専門スキルの共通契約正本参照化・役割固有品質ゲート追加・成果物テンプレート共通部集約を実施。2026-12-07：システム名称を「Waritsu（和律）」へ改称（PO 指示）。文書・UI の名称表示のみ更新。GitHub リポジトリ名は同日に PO 承認のうえ `globaldtsols/waritsu` へ変更済み（旧 URL `globaldtsols/agentstack` は GitHub リダイレクトで有効）。環境変数・コンテナ名等の識別子は旧名を維持。
 
 > **位置付け（2026-12-05 再編・PO 指示）**: 本書は次セッション（エージェントまたは人間）へ引き継ぐための**引き継ぎ文書**であり、「現在の現在地・次セッションに引き継ぐ内容・依頼人が何をするか」を整理して保持する。追記専用の日付付き履歴記録（旧開発進捗書の第1〜29弾とフェーズ別アーカイブ）は [development-progress-history.md](development-progress-history.md) へ逐語移設して凍結済み。個別の検証明細は PR 本文と Issue コメントに置き、本書には要約と参照のみを書く。**タスク・進捗管理は 2026-12-06 より GitHub Issues 正本**（PO 指示）: 残タスク・ゲート後続処理・リリース工程（G3 → G4 → 本番リリース）は GitHub Issue（#111〜#119 等）で追跡し、本書は要約・参照・引き継ぎの整理を保持する。
 
@@ -42,6 +42,7 @@
 - **完了（実装・統合まで）**: Issue #94 の管理画面設定は PR #97 でマージ済み。approver ロールがダッシュボードの「管理」メニューから Strata エンドポイント（base URL / API キー / モデル / タイムアウト / Access サービスートークン）を設定できる。設定は `admin_settings` テーブル（migration 013）へ永続化され、ワーカー起動時に環境変数をキー単位で上書きする（反映はワーカー次回起動時）。DB 内の秘密値は平文保持だが、保管先は 2026-12-06 PO 決定によりシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）への移行へ更新済み（Azure Key Vault 対応は PR #109 で実装マージ・実環境投入には design.md §7 の投入前手動検証が前提）。実運用への反映は依頼人 TODO #1（管理画面でのエンドポイント設定）。
 - **ローカル実行環境のコンテナ化（2026-12-08）**: app（Web/API）／worker／PostgreSQL を Docker Compose（`docker-compose.yml`＋`Dockerfile`・worker は同一イメージ）で起動する。README クイックスタート・runbook-local-deploy・設計書 §1・§5 をコンテナ基準へ更新。ロールバックランブックの kill switch 手順は「`.env.local` 設定＋`docker compose up -d --force-recreate app worker`」に改訂（コンテナの env は作成時読み込みのため、シェル インライン指定はコンテナに伝わらない）。ネイティブ構成（`npm run dev`／`npm run worker`）はホットリロード開発の代替として残す。CI に Dockerfile の image-build ジョブを追加。本番パイプライン（レジストリ／IaC／Key Vault 注入）は従来どおり #126 で追跡。
 - **CI ワークフロー再編——AI レビュワーゲート（2026-12-08）**: AI レビュワー（GitHub Copilot / Devin 等）が指名された PR は、全レビュースレッド解決かつ未処理 CHANGES_REQUESTED なしになるまでフル CI を延期する（`ci.yml` の gate ジョブ・判定ロジック `scripts/ci-gate.ts`・30 分ごとポーリングの `ci-review-poll.yml`・停滞 24h フォールバック（未解決指摘がある場合は延期））。AI 未指名 PR は従来どおり即時実行、docs のみ変更 PR はスキップ。push main トリガーを削除し、毎夜 18:30 UTC の schedule フル CI と workflow_dispatch（`pr_number` / `force`）で代替。image-build ジョブは GHA レイヤーキャッシュ導入。README・pr-workflow スキル・開発ガイドライン（MUST 実施メカニズム）を追随更新。ゲート条件・フェーズ状態・ゲート結果・承認状態は変更しない。
+- **専門スキル品質改善（2026-12-08）**: 10専門スキルの本文を、役割固有の入力・専門業務・成果物・品質ゲート・責任境界へ絞り、共通契約は [AIエージェント共通スキル仕様書](common-skill-specification.md) を正本参照する構成へ変更。成果物テンプレートの共通部は [専門スキル共通成果物テンプレート](skill-output-template-common.md) へ集約し、frontmatter description・UI metadata・役割分担表の略称索引を改善。pr-workflow はツール固有前提を弱め、状況依存の CI ゲート／事故復旧メモを references へ分離し、マージには依頼者の明示指示が必要なことを description へ明記。構造検査 `npm run test:skills` を追加。要件・設計・フェーズ／ゲート状態は変更しない。
 - ローカル検証環境（Windows worktree）: コンテナ実行では不要。ネイティブ開発・検証スクリプト用にポータブル Node.js v24.23.0（`%TEMP%\node-portable\node-v24.23.0-win-x64`。shell 呼び出しごとに `$env:Path` 先頭へ追加）。検証スクリプトは `--env-file=.env.local` が必要（ローカル `.env.local` にダミー `DATABASE_URL` を置く。コミットしない）。
 
 ### フェーズ状態
@@ -116,6 +117,7 @@
 | 技術構成・内部API・運用・公式技術判断 | [design.md](design.md)（技術判断記録節へ日付付きで追記） |
 | フェーズ分割・入口・出口ゲート・フェーズ／ゲート状態 | [development-phase-gates.md](development-phase-gates.md)（旧開発指示書。CTO 承認制。承認なしにゲート条件を変えない） |
 | 恒常作業ルール（不変条件 MUST を含む）・Copilot用プロンプト・完了報告の書式 | [development-guidelines.md](development-guidelines.md)（2026-12-07 切り出し。不変条件（MUST）専用節を含む。変更は CTO・PO 承認制） |
+| 専門スキル共通契約・役割境界・共通成果物テンプレート | [common-skill-specification.md](common-skill-specification.md)・[role-responsibility-matrix.md](role-responsibility-matrix.md)・[overlap-and-conflict-review.md](overlap-and-conflict-review.md)・[skill-output-template-common.md](skill-output-template-common.md)（各スキル本文へ共通記述を複製しない） |
 | 現在地・引き継ぎ・依頼人の TODO・残課題の状況 | 本書の該当節を**in place で更新** |
 | 日付入りの作業・検証明細 | PR 本文と Issue コメント（本書には要約と参照のみ） |
 | PR マージ記録 | 本書には記録しない（正本は PR 本文・Issue コメント・git 履歴）。現在地の内容は実装 PR と同一 PR 内で in place 更新（pr-workflow 手順 8） |
@@ -126,6 +128,6 @@
 
 ## 検証と PR フロー
 
-- 検証: `npm run typecheck`／`npm test`／`npm run build`／`npm run test:integration`／`npm run test:e2e`／`npm run test:acceptance`（ローカル実行時は `--env-file=.env.local` が必要）。
+- 検証: `npm run typecheck`／`npm test`／`npm run build`／`npm run test:integration`／`npm run test:e2e`／`npm run test:acceptance`（ローカル実行時は `--env-file=.env.local` が必要）。スキルまたは共通スキル文書の変更時は `npm run test:skills` も実施する。
 - PR 作成・レビューゲート・CI 確認・マージ・ブランチ削除は [.github/skills/pr-workflow/SKILL.md](../.github/skills/pr-workflow/SKILL.md) に従う。
 - 本書の更新は重要変更（要件・技術判断・フェーズ／ゲート状態・依頼人 TODO・残課題・現在地を実質的に変える成果物）時のみとし、実装 PR と同一 PR 内で更新する。措辞・リンク等の軽微修正は単独 PR を作らず次回の重要変更 PR に同梱する。

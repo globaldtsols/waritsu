@@ -194,6 +194,7 @@ docker compose run --rm app node --import tsx scripts/generate-admin-credentials
 | `npm run test:kill` | kill switch 確認 |
 | `npm run test:lease` | 実行 lease／fencing 確認（Tier0・フォールト注入） |
 | `npm run test:e2e` | Playwright E2E（専用 DB を作成・削除します） |
+| `npm run test:skills` | `.github/skills` の frontmatter・必須セクション・共通契約参照・リンク・UI metadata の構造検査 |
 | `npm run build` | 本番ビルド |
 | `npm audit` | 依存関係の脆弱性確認 |
 
@@ -285,6 +286,10 @@ git push -u origin <topic>
 | [開発指示書アーカイブ（凍結）](docs/development-instructions-history.md) | 旧開発指示書から移設した日付付き改版履歴・承認／実施記録の詳細・PH5〜PH9 フェーズ詳細・旧§13仕様チェックリストの逐語保存 |
 | [開発進捗書（引き継ぎ文書）](docs/development-progress.md) | 依頼人の TODO・現在地・次セッション引き継ぎ（フェーズ・Gate 状態、残課題の Issue 対応表、主要決定指針） |
 | [開発進捗記録アーカイブ（凍結）](docs/development-progress-history.md) | 旧進捗書の追記専用記録（第1〜29弾とフェーズ別アーカイブ）の逐語保存 |
+| [AIエージェント共通スキル仕様書](docs/common-skill-specification.md) | 10専門スキル共通の起動契約・入力規則・標準ワークフロー・品質基準・禁止事項・引継ぎの正本 |
+| [10専門スキル役割分担表](docs/role-responsibility-matrix.md) | 専門スキル間の主責任・レビュー・協議関係と略称の対応 |
+| [責任重複・矛盾レビュー](docs/overlap-and-conflict-review.md) | 近接ロール間の境界判断と衝突解決ルール |
+| [専門スキル共通成果物テンプレート](docs/skill-output-template-common.md) | 各専門スキル成果物へ共通挿入する最小メタデータ・根拠ラベル・引継ぎブロック |
 
 **書き分けルール**: 要件・受入条件の変更は要件定義書のみ／技術構成・公式技術判断は基本設計書／ゲート条件の変更はフェーズ計画・ゲート管理書（CTO 承認なしに不可）・恒常作業ルールと不変条件（MUST）の変更は開発ガイドライン（CTO・PO 承認なしに不可）／日付入りの作業・検証明細は PR 本文と Issue コメントへ記録し、過去分は development-progress-history.md に凍結（過去条目は改変しない）、旧開発指示書の履歴記録（改版履歴・承認／実施記録の詳細・旧§13チェックリスト）は development-instructions-history.md に凍結／残課題・バグは GitHub Issue のみ（二重管理しない）。詳細は[開発進捗書](docs/development-progress.md)の「文書体系と記録の書き分けルール」節が正本です。
 
