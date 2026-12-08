@@ -106,8 +106,9 @@ jobs:
 
       - name: Fallback (初回導入期はデフォルトブランチに判定スクリプトなし → フル CI 実行)
         id: decide_bootstrap
-        if: steps.decide.outcome == 'skipped'
+        if: steps.decide.outcome == 'skipped' && steps.decide_full.outcome == 'skipped'
         run: |
+          echo "::warning::scripts/ci-gate.ts がデフォルトブランチに存在しないため、ゲートを評価せずフル CI を実行します（gate_reason=bootstrap-script-absent）"
           {
             echo "run_full_ci=true"
             echo "gate_reason=bootstrap-script-absent"
