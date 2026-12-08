@@ -393,6 +393,11 @@ export function classifyRun(jobs: RunJobInfo[]): FullCiState {
   if (gateJob !== undefined && gateJob.conclusion === 'failure') {
     return 'gate-failed';
   }
+  if (gateJob !== undefined && gateJob.status !== 'completed') {
+    // gate ジョブ自体が queued / in_progress の場合、後続ジョブがまだ生成されないことが
+    // あり gate-skipped と誤分類すると二重 dispatch を誘発するため running として扱う。
+    return 'running';
+  }
   const others = jobs.filter((j) => j.name !== GATE_JOB_NAME);
   if (others.some((j) => j.status !== 'completed')) {
     return 'running';
@@ -595,8 +600,11 @@ function runPoll(opts: CliOptions): void {
     'api',
     `repos/${opts.repo}/pulls?state=open&per_page=100`,
     '--jq',
-    '[.[] | { number, baseRefName: .base.ref, headRefName: .head.ref, headSha: .head.sha, headRepoFullName: .head.repo.full_name, isDraft: .draft, createdAt: .created_at }]',
+    '[.[] | { number, baseRefName: .base.ref, headRefName: .head.ref, headSha: .head.sha, headRepoFullName: (.head.repo.full_name // null), isDraft: .draft, createdAt: .created_at }]',
   ]);
+  if (prs.length >= 100) {
+    console.warn('[ci-gate] open PR が 100 件に達しました。一覧が切り捨てられている可能性があります（ページネーション未実装）。');
+  }
   let dispatched = 0;
   let deferred = 0;
   let skipped = 0;

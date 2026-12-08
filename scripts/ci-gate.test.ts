@@ -299,6 +299,13 @@ describe('classifyRun', () => {
   it('ジョブ一覧が空（ラン直後）なら running（gate-skipped 誤分類＝二重 dispatch を防ぐ）', () => {
     expect(classifyRun([])).toBe('running');
   });
+
+  it('gate ジョブ自体が進行中なら running（後続ジョブ未生成でも二重 dispatch を防ぐ）', () => {
+    const jobs: RunJobInfo[] = [
+      { name: 'CI gate (AI review gate)', status: 'in_progress', conclusion: null },
+    ];
+    expect(classifyRun(jobs)).toBe('running');
+  });
 });
 
 describe('touchesGateSensitiveFiles', () => {

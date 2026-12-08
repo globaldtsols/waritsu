@@ -205,7 +205,7 @@ main 向けのすべての PR において、[GitHub Actions の CI](https://git
 
 ### AI レビュワーゲート
 
-AI レビュワー（GitHub Copilot、Devin など）が指名された PR は、全レビュースレッドが resolved かつ未処理の `CHANGES_REQUESTED` が無いようになるまで CI を実行しません。GitHub に「レビュースレッド解決」イベントが無いため、`ci-review-poll.yml` が 30 分ごとにポーリングして解決を検知し CI を実行します。AI 指名から長時間レビューが来ない場合（既定 24h・`CI_GATE_STALL_HOURS` で変更）はフォールバックとして一度 CI を実行します（ただし未解決のレビュースレッドまたは未処理の `CHANGES_REQUESTED` がある場合は延期します）。AI レビュワー未指名の PR は従来どおり即時実行、docs のみ変更の PR はスキップされます。判定ロジックは `scripts/ci-gate.ts`（単体テストあり）にあり、リポジトリ変数 `AI_REVIEWER_LOGINS` で対象 AI レビュワーの login を上書きできます（既定: `copilot-pull-request-reviewer[bot]`、`devin-ai-integration[bot]`。区切り文字のみなど空になる設定はエラー終了します）。
+AI レビュワー（GitHub Copilot、Devin など）が指名された PR は、全レビュースレッドが resolved かつ未処理の `CHANGES_REQUESTED` が無いようになるまで CI を実行しません。GitHub に「レビュースレッド解決」イベントが無いため、`ci-review-poll.yml` が 30 分ごとにポーリングして解決を検知し CI を実行します。AI 指名から長時間レビューが来ない場合（既定 24h・`CI_GATE_STALL_HOURS` で変更）はフォールバックとして一度 CI を実行します（ただし未解決のレビュースレッドまたは未処理の `CHANGES_REQUESTED` がある場合は延期します）。AI レビュワー未指名の PR は従来どおり即時実行、docs のみ変更の PR はスキップされます。判定ロジックは `scripts/ci-gate.ts`（単体テストあり）にあり、リポジトリ変数 `AI_REVIEWER_LOGINS` で対象 AI レビュワーの login を上書きできます（既定: `copilot-pull-request-reviewer[bot]`、`devin-ai-integration[bot]`。区切り文字のみなど空になる設定はエラー終了します）。AI レビュワーが `CHANGES_REQUESTED` を出した後、作者が push してもこの判断は自動では解除されないため、再レビューの依頼・レビューの dismiss・`force=true` による強制実行のいずれかで解除するまで CI は延期され続けます（この場合は停滞フォールバックも適用されません）。
 
 `gate` ジョブの判定スクリプトはデフォルトブランチ側から実行され（初回導入期のみのブートストラップとして PR head から取り込みます）、ポーリングの dispatch も PR head のワークフロー定義で実行されるため、このゲートは**延期の仕組み**であり改ざん耐性のある強制ではありません。マージ側の機械的な強制にはリポジトリの必須ステータスチェック（`required_status_checks`）の設定が必要です（判断は追跡 Issue で実施中）。ゲートを実質無効化するには `AI_REVIEWER_LOGINS` に存在しない login を設定します（どの PR も AI 未指名扱いで即時実行になります）。
 
