@@ -24,6 +24,7 @@
     "test:runtime:strata": "node --env-file=.env.local --import tsx scripts/strata-runtime-check.ts",
     "test:lease": "node --env-file=.env.local --import tsx scripts/lease-fencing-check.ts",
     "test:e2e": "node --env-file=.env.local --import tsx scripts/e2e.ts",
+    "test:skills": "node --import tsx scripts/skills-check.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
@@ -45,6 +46,7 @@
     "@types/react-dom": "19.1.9",
     "tsx": "4.20.6",
     "typescript": "5.9.3",
-    "vitest": "^5.0.3"
+    "vitest": "^5.0.3",
+    "yaml": "2.8.3"
   }
 }

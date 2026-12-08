@@ -1,6 +1,6 @@
 ---
 name: pr-workflow
-description: PR 作成からマージ・リモートブランチ削除までの標準手順。レビューゲート（CTO/PMO エージェント等）を通過後のみ PR を作り、CI green を確認して squash マージ、リモートブランチ削除、main 反映検証までを一気通貫で実施する。ユーザーに「PR 作成し問題なければマージ、マージ後にブランチ削除」等の指示が含まれる場合、または docs/コード変更の PR を作成・反映する際に使用する。
+description: Waritsu の PR 作成、レビューゲート、CI green 確認、squash マージ、リモートブランチ削除、main 反映検証を標準手順どおりに実施する。ユーザーが PR 作成・マージ・ブランチ削除を指示した場合、または docs/コード変更を main へ反映する際に使用する。マージは依頼者（意思決定者）の明示指示がある場合のみ実行する。
 ---
 
 # PR ワークフロー（レビューゲート → PR 作成 → マージ → ブランチ削除）
@@ -10,7 +10,7 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 ## 前提
 
 - 作業開始・レビュー・PR 作成前に必ず `git fetch origin` とし、**差分は常に `origin/main...HEAD` で読む**（陳腐化したローカル `main` を基準にすると既マージの内容がスコープ外混入として誤検出される）。PR 作成前に `git merge-base --is-ancestor origin/main HEAD` が成功することを確認する。
-- ブランチ名は `origin/main` から切る（`git switch -c <topic> origin/main`）。app 管理ブランチ名の変更は `rename_branch`、raw な `git branch -m` は使わない。
+- ブランチ名は `origin/main` から切る（`git switch -c <topic> origin/main`）。ブランチ名の変更が必要な場合は、利用環境が管理するブランチ操作を優先し、PR との対応を壊さない。
 - レビューゲートが依頼に含まれる場合、**指摘ゼロの APPROVE を確認するまで PR を作成しない**。ゲートは変更のリスクで決め、複数条件に該当する場合は必須ゲートの和集合を実施する。
   - 実装コード／API／スキーマ: `principal-software-engineer` または `software-engineer` と `software-architect`、`cto` の技術レビュー、続けて `qa-engineer` のテストレビュー。
   - runtime 接続、フォールト注入、kill switch、台帳整合性、本番・証拠状態の記述: 上記に加えて `escalation-engineer` を必須とする。
@@ -33,13 +33,11 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 
 2. **push**: `git push -u origin <branch>`
 3. **PR 作成**: PR タイトルには squash 後に main 履歴へ残るため同じ conventional prefix を付ける（レビューラウンド数等はタイトルではなく本文へ）。本文には目的、変更ファイル、実施した検証、レビューゲート結果、残存リスク、承認または判断待ちを分けて記録する。
-   - このセッションのブランチ → `create_pull_request` ツール
+   - このセッションのブランチ → 利用環境の PR 作成機能を使う
    - セッション外のブランチ（例: 別ブランチから切ったスキル専用 PR）→ `gh pr create -R globaldtsols/waritsu --base main --head <branch> --title ... --body ...`
    - PR本文のIssue参照は原則 `Related to #N`（閉じない）。クローズ意図のある `Closes #N` は人間方針が確定しているIssueのみ。
-4. **CI 確認**: `gh pr checks <n> -R globaldtsols/waritsu`。全 check pass を確認。失敗時は原因（コード／ flake）を切り分け、flake は再実行 (`gh run rerun <run-id> --failed`) で確認する。コード起因の修復・レビューコメント対応が必要なら（『agent merge』機能有効時は）`agent-merge` の手順へ移る。
-   - CI には AI レビュワーゲートがある（README「CI による検証」参照）: AI レビュワーが指名された PR は、レビュー指摘（レビュースレッド）がすべて解決し未処理 CHANGES_REQUESTED が無くなるまで `verify` / `image-build` が実行されない。run が gate ジョブのみで完了している・check が skipped は **greenではない**。現在の head SHA でフル CI が green になったことを確認してから次へ進む。まだ実行されていない場合は `ci-review-poll.yml`（30 分ごと）の dispatch を待つ。
-   - ポーラーは、変更集合にゲート／ワークフロー定義ファイル（`.github/workflows/**`・`scripts/ci-gate.ts`）を含む PR、fork PR、gate ジョブ失敗（gate-failed）の PR を自動 dispatch しない。これらは `workflow_dispatch`（必要なら `force=true`）で手動対応する。
-   - docs のみの PR はゲートが CI をスキップするため「フル CI green」が成立しない。`workflow_dispatch` の `force=true` でフル CI を green にするか、依頼者の明示的な指示を得たうえでマージする。
+4. **CI 確認**: `gh pr checks <n> -R globaldtsols/waritsu`。全 check pass を確認。失敗時は原因（コード／ flake）を切り分け、flake は再実行 (`gh run rerun <run-id> --failed`) で確認する。コード起因の修復・レビューコメント対応が必要なら修正して push し、必要なレビューゲートを通し直してから本ワークフローへ戻る。
+   - CI には AI レビュワーゲートがある（README「CI による検証」参照）: gate ジョブのみで完了した run や skipped check は **green ではない**。現在の head SHA でフル CI が green になったことを確認してから次へ進む。ポーリング・手動 dispatch・docs-only 例外は [CI ゲート運用メモ](references/ci-gate.md) に従う。
 5. **マージ**: 現在の head SHA でのフル CI green（ゲート延期・スキップは green ではない）を確認し、かつ**依頼者（意思決定者）の明示的なマージ指示**を取得した後実行する。GitHub の review approve や作業者自身の判断は承認ではない。指示がないまま `gh pr merge` を行わない。
 
    ```bash
@@ -47,7 +45,7 @@ description: PR 作成からマージ・リモートブランチ削除までの�
    ```
 
    （ブランチ削除は次の工程でまとめて行うため `false`。）
-6. **リモートブランチ削除**: マージ確認後、`git ls-remote --heads origin <branch>` でブランチの存在を確認してから **1 本ずつ** `git push origin --delete <branch>` を実行する（複数本を 1 コマンドでまとめると、ref ごとの成否が終了コードに集約され 1 本でも失敗すれば非 0 になる。`--porcelain` は per-ref 行を出すが見通しが悪く、非実在ブランチが混ざると push 全体が negotiation 前に中断され per-ref 行すら出ないため、1 本ずつ実行する）。削除対象が `main` ではないことを実行前に目視確認する。
+6. **リモートブランチ削除**: マージ確認後、`git ls-remote --heads origin <branch>` でブランチの存在を確認してから **1 本ずつ** `git push origin --delete <branch>` を実行する。削除対象が `main` ではないことを実行前に目視確認する。1 本ずつ実行する理由と復旧手順は [PR 運用インシデント・復旧メモ](references/incident-notes.md) を参照する。
 7. **main 反映検証**: `git fetch --prune origin` の上で
    - `gh pr view <n> --json state,mergedAt,mergeCommit` が `MERGED`（SHA は返された `mergeCommit` オブジェクトの `oid`。`--json mergeCommit.oid` のような入れ子指定は使えない）
    - `git ls-remote --heads origin` に専有ブランチが残っていない
@@ -66,5 +64,5 @@ description: PR 作成からマージ・リモートブランチ削除までの�
 - 同じ依頼で複数の PR（例: 成果物 PR とスキル専用 PR）を作る場合、**互いに独立したブランチ**に切り、レビューゲートをそれぞれ通す。スキル PR に成果物側の変更を含めない。
 - 進捗書に番号依存の記録（PR 番号・SHA）を書かないため、マージ後の記録追記用 PR は作らない。PR 本文・Issue コメントに PR 番号や SHA を書く場合は番号確定後に書き、予測して先に書かない。
 - 検証結果の明細はPR本文/コメントに置き、ドキュメントにはコミットSHA・PR番号・日付・結果の要約のみ書く（SHAは短縮形でも検索可能だが実在するもののみ）。
-- 本リポジトリは head ブランチ自動削除オフ（`delete_branch_on_merge=false`）。ブランチを先に削除すると PR が自動 CLOSED になる（復旧は同一 HEAD 再 push → `gh pr reopen` → 再マージ）。PR #6 事故の教訓: `-m` はマージ戦略選択のオプションで、件名・本文は `-t`/`-b`（`--merge-message` は存在しない）。日付付きの履歴は docs/development-instructions-history.md。
+- 本リポジトリは head ブランチ自動削除オフ（`delete_branch_on_merge=false`）。ブランチを先に削除すると PR が自動 CLOSED になる。復旧手順と PR #6 事故の教訓は [PR 運用インシデント・復旧メモ](references/incident-notes.md) を参照する。
 - 新規スキルを作ったら、AGENTS.md に「スキルのパスと用途」を 1 行追記し、アプリのスキル一覧以外からも辿れるようにする（開発進捗書は引き継ぎ文書であり、この種の索引 record の置き場ではない）。
