@@ -36,7 +36,7 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 
 ## 不変条件（MUST）
 
-以下は旧「開発指示書」の作業ルール11〜13（2026-12-07 切り出し。文言は変更しない）であり、ガイダンスではなく**不変条件**である。実施メカニズム: エージェントレビューゲートと CI 必須チェック（[.github/skills/pr-workflow/SKILL.md](../.github/skills/pr-workflow/SKILL.md)）、承認記録（Issue/PR）、実装テスト（HR13 状態遷移・AT28〜AT34 回帰）による強制とする（ブランチ保護は現リポジトリでは未設定）。MUST の文言に残る旧名称「AgentStack」（MUST 2 の「AgentStack API」等）は変更せず、「Waritsu（和律）」と同一システムを指す。
+以下は旧「開発指示書」の作業ルール11〜13（2026-12-07 切り出し。文言は変更しない）であり、ガイダンスではなく**不変条件**である。実施メカニズム: エージェントレビューゲートと CI 必須チェック（[.github/skills/pr-workflow/SKILL.md](../.github/skills/pr-workflow/SKILL.md)）、承認記録（Issue/PR）、実装テスト（HR13 状態遷移・AT28〜AT34 回帰）による強制とする（ブランチ保護は現リポジトリでは未設定）。エージェントレビューゲートは tinaba-ci-workflow-review 以降、CI 側でも機械的に強制する: AI レビュワーが指名された PR は `.github/workflows/ci.yml` の gate ジョブ（判定ロジックは `scripts/ci-gate.ts`）が全レビュースレッド解決かつ未処理の CHANGES_REQUESTED が無くなるまでフル CI を延期し、`.github/workflows/ci-review-poll.yml` が解決をポーリング検知する（詳細は README「CI による検証」参照）。MUST の文言に残る旧名称「AgentStack」（MUST 2 の「AgentStack API」等）は変更せず、「Waritsu（和律）」と同一システムを指す。
 
 1. Human Approval（HR13）はAI出力・リクエスト本文のactorIdだけでは成立させない。stale／expired／consumed／actionDigest不一致の承認を再中使用せず、副作用Tool実行直前に承認とPolicyを再検証し、確認できない場合は Fail Closed とする。UI・Channel側の承認だけでゲートを外さない。
 2. Standard UI／AgentStack API 経路に Optional Integration や Copilot Managed Runtime（DR-CMR-01）の必須依存を作らない。Channel／Integration を追加する場合は AgentStack API→Governance Plane 経由とし、UI と同じ Risk分類・承認・5枠・予算・版・actionDigest・監査を適用する（HR14）。

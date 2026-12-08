@@ -37,7 +37,8 @@ description: PR 作成からマージ・リモートブランチ削除までの�
    - セッション外のブランチ（例: 別ブランチから切ったスキル専用 PR）→ `gh pr create -R globaldtsols/waritsu --base main --head <branch> --title ... --body ...`
    - PR本文のIssue参照は原則 `Related to #N`（閉じない）。クローズ意図のある `Closes #N` は人間方針が確定しているIssueのみ。
 4. **CI 確認**: `gh pr checks <n> -R globaldtsols/waritsu`。全 check pass を確認。失敗時は原因（コード／ flake）を切り分け、flake は再実行 (`gh run rerun <run-id> --failed`) で確認する。コード起因の修復・レビューコメント対応が必要なら（『agent merge』機能有効時は）`agent-merge` の手順へ移る。
-5. **マージ**: CI green、かつ**依頼者（意思決定者）の明示的なマージ指示**を取得した後実行する。GitHub の review approve や作業者自身の判断は承認ではない。指示がないまま `gh pr merge` を行わない。
+   - CI には AI レビュワーゲートがある（README「CI による検証」参照）: AI レビュワーが指名された PR は、レビュー指摘（レビュースレッド）がすべて解決し未処理 CHANGES_REQUESTED が無くなるまで `verify` / `image-build` が実行されない。run が gate ジョブのみで完了している・check が skipped は **greenではない**。現在の head SHA でフル CI が green になったことを確認してから次へ進む。まだ実行されていない場合は `ci-review-poll.yml`（30 分ごと）の dispatch を待つ。
+5. **マージ**: 現在の head SHA でのフル CI green（ゲート延期・スキップは green ではない）を確認し、かつ**依頼者（意思決定者）の明示的なマージ指示**を取得した後実行する。GitHub の review approve や作業者自身の判断は承認ではない。指示がないまま `gh pr merge` を行わない。
 
    ```bash
    gh pr merge <n> --squash --delete-branch=false -R globaldtsols/waritsu

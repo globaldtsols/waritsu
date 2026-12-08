@@ -1,0 +1,51 @@
+# AI レビューゲートのポーラー（tinaba-ci-workflow-review）。
+#
+# GitHub に「レビュースレッド解決」のワークフローイベントは無いため、open PR を
+# 30 分ごとにポーリングし、ゲート条件（全スレッド resolved かつ未処理
+# CHANGES_REQUESTED なし）を満たしたら ci.yml を dispatch する。
+# 判定ロジック・重複防止（同一 SHA でフル CI 済みなら再 dispatch しない）は
+# scripts/ci-gate.ts の poll モードに共通化してある。
+# AI レビュワー未指名 PR は ci.yml の pull_request トリガーで既に即時実行済みの
+# ため、このポーラーは延期中（AI 指名済み）の PR の検知・解除が主目的。
+
+name: CI review gate poller
+
+on:
+  schedule:
+    # 30 分ごと。GitHub 側スケジューラは遅延・間引きが起き得る点に留意。
+    - cron: '*/30 * * * *'
+  # 手動実行（検証・再チェック用）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # gh workflow run（ci.yml の dispatch）
+  pull-requests: write # 停滞フォールバック時の PR コメント
+  issues: read # timeline の review_requested 読み取り（停滞検知）
+
+# ポーラー自身の重複実行を防ぐ（前走が完了するまで開始しない）。
+concurrency:
+  group: ci-review-poll-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    name: Poll open PRs for gate resolution
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Poll gate status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AI_REVIEWER_LOGINS: ${{ vars.AI_REVIEWER_LOGINS }}
+          CI_GATE_STALL_HOURS: ${{ vars.CI_GATE_STALL_HOURS }}
+        run: node --import tsx scripts/ci-gate.ts poll --repo "$GITHUB_REPOSITORY"

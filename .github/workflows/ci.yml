@@ -1,26 +1,107 @@
 # Issue #7: ローカルでしか検証できなかった E2E を CI 側 Chromium で必須化し、
 # 全チェックを PR ごとに機械的に通すゲートにする。
+#
+# AI レビューゲート（tinaba-ci-workflow-review）:
+# - AI レビュワー（Copilot / Devin 等）が指名された PR は、全レビュースレッドが
+#   resolved かつ未処理 CHANGES_REQUESTED が無いようになってからフル CI を実行する。
+#   判定ロジックは scripts/ci-gate.ts（以下の gate ジョブ）に共通化してある。
+# - AI レビュワー未指名の PR は従来どおり即時実行。docs のみ変更の PR はスキップ。
+# - GitHub に「レビュースレッド解決」イベントが無いため、ci-review-poll.yml が
+#   時間的にポーリングし、解決を検知したら本ワークフローを dispatch する。
+# - push main トリガーは削除（pull_request との二重実行解消）。代替として
+#   毎夜 18:30 UTC（JST 03:30）に main の schedule フル CI をフォールバックさせる。
+# - workflow_dispatch: pr_number 指定時はその PR を再判定、force=true でゲートを
+#   無視したフル実行、pr_number 空なら選択 ref 上でそのままフル CI。
 
 name: CI
 
 on:
   pull_request:
+    # ready_for_review を追加: デフォルト types に無く、draft → ready 化後に
+    # フル CI が走らない隙ができるため。
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
-  push:
-    branches: [main]
+  schedule:
+    # main の毎夜フル CI。push main 削除後のセーフティネット。
+    # GitHub 側スケジューラは遅延が起き得る点に留意。
+    - cron: '30 18 * * *'
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: '再判定する PR 番号（空なら選択 ref でそのままフル CI 実行）'
+        required: false
+        type: string
+      force:
+        description: 'ゲートを無視してフル CI を強制実行（true/false）'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 # 同一リファレンスの古い実行は次の push/PR 更新で優先上書き（チェックの取り違え防止）。
+# dispatch ラン（refs/heads/*）と PR ラン（refs/pull/*）はグループが異なるため、
+# 重複は ci-review-poll.yml 側の「実行中なら dispatch しない」判定で抑止する。
 concurrency:
   group: ci-${{ github.repository }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  gate:
+    # AI レビューゲート: フル CI を実行するかを判定して outputs.run_full_ci を出す。
+    # ジョブ名は scripts/ci-gate.ts の GATE_JOB_NAME と一致させること。
+    name: CI gate (AI review gate)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read # PR メタデータ・レビュー・レビュースレッドの読み取り
+      issues: read # timeline の review_requested 読み取り（停滞検知）
+    outputs:
+      run_full_ci: ${{ steps.decide.outputs.run_full_ci || steps.decide_full.outputs.run_full_ci }}
+      gate_reason: ${{ steps.decide.outputs.gate_reason || steps.decide_full.outputs.gate_reason }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '')
+        run: npm ci --no-audit --no-fund
+
+      - name: Evaluate gate (PR)
+        id: decide
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.pr_number != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AI_REVIEWER_LOGINS: ${{ vars.AI_REVIEWER_LOGINS }}
+          CI_GATE_STALL_HOURS: ${{ vars.CI_GATE_STALL_HOURS }}
+          # run スクリプトへ直接埋め込まず環境変数経由（インジェクション防止）。
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+          FORCE_INPUT: ${{ github.event.inputs.force }}
+        run: |
+          FORCE_FLAG=""
+          if [ "$FORCE_INPUT" = "true" ]; then FORCE_FLAG="--force"; fi
+          node --import tsx scripts/ci-gate.ts check --pr "$PR_NUMBER" $FORCE_FLAG
+
+      - name: Evaluate gate (non-PR event → run full CI directly)
+        id: decide_full
+        if: github.event_name != 'pull_request' && github.event.inputs.pr_number == ''
+        run: |
+          {
+            echo "run_full_ci=true"
+            echo "gate_reason=non-pr-event"
+          } >> "$GITHUB_OUTPUT"
+
   verify:
     name: typecheck / unit / integration / build / e2e (Chromium)
+    needs: gate
+    # ゲートがフル CI 必要と判定した場合のみ実行。ゲート失敗時はこのジョブを
+    # スキップし、ラン全体を failure として可視化する。
+    if: needs.gate.outputs.run_full_ci == 'true'
     # ubuntu-24.04 (LTS) を固定。ubuntu-latest が 26.04 になった時点で
     # Playwright 1.56.1 の install/deps が "does not support ubuntu26.04-x64" で失敗した（CI #7 初回ラン）。
     # Playwright が 26.04 をサポートしたら latest/26.04 へ戻す。Issue #7 更新条件。
@@ -146,6 +227,8 @@ jobs:
   # 本番パイプライン（レジストリ push / IaC / Key Vault 注入）は #126 で別途管理。
   image-build:
     name: Docker image build (Dockerfile)
+    needs: gate
+    if: needs.gate.outputs.run_full_ci == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -153,4 +236,13 @@ jobs:
       - name: Validate compose config (docker-compose.yml)
         run: docker compose config -q
       - name: Build image (waritsu:local)
-        run: docker build -t waritsu:local .
+        run: |
+          # GHA レイヤーキャッシュ（type=gha）。エクスポートには docker-container
+          # ドライバが必要（既定 docker ドライバは --cache-to 非対応）。
+          # scope 固定で main 夜間ランと PR ランがキャッシュを共有する
+          # （レイヤーキャッシュはコンテンツキーなのでブランチ横断で安全）。
+          docker buildx create --use --name ci-cache --driver docker-container
+          docker buildx build \
+            --cache-from type=gha,scope=waritsu-image-build \
+            --cache-to type=gha,scope=waritsu-image-build,mode=max \
+            --load -t waritsu:local .
