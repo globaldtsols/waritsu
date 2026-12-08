@@ -35,6 +35,10 @@ function fail(file: string, message: string): void {
   errors.push(`${file}: ${message}`);
 }
 
+function readMarkdown(file: string): string {
+  return readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
+}
+
 function frontmatter(content: string): string | null {
   const match = content.match(/^---\n([\s\S]*?)\n---\n/);
   return match?.[1] ?? null;
@@ -72,7 +76,7 @@ function listFilesRecursive(dir: string): string[] {
 }
 
 function checkSkillFile(file: string): void {
-  const content = readFileSync(file, 'utf8');
+  const content = readMarkdown(file);
   const skillName = basename(dirname(file));
   const fm = frontmatter(content);
   if (!fm) {
@@ -96,7 +100,7 @@ function checkSkillFile(file: string): void {
     for (const entry of readdirSync(referencesDir)) {
       const referenceFile = join(referencesDir, entry);
       if (statSync(referenceFile).isFile() && entry.endsWith('.md')) {
-        checkMarkdownLinks(referenceFile, readFileSync(referenceFile, 'utf8'));
+        checkMarkdownLinks(referenceFile, readMarkdown(referenceFile));
       }
     }
   }
@@ -142,7 +146,7 @@ function checkSkillFile(file: string): void {
   if (!existsSync(template)) {
     fail(template, '成果物テンプレートがありません');
   } else {
-    const templateContent = readFileSync(template, 'utf8');
+    const templateContent = readMarkdown(template);
     checkMarkdownLinks(template, templateContent);
     if (!templateContent.includes('docs/skill-output-template-common.md')) {
       fail(template, '共通成果物テンプレートへの参照がありません');
@@ -169,7 +173,7 @@ if (!existsSync(skillsRoot)) {
   }
 
   for (const file of listFilesRecursive(skillsRoot).filter((entry) => entry.endsWith('.md') && !entry.endsWith('SKILL.md'))) {
-    checkMarkdownLinks(file, readFileSync(file, 'utf8'));
+    checkMarkdownLinks(file, readMarkdown(file));
   }
 
   for (const role of roleSkills) {
