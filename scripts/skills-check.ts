@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { parseDocument } from 'yaml';
 
 const root = process.cwd();
 const skillsRoot = join(root, '.github', 'skills');
@@ -44,11 +45,6 @@ function frontmatter(content: string): string | null {
   return match?.[1] ?? null;
 }
 
-function frontmatterValue(block: string, key: string): string | null {
-  const match = block.match(new RegExp(`^${key}:\\s*(.+)$`, 'm'));
-  return match?.[1]?.trim() ?? null;
-}
-
 function checkMarkdownLinks(file: string, content: string): void {
   for (const match of content.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
     const target = match[1].trim();
@@ -84,13 +80,26 @@ function checkSkillFile(file: string): void {
     return;
   }
 
-  const name = frontmatterValue(fm, 'name');
-  const description = frontmatterValue(fm, 'description');
-  if (name !== skillName) {
-    fail(file, `frontmatter name (${name ?? 'missing'}) がディレクトリ名 (${skillName}) と一致しません`);
-  }
-  if (!description || description.length < 80 || !description.includes('使用')) {
-    fail(file, 'description が用途・典型依頼を示す十分な長さではありません');
+  let name: string | null = null;
+  let description: string | null = null;
+  const yaml = parseDocument(fm);
+  if (yaml.errors.length > 0) {
+    fail(file, `frontmatter YAML が無効です: ${yaml.errors[0].message.split('\n', 1)[0]}`);
+  } else {
+    const parsed = yaml.toJS() as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      fail(file, 'frontmatter が YAML マップではありません');
+    } else {
+      const values = parsed as Record<string, unknown>;
+      name = typeof values.name === 'string' ? values.name.trim() : null;
+      description = typeof values.description === 'string' ? values.description.trim() : null;
+      if (name !== skillName) {
+        fail(file, `frontmatter name (${name ?? 'missing'}) がディレクトリ名 (${skillName}) と一致しません`);
+      }
+      if (!description || description.length < 80 || !description.includes('使用')) {
+        fail(file, 'description が用途・典型依頼を示す十分な長さではありません');
+      }
+    }
   }
 
   checkMarkdownLinks(file, content);
