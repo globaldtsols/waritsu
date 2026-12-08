@@ -19,6 +19,8 @@ const roleSkills = new Set([
   'escalation-engineer',
 ]);
 
+const requiredSkills = [...roleSkills, 'pr-workflow'];
+
 const requiredRoleSections = [
   '## 目的',
   '## 使い分け',
@@ -185,10 +187,10 @@ if (!existsSync(skillsRoot)) {
     checkMarkdownLinks(file, readMarkdown(file));
   }
 
-  for (const role of roleSkills) {
-    const file = join(skillsRoot, role, 'SKILL.md');
+  for (const skill of requiredSkills) {
+    const file = join(skillsRoot, skill, 'SKILL.md');
     if (!existsSync(file)) {
-      fail(file, '必須ロールスキルがありません');
+      fail(file, '必須スキルがありません');
     }
   }
 }
