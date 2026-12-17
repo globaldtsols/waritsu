@@ -31,11 +31,12 @@
 1. Cloudflare Zero Trust でサービス トークンを発行する（2026-12-06 PO 決定の更新: Cloudflare Zero Trust 不使用のため Cloudflare Access サービス トークンの発行は不要——Issue #94 コメント 7458263201・7458451238 参照。本手順の記述は決定時点より前のものがあり、矛盾する場合は決定を優先のこと）。
 2. Strata エンドポイント（base URL `https://llm-harumi-01l.globaldtsols.com/` と上記トークン）を管理画面（ダッシュボード「管理」メニュー・approver ロール）で設定する。設定は `admin_settings` へ永続化され、Strata ワーカー起動時に環境変数をキー単位で上書きする（反映は次回起動時）。
 3. スクリプト直打ちの実測（下記 1・2）は `admin_settings` を読まないため、`.env.local` にも同じ値（`AGENTSTACK_STRATA_BASE_URL` / `AGENTSTACK_STRATA_API_KEY` / `AGENTSTACK_STRATA_MODEL` / `AGENTSTACK_STRATA_ACCESS_CLIENT_ID` / `AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET`）を設定して実行する。`.env.local` はコミットしない。
-4. **Azure Key Vault を使う場合の投入前事前検証（2026-12-06 整備・Issue #94 の残項目）** — 実 Key Vault を伴うため単体テストでは代替不可。**design.md §7 が正本**であり、以下は実施用チェックリストの転記である:
+4. **Azure Key Vault を使う場合の投入前事前検証（2026-12-06 整備・Issue #94 由来・状態は下記注記）** — 実 Key Vault を伴うため単体テストでは代替不可。**design.md §7 が正本**であり、以下は実施用チェックリストの転記である:
    - [ ] (1) マネージド ID に Key Vault の RBAC「Key Vault Secrets User」を付与する
    - [ ] (2) `AGENTSTACK_KEY_VAULT_URL` を設定する（https のみ・`AGENTSTACK_SECRET_BACKEND=azure-keyvault` では必須）
    - [ ] (3) シークレット名誤り（未設定も同様）・Key Vault 取得失敗（認証失敗を含む）・平文 API キー設定（`strata.api_key` 保存／`AGENTSTACK_STRATA_API_KEY`）の各ケースでワーカーが**起動拒否**することを確認する（fail-closed・秘密値をログや画面に出さないこと）
    - 3 項目すべて確認後に driver 初回投入へ進む。
+   - 状態注記（2026-12-18）: メカニズム側の検証は開発環境で完了——RBAC 確認（検証は CLI user identity で実施）・`AGENTSTACK_KEY_VAULT_URL` 設定・各ケースの起動拒否・実 Key Vault＋実 Strata エンドポイントでの driver 起動と `/health` 応答確認（秘密値は不出力。詳細は Issue #94 コメント・#94 クローズ済み）。(1) のマネージド ID への RBAC 付与は本番投入先での作業であり、投入時に未了のまま（#126 で追跡）。
 
 ### 1. 対象版の契約試験
 
