@@ -56,7 +56,7 @@ describe('totp', () => {
 
   it('totpUri は otpauth 形式でシークレットと登録パラメータを含む', () => {
     const uri = totpUri(RFC_SECRET, 'admin');
-    expect(uri.startsWith('otpauth://totp/AgentStack:admin?')).toBe(true);
+    expect(uri.startsWith('otpauth://totp/Waritsu:admin?')).toBe(true);
     expect(uri).toContain(`secret=${RFC_SECRET}`);
     expect(uri).toContain('algorithm=SHA1');
     expect(uri).toContain('digits=6');

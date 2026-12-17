@@ -63,7 +63,7 @@ export function LoginForm({ onAuthenticated }: { onAuthenticated: (actor: Actor)
           autoComplete="current-password"
           required
         />
-        {/* #85（PO 決定④: MFA 必須）: TOTP 6 桁コード。認証アプリの登録名は TOTP issuer が旧名「AgentStack」のまま（据え置き）。 */}
+        {/* #85（PO 決定④: MFA 必須）: TOTP 6 桁コード。認証アプリの登録名は TOTP issuer「Waritsu」（#137: 旧名「AgentStack」から統一）。 */}
         <label className="field-label" htmlFor="login-totp">MFA コード（6 桁）</label>
         <input
           id="login-totp"
