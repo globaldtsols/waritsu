@@ -1,0 +1,6 @@
+# CODEOWNERS: .github/workflows の変更所有者
+# Issue #143 T4 提案の実装。本ファイル自体の強制力は
+# required_pull_request_reviews + "Require review from Code Owners"
+# 有効化後に生じる（現在のリポジトリはコントリビュータが @tinaba 1名のため
+# 所有者を @tinaba に設定。team 化された場合は所有者を差し替えること）。
+/.github/workflows/  @tinaba
