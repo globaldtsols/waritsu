@@ -11,6 +11,8 @@ import {
   decideCiGate,
   isDocsOnlyChange,
   parseAiReviewerLogins,
+  parseOpenPrList,
+  pollSkipReason,
   toGateInput,
   touchesGateSensitiveFiles,
   DEFAULT_AI_REVIEWER_LOGINS,
@@ -19,6 +21,7 @@ import {
   WORKFLOW_NAME,
   type CiGateInput,
   type PrGateData,
+  type PrMeta,
   type RunJobInfo,
 } from './ci-gate';
 
@@ -392,5 +395,74 @@ describe('ci.yml との定数同期（ドリフト防止）', () => {
     );
     expect(yml).toContain(`name: ${GATE_JOB_NAME}`);
     expect(yml).toMatch(/^name: CI$/m);
+  });
+});
+
+function basePrMeta(overrides: Partial<PrMeta> = {}): PrMeta {
+  return {
+    number: 1,
+    baseRefName: 'main',
+    headRefName: 'feature/x',
+    headSha: 'abc123',
+    headRepoFullName: 'globaldtsols/waritsu',
+    isDraft: false,
+    createdAt: '2026-12-16T00:00:00Z',
+    ...overrides,
+  };
+}
+
+describe('parseOpenPrList', () => {
+  it('複数行の JSONL を PrMeta 一覧へ変換する', () => {
+    const out = [
+      '{"number":10,"baseRefName":"main","headRefName":"a","headSha":"s1","headRepoFullName":"globaldtsols/waritsu","isDraft":false,"createdAt":"2026-12-16T00:00:00Z"}',
+      '{"number":11,"baseRefName":"main","headRefName":"b","headSha":"s2","headRepoFullName":null,"isDraft":true,"createdAt":"2026-12-16T01:00:00Z"}',
+    ].join('\n');
+    const prs = parseOpenPrList(out);
+    expect(prs).toHaveLength(2);
+    expect(prs[0]!.number).toBe(10);
+    expect(prs[1]!.headRepoFullName).toBeNull();
+    expect(prs[1]!.isDraft).toBe(true);
+  });
+
+  it('空文字列と空行をスキップする', () => {
+    expect(parseOpenPrList('')).toEqual([]);
+    expect(parseOpenPrList('\n  \n')).toEqual([]);
+    const out =
+      '\n{"number":1,"baseRefName":"main","headRefName":"a","headSha":"s","headRepoFullName":"o/r","isDraft":false,"createdAt":"2026-12-16T00:00:00Z"}\n\n';
+    expect(parseOpenPrList(out)).toHaveLength(1);
+  });
+
+  it('壊れた JSON 行は黙って切り捨てず例外にする', () => {
+    expect(() => parseOpenPrList('{"number":1,')).toThrow();
+  });
+});
+
+describe('pollSkipReason', () => {
+  it('base が main 以外はスキップ', () => {
+    expect(pollSkipReason(basePrMeta({ baseRefName: 'develop' }), 'o/r')).toBe(
+      'base-not-main',
+    );
+  });
+
+  it('draft はスキップ', () => {
+    expect(pollSkipReason(basePrMeta({ isDraft: true }), 'o/r')).toBe('draft');
+  });
+
+  it('head リポジトリ削除済み（null）はスキップ（dispatch 不可）', () => {
+    expect(
+      pollSkipReason(basePrMeta({ headRepoFullName: null }), 'o/r'),
+    ).toBe('head-repo-deleted');
+  });
+
+  it('fork（same-repo 以外）はスキップ', () => {
+    expect(
+      pollSkipReason(basePrMeta({ headRepoFullName: 'other/repo' }), 'o/r'),
+    ).toBe('fork');
+  });
+
+  it('same-repo・main ベース・non-draft は dispatch 候補（null）', () => {
+    expect(
+      pollSkipReason(basePrMeta({ headRepoFullName: 'o/r' }), 'o/r'),
+    ).toBeNull();
   });
 });

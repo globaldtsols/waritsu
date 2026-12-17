@@ -65,11 +65,11 @@ jobs:
       # 判定スクリプトはデフォルトブランチ側で実行する（PR 自身のゲート改変を防ぐ）。
       # 初回導入期（デフォルトブランチに scripts/ci-gate.ts が存在しない期間）は
       # フォールバックステップがフル CI 実行に倒す（PR head のコードを実行しない）。
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.repository.default_branch }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
 
@@ -150,9 +150,9 @@ jobs:
       MOCK_AUTH_ENABLED: 'true'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           # README の必要環境（Node.js 24 / npm 11）に合わせる。
           node-version: 24
@@ -250,12 +250,39 @@ jobs:
     name: Docker image build (Dockerfile)
     needs: gate
     if: needs.gate.outputs.run_full_ci == 'true'
+    # type=gha キャッシュバックエンドの解決には cache service 環境変数
+    # （ACTIONS_CACHE_URL / ACTIONS_RUNTIME_TOKEN 等）が必要。インラインの
+    # docker buildx build を使う場合、これらの変数は runner には露出しないため
+    # 手動で露出させる必要がある（Docker 公式ドキュメントの注意点。実測:
+    # run 49993295204 / 49993955512 の診断ステップで全変数 MISSING を確認）。
+    # 露出には crazy-max/ghaction-github-runtime（Docker 公式ドキュメントが
+    # 推奨するヘルパー、SHA ピン留め）と id-token: write 権限が必要。
+    # image-build ジョブのみに限定し、他ジョブは従来どおり top-level の
+    # contents: read のまま。
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Validate compose config (docker-compose.yml)
         run: docker compose config -q
+      # type=gha キャッシュサービスの変数を露出（Docker 公式ドキュメント推奨の
+      # ヘルパー。サプライチェーンリスク避けるためリリース SHA にピンのうえ
+      # メジャーバージョンをコメント記載。v4.1.0）。
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
+      - name: Cache diagnostics (type=gha 実測)
+        run: |
+          # type=gha バックエンドは ACTIONS_CACHE_URL / ACTIONS_RUNTIME_TOKEN 系の
+          # 環境変数を解決に使う。インラインの docker buildx build から呼ぶ場合、
+          # 変数が runner に露出していないと gha バックエンドは無効化される
+          # （Docker 公式ドキュメントの注意点）。値は出力せず存在のみ記録する。
+          docker buildx version
+          for v in ACTIONS_CACHE_URL ACTIONS_RESULTS_URL ACTIONS_CACHE_SERVICE_V2 ACTIONS_CACHE_SERVICE_V3 ACTIONS_RUNTIME_TOKEN; do
+            if [ -n "${!v}" ]; then echo "::notice::env $v: present"; else echo "::warning::env $v: MISSING"; fi
+          done
+        shell: bash
       - name: Build image (waritsu:local)
         run: |
           # GHA レイヤーキャッシュ（type=gha）。エクスポートには docker-container
@@ -263,7 +290,7 @@ jobs:
           # scope 固定で main 夜間ランと PR ランがキャッシュを共有する
           # （レイヤーキャッシュはコンテンツキーなのでブランチ横断で安全）。
           docker buildx create --use --name ci-cache --driver docker-container
-          docker buildx build \
+          docker buildx build --progress=plain \
             --cache-from type=gha,scope=waritsu-image-build \
             --cache-to type=gha,scope=waritsu-image-build,mode=max \
             --load -t waritsu:local .
