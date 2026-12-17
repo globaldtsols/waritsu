@@ -249,7 +249,7 @@ main への push トリガーは削除されているため、本 README 冒頭�
 | [#69](https://github.com/globaldtsols/waritsu/issues/69) | ~~クラウド LLM 月次予算（既定 10 万円/ワークスペース・集計窓 UTC 暦月・管理者設定画面）~~ クローズ済み（PR #101 で実装マージ） |
 | [#81](https://github.com/globaldtsols/waritsu/issues/81) | ~~P12 承認期限の実装（approval_ttl_minutes 既定 240・DB 時計判定・FI-L09d。#36 設計書 B6 に基づく）~~ クローズ済み（PR #100 で実装マージ）。管理画面の TTL 設定 UI は [#116](https://github.com/globaldtsols/waritsu/issues/116) で別追跡 |
 | [#85](https://github.com/globaldtsols/waritsu/issues/85) | 認証ハードニング（セッション即時失効・自動ログアウト・TOTP MFA は PR #125 で実装マージ済み。OPEN 維持＝運用確認項目とデプロイ準備の記録。実環境デプロイパイプラインは [#126](https://github.com/globaldtsols/waritsu/issues/126) に分離。記録は Issue の決定コメント） |
-| [#94](https://github.com/globaldtsols/waritsu/issues/94) | 管理画面からの Strata エンドポイント・Cloudflare Access サービス トークン設定（#40 クローズ決定の PO 方針に基づく 2026-12-05 起票。実装は PR #97・秘密値の Azure Key Vault 対応は PR #109 でマージ済み。OPEN 維持＝実環境検証と実運用設定） |
+| [#94](https://github.com/globaldtsols/waritsu/issues/94) | ~~管理画面からの Strata エンドポイント・Cloudflare Access サービス トークン設定~~ 2026-12-18 クローズ済み（#40 クローズ決定の PO 方針に基づく 2026-12-05 起票。実装は PR #97・秘密値の Azure Key Vault 対応は PR #109 でマージ済み・実環境検証完了。実運用設定は #113・依頼人 TODO で追跡） |
 | [#111](https://github.com/globaldtsols/waritsu/issues/111) | M2-H ゲート充足確認（R0 承認状況の最終確認・PH10 入口条件） |
 | [#112](https://github.com/globaldtsols/waritsu/issues/112) | Limited preview の範囲・対象ユーザー定義と公開計画の策定（G3 実施の前提） |
 | [#113](https://github.com/globaldtsols/waritsu/issues/113) | G3 出口項目の実環境実施と g3-evidence 記録補記（PO 作業） |
