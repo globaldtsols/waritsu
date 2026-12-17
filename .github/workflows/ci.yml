@@ -250,6 +250,15 @@ jobs:
     name: Docker image build (Dockerfile)
     needs: gate
     if: needs.gate.outputs.run_full_ci == 'true'
+    # type=gha キャッシュバックエンドの解決には cache service 環境変数
+    # （ACTIONS_CACHE_URL / ACTIONS_RUNTIME_TOKEN 等）が必要で、GitHub ランナーは
+    # id-token: write 権限がある場合のみ注入する（実測: 本権無情况下は全変数
+    # MISSING で gha バックエンドが無効化され毎回フルビルドだった。run 49993295204
+    # の診断ステップ参照）。image-build ジョブのみに限定し、他ジョブは従来どおり
+    # top-level の contents: read のまま。
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
