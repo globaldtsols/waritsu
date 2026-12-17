@@ -251,11 +251,14 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run_full_ci == 'true'
     # type=gha キャッシュバックエンドの解決には cache service 環境変数
-    # （ACTIONS_CACHE_URL / ACTIONS_RUNTIME_TOKEN 等）が必要で、GitHub ランナーは
-    # id-token: write 権限がある場合のみ注入する（実測: 本権無情况下は全変数
-    # MISSING で gha バックエンドが無効化され毎回フルビルドだった。run 49993295204
-    # の診断ステップ参照）。image-build ジョブのみに限定し、他ジョブは従来どおり
-    # top-level の contents: read のまま。
+    # （ACTIONS_CACHE_URL / ACTIONS_RUNTIME_TOKEN 等）が必要。インラインの
+    # docker buildx build を使う場合、これらの変数は runner には露出しないため
+    # 手動で露出させる必要がある（Docker 公式ドキュメントの注意点。実測:
+    # run 49993295204 / 49993955512 の診断ステップで全変数 MISSING を確認）。
+    # 露出には crazy-max/ghaction-github-runtime（Docker 公式ドキュメントが
+    # 推奨するヘルパー、SHA ピン留め）と id-token: write 権限が必要。
+    # image-build ジョブのみに限定し、他ジョブは従来どおり top-level の
+    # contents: read のまま。
     permissions:
       contents: read
       id-token: write
@@ -265,6 +268,10 @@ jobs:
       - uses: actions/checkout@v5
       - name: Validate compose config (docker-compose.yml)
         run: docker compose config -q
+      # type=gha キャッシュサービスの変数を露出（Docker 公式ドキュメント推奨の
+      # ヘルパー。サプライチェーンリスク避けるためリリース SHA にピンのうえ
+      # メジャーバージョンをコメント記載。v4.1.0）。
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - name: Cache diagnostics (type=gha 実測)
         run: |
           # type=gha バックエンドは ACTIONS_CACHE_URL / ACTIONS_RUNTIME_TOKEN 系の
