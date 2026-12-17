@@ -46,10 +46,10 @@ jobs:
           echo "count=${count}" >> "$GITHUB_OUTPUT"
           echo "open PR count: ${count}"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: steps.open_prs.outputs.count != '0'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         if: steps.open_prs.outputs.count != '0'
         with:
           node-version: 24

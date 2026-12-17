@@ -40,7 +40,13 @@ export type CiGateReason =
   | 'awaiting-ai-review'
   | 'unresolved-review-threads'
   | 'changes-requested'
-  | 'review-resolved';
+  | 'review-resolved'
+  /**
+   * ワークフロー側のみの理由値: ci.yml のフォールバックステップがデフォルトブランチに
+   * scripts/ci-gate.ts が無い期間に直接出力する。decideCiGate はこれを返さない
+   * （判定ロジックは変えない）。
+   */
+  | 'bootstrap-script-absent';
 
 export interface CiGateInput {
   /** トリガーイベントが pull_request か（schedule / push / dispatch 等は false）。 */
@@ -112,6 +118,41 @@ export function touchesGateSensitiveFiles(filenames: string[]): boolean {
   return filenames.some(
     (f) => f.startsWith('.github/workflows/') || GATE_SENSITIVE_FILES.has(f),
   );
+}
+
+/**
+ * open PR 一覧の `gh api --paginate` 出力（1 行 = 1 PR の JSON オブジェクト）を
+ * PrMeta 一覧へ変換する。空行はスキップし、壊れた行は例外（黙って切り捨てない）。
+ */
+export function parseOpenPrList(out: string): PrMeta[] {
+  return out
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .map((line) => JSON.parse(line) as PrMeta);
+}
+
+/** poll モードの dispatch 対象外理由。 */
+export type PollSkipReason =
+  | 'base-not-main'
+  | 'draft'
+  | 'head-repo-deleted'
+  | 'fork';
+
+export const POLL_SKIP_LABELS: Record<PollSkipReason, string> = {
+  'base-not-main': 'base が main 以外',
+  draft: 'draft',
+  'head-repo-deleted': 'head リポジトリ削除済み（dispatch 不可）',
+  fork: 'fork PR（same-repo のみ対応）',
+};
+
+/** poll モードで PR をスキップする理由。null なら dispatch 候補。 */
+export function pollSkipReason(pr: PrMeta, repo: string): PollSkipReason | null {
+  if (pr.baseRefName !== 'main') return 'base-not-main';
+  if (pr.isDraft) return 'draft';
+  if (pr.headRepoFullName === null) return 'head-repo-deleted';
+  if (pr.headRepoFullName !== repo) return 'fork';
+  return null;
 }
 
 /**
@@ -204,6 +245,11 @@ export interface PrGateData extends PrMeta {
   changedFiles: string[];
   unresolvedThreadCount: number;
   hoursSinceAiDesignation: number | null;
+  /**
+   * reviewThreads（first:100）の取得が hasNextPage で切り詰められたか。
+   * true のとき unresolvedThreadCount は「少なくとも 1 件未解決」の安全側推定。
+   */
+  reviewThreadsTruncated?: boolean;
 }
 
 /** PR のゲート判定に必要なデータを全て収集する。 */
@@ -283,10 +329,18 @@ export function fetchPrGateData(
     reviewThreads === null
       ? 1
       : reviewThreads.nodes.filter((n) => !n.isResolved).length;
-  const unresolvedThreadCount =
-    reviewThreads !== null && reviewThreads.pageInfo.hasNextPage
-      ? Math.max(unresolvedInPage, 1) // 切り詰めあり → 過大評価側（延期）
-      : unresolvedInPage;
+  const reviewThreadsTruncated =
+    reviewThreads !== null && reviewThreads.pageInfo.hasNextPage;
+  const unresolvedThreadCount = reviewThreadsTruncated
+    ? Math.max(unresolvedInPage, 1) // 切り詰めあり → 過大評価側（延期）
+    : unresolvedInPage;
+  if (reviewThreadsTruncated) {
+    // 切り詰めは判定を「延期側」に倒すだけで正確な件数は不明。ログと
+    // workflow annotation で顕在化させ、放置しない（run ログ・Summary に出る）。
+    console.log(
+      `::warning::PR #${prNumber}: reviewThreads が first:100 で切り詰め（hasNextPage=true）。未解決スレッド数は正確ではなく安全側（延期）に倒しています。`,
+    );
+  }
 
   // timeline の review_requested から AI 指名経過時間を計算（失敗しても null 続行）。
   let hoursSinceAiDesignation: number | null = null;
@@ -328,6 +382,7 @@ export function fetchPrGateData(
     changedFiles,
     unresolvedThreadCount,
     hoursSinceAiDesignation,
+    reviewThreadsTruncated,
   };
 }
 
@@ -538,6 +593,9 @@ const REASON_LABELS: Record<CiGateReason, string> = {
   'unresolved-review-threads': '未解決のレビュースレッドあり（延期）',
   'changes-requested': 'CHANGES_REQUESTED 未処理（延期）',
   'review-resolved': 'レビュー指摘解決済み（実行）',
+  // ワークフロー側フォールバックが出力する理由値（decideCiGate は返さない）。
+  'bootstrap-script-absent':
+    'デフォルトブランチに判定スクリプトなし（ワークフローのフォールバックでフル実行）',
 };
 
 /** check モード: PR 1 件の判定を出力する（ワークフローの gate ジョブ用）。 */
@@ -596,34 +654,26 @@ function postStallComment(repo: string, pr: number, stallHours: number): void {
 /** poll モード: open PR を順に評価し、解決済みなら ci.yml を dispatch する。 */
 function runPoll(opts: CliOptions): void {
   const aiReviewerLogins = parseAiReviewerLogins(process.env.AI_REVIEWER_LOGINS);
-  const prs = ghJson<PrMeta[]>([
+  // --paginate で全ページを継続取得し、1 行 = 1 PR の JSON として受け取る
+  // （100 件到達時の切り捨てを防ぐ）。
+  const listOut = gh([
     'api',
+    '--paginate',
     `repos/${opts.repo}/pulls?state=open&per_page=100`,
     '--jq',
-    '[.[] | { number, baseRefName: .base.ref, headRefName: .head.ref, headSha: .head.sha, headRepoFullName: (.head.repo.full_name // null), isDraft: .draft, createdAt: .created_at }]',
+    '.[] | { number, baseRefName: .base.ref, headRefName: .head.ref, headSha: .head.sha, headRepoFullName: (.head.repo.full_name // null), isDraft: .draft, createdAt: .created_at } | @json',
   ]);
-  if (prs.length >= 100) {
-    console.warn('[ci-gate] open PR が 100 件に達しました。一覧が切り捨てられている可能性があります（ページネーション未実装）。');
-  }
+  const prs = parseOpenPrList(listOut);
   let dispatched = 0;
   let deferred = 0;
   let skipped = 0;
   let errors = 0;
   for (const pr of prs) {
-    if (pr.baseRefName !== 'main') {
-      console.log(`[ci-gate] PR #${pr.number}: base=${pr.baseRefName}（main 以外）→ skip`);
-      skipped++;
-      continue;
-    }
-    if (pr.isDraft) {
-      console.log(`[ci-gate] PR #${pr.number}: draft → skip`);
-      skipped++;
-      continue;
-    }
-    if (pr.headRepoFullName !== null && pr.headRepoFullName !== opts.repo) {
-      // fork PR: head ブランチにワークフローを dispatch する権限がないため対象外。
+    const skip = pollSkipReason(pr, opts.repo);
+    if (skip !== null) {
+      const detail = skip === 'fork' ? ` (${pr.headRepoFullName})` : '';
       console.log(
-        `[ci-gate] PR #${pr.number}: fork (${pr.headRepoFullName}) → skip（same-repo PR のみ対応）`,
+        `[ci-gate] PR #${pr.number}: ${POLL_SKIP_LABELS[skip]}${detail} → skip`,
       );
       skipped++;
       continue;
