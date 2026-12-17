@@ -35,7 +35,7 @@
    docker compose run --rm app node --import tsx scripts/generate-admin-credentials.ts <username>
    ```
 
-   出力: `AGENTSTACK_ADMIN_USERNAME`・`AGENTSTACK_ADMIN_PASSWORD_HASH`・一時平文パスワード（この画面で一度だけ表示）・`AGENTSTACK_SESSION_SECRET`・`AGENTSTACK_ADMIN_TOTP_SECRET`・認証アプリ登録用 `otpauth://` URI。
+   出力: `AGENTSTACK_ADMIN_USERNAME`・`AGENTSTACK_ADMIN_PASSWORD_HASH`・一時平文パスワード（この画面で一度だけ表示）・`AGENTSTACK_SESSION_SECRET`・`AGENTSTACK_ADMIN_TOTP_SECRET`・認証アプリ登録用 `otpauth://` URI（issuer ラベルは「Waritsu」。旧 issuer「AgentStack」で登録済みの既存エントリは引き続き有効。再登録の扱いは [runbook-idp-setup.md](runbook-idp-setup.md) §4 手順1・#137 参照）。
 
 4. **`.env.local`（gitignore 済み）に設定する**
 

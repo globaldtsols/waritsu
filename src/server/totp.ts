@@ -83,7 +83,10 @@ export function verifyTotpCode(secretBase32: string, code: string, atMs: number 
 }
 
 // 認証アプリ登録用 URI（auth:generate 出力・runbook 手順で使用）。
-export function totpUri(secretBase32: string, account: string, issuer = 'AgentStack'): string {
+// issuer は表示ラベル（#137: 改称フォローアップで「Waritsu」に統一）。RFC 6238 の
+// 検証はシークレットのみに依存するため、旧 issuer「AgentStack」で登録済みの
+// エントリは引き続き有効。
+export function totpUri(secretBase32: string, account: string, issuer = 'Waritsu'): string {
   const label = `${encodeURIComponent(issuer)}:${encodeURIComponent(account)}`;
   return `otpauth://totp/${label}?secret=${secretBase32}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${TOTP_DIGITS}&period=${TOTP_PERIOD_MS / 1000}`;
 }
