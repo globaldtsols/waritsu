@@ -193,6 +193,7 @@ type BudgetStatus = {
 export function AdminBudgetPanel() {
   const [status, setStatus] = useState<BudgetStatus | null>(null);
   const [usedJpy, setUsedJpy] = useState(0);
+  const [recordCount, setRecordCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -206,6 +207,7 @@ export function AdminBudgetPanel() {
       if (!response.ok) throw new Error(body.error ?? '設定を読み込めません');
       setStatus(body.settings as BudgetStatus);
       setUsedJpy(Number(body.usage?.usedJpy ?? 0));
+      setRecordCount(Number(body.usage?.recordCount ?? 0));
       setError('');
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '接続できません');
@@ -282,6 +284,7 @@ export function AdminBudgetPanel() {
           現在の上限: <strong>{status?.limitJpy.toLocaleString('ja-JP')} 円</strong>
           （取得元: {status?.source === 'database' ? 'DB（管理画面）' : `既定値 ${status?.defaultJpy.toLocaleString('ja-JP')} 円`}）
           ・当月記録済みの利用額: <strong>{usedJpy.toLocaleString('ja-JP')} 円</strong>
+          ・当月 cost 計測記録: <strong>{recordCount.toLocaleString('ja-JP')} 件</strong>
         </p>
         <div>
           <label className="field-label" htmlFor="admin-budget-limit">新しい月次予算（円）</label>

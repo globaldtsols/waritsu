@@ -94,7 +94,7 @@ export async function GET(request: Request) {
           : unmeasured('Tool 呼出しがまだ 1 件もない'),
       },
       limits: {
-        policy: 'Tool 呼出し数上限は Agent 定義（max_tool_calls、engineer 承認値 5）。稼働時間上限は P13 承認マトリクス usage_limit_policies（runtime_environment × work_type: オンプレ×コード開発 480 分、オンプレ×その他 240 分、クラウド×コード開発 60 分、クラウド×その他 30 分）。定義レベルの max_active_minutes>0 はより厳しい上限としてマトリクスと両方適用。延長判断は 15 分の猶予窓。オンプレでは費用上限は設けず稼働時間を記録のみ。クラウド予算は月次既定 10 万円・管理者変更可能（Issue #69 で未実装）。',
+        policy: 'Tool 呼出し数上限は Agent 定義（max_tool_calls、engineer 承認値 5）。稼働時間上限は P13 承認マトリクス usage_limit_policies（runtime_environment × work_type: オンプレ×コード開発 480 分、オンプレ×その他 240 分、クラウド×コード開発 60 分、クラウド×その他 30 分）。定義レベルの max_active_minutes>0 はより厳しい上限としてマトリクスと両方適用。延長判断は 15 分の猶予窓。オンプレでは費用上限は設けず稼働時間を記録のみ。クラウド予算はワークスペース単位の月次既定 100,000 円（集計窓は UTC 暦月）を管理者（approver）が管理画面で変更可能（Issue #69 実装済み）。当月の cost_jpy 記録が 0 件の間は「予算内」と扱わない（HR14-05）。',
         warnedSessions: Number(warnings.rows[0]?.count ?? 0),
         overLimitActiveSessions: Number(overLimit.rows[0]?.count ?? 0),
       },
