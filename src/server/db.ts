@@ -7,6 +7,13 @@ if (!databaseUrl) {
   throw new Error('DATABASE_URL is required');
 }
 
+// Issue #159(c): DDL（migration）と runtime の接続分離。
+// runtime プール（API/worker/session-registry）は DATABASE_URL（DML のみ権限の role）を使い、
+// migration クライアントのみ DATABASE_URL_DDL（DDL 権限を持つ role）を使う。
+// 未設定時は DATABASE_URL にフォールバックする（ローカル・既存 check スクリプトの
+// 単一 URL 構成との後方互換）。production では runtime role に DDL 権限を与えない。
+const databaseDdlUrl = process.env.DATABASE_URL_DDL ?? databaseUrl;
+
 export const pool = new Pool({ connectionString: databaseUrl, max: 10 });
 
 // 設計 §10 (B8): ワーカー／strata ドライバ専用プール。タイムアウト-less 共有プールでの
@@ -124,7 +131,9 @@ async function initializeDatabase(): Promise<void> {
   ];
   // §10 (B8): マイグレーションとシードはプール外・タイムアウト-less の専用 Client で実行
   // （プール側 statement_timeout で DDL が切れる事故を防ぐ。設計 §10 の ensureDatabase 分離）。
-  const migrationClient = new Client({ connectionString: databaseUrl });
+  // Issue #159(c): マイグレーション（DDL）は DATABASE_URL_DDL の接続で実行する。
+  // シードは DML のみなので runtime 接続（databaseUrl）のまま据え置く。
+  const migrationClient = new Client({ connectionString: databaseDdlUrl });
   await migrationClient.connect();
   try {
     await migrationClient.query('SELECT pg_advisory_lock(74820161001::bigint)');
