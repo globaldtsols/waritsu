@@ -313,7 +313,7 @@ flowchart LR
 - **本書は目標構成の参考案であり未実装**。PaaS の具体的選択・シークレット管理・監視・ドメイン/TLS・ステージング詳細は DR-DEPLOY-01 のとおり未決定で、上図はその方針に沿った参考パターン。**IaC は 2026-12-18 に要件化済み**（実装方式は CTO 承認待ち・後述の項参照）。AWS PaaS（例: ECS/Fargate＋RDS＋Secrets Manager）も等価な選択肢であり、本書の責任境界は変わらない。
 - Web とワーカーは**別コンテナ**として常駐させる（ワーカーは長時間処理のため、短いHTTPリクエスト単位のサーバレス実行には置かない）。5枠排他・予約・Human Approval・監査・kill switch の正本は現状どおり API・ワーカー・PostgreSQL 側に置き、画面の表示制御は強制点にしない（HR14）。
 - ステージングと本番は環境を分ける（Container Apps Environment・DB・Key Vault を環境別に）。デプロイ順は CIビルド→ACR push→staging→人間検証（G4 本番運用可否判断・[runbook-rollback.md](runbook-rollback.md)）→production。
-- 公開境界（Q04・ゼロトラスト意識）: ブラウザの到達先は Front Door のみ（**Q04 との整合は未確認・後述の注記参照**）。PostgreSQL は Private Endpoint のみで公開しない。外部 Provider（Strata 等）への outbound は egress 制御下とし、ブラウザから DB・Provider API への直接接続は発生しない。
+- 公開境界（Q04・ゼロトラスト意識）: ブラウザの到達先は Front Door のみ（**後述の注記どおり本図は Q04 を満たさない。解消構成は #156 で決定**）。PostgreSQL は Private Endpoint のみで公開しない。外部 Provider（Strata 等）への outbound は egress 制御下とし、ブラウザから DB・Provider API への直接接続は発生しない。
 - 認証: 通常経路は Entra ID OIDC（Issue #48・実装済み）。ローカル管理者ログインは IdP 障害時の**緊急ログイン（break-glass・Issue #106）**で、`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` 明示設定時のみ有効（既定 off）。ハッシュ・シークレットは Key Vault から環境変数へ注入し、リポジトリ・イメージ内に置かない。
 - 監視: ワーカー health（`/health`）、kill switch 状態、枠占有・結果不明セッション、使用量台帳の異常をアラート対象とする（具体値は G4 前の人間承認で確定）。
 - **【注記 2026-12-18・入口の不整合】** 上図の Front Door は利用者→Front Door 間が公開となる。Q04「公開配置不可」と整合するのは Front Door→origin 間のみであり、**この図のままでは Q04 を満たさない**。入口構成は後述の「入口構成」の項および #156 で人間が決定する。公開配置の別承認なしに Front Door 案を実装しない。
@@ -369,7 +369,7 @@ infra/
 
 1. ローカル静的検証: Bicep lint／parameter ファイルの検査、秘密値スキャン、`podman build` によるイメージ検証。
 2. PR CI: **未信頼の pull request にクラウド資格情報を渡さない**。
-3. 信頼済みプレビュー: What-If（Reader 権限＋what-if 権限・`--no-rbac`）。`--no-rbac` は RBAC のロール割り当てを評価せずに計画を生成するオプションであり、**実資格情報が実際に何を実行できるかを検証しない**。したがって適用に必要な書き込み権限は検証されず、権限不足による失敗は適用時に初めて判明しうる。リポジトリは公開のため **What-If の詳細を公開 PR コメントや公開ログへ出さない**。
+3. 信頼済みプレビュー: What-If（Reader 権限＋what-if 権限・検証レベル `ProviderNoRbac`）。検証レベルは Azure CLI `--validation-level`（2.76.0 以降）／Azure PowerShell `-ValidationLevel`（13.4.0 以降）で指定する。`ProviderNoRbac` は各リソースの**読み取り権限のみ**を確認して完全な検証を行うものであり、**実資格情報が実際に何を実行できるかを検証しない**。したがって適用に必要な書き込み権限は検証されず、権限不足による失敗は適用時に初めて判明しうる。リポジトリは公開のため **What-If の詳細を公開 PR コメントや公開ログへ出さない**。
 4. 適用直前の What-If と**人間の承認**。
 5. 適用（staging→検証→production）。承認なしの本番適用は行わない。
 
@@ -725,7 +725,7 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 | ID | 論点 | PjM 推奨／判断 | 状態 |
 |---|---|---|---|
 | DR-IAC-01 | 要件の配置 | 既存 NFR06 を主分類＋一意ID（NFR01-IaC-01／02・NFR03-IaC-01・NFR05-IaC-01・NFR06-IaC-01〜03）。新規 NFR08 は立てない | **承認済み（2026-12-18・配置の選択肢のみ）**。依頼者の回答と範囲外事項の正本は集約 Issue [#154](https://github.com/globaldtsols/waritsu/issues/154) の承認記録コメント（`#issuecomment-7831966788`）。**要件ベースライン v1.4 全体の承認は別途・未受領** |
-| DR-IAC-02 | クラウド採用と IaC ツール | Azure は Bicep 推奨。state 運用不要・Azure 新 API 直接指定・少人数運用負荷が低い。非依存性は契約（`infra/contracts/`）で確保。Terraform／OpenTofu が有利になる条件（複数クラウドの同時運用が具体化する）も併記し、その場合は再評価する | **CTO 承認待ち（#155）** |
+| DR-IAC-02 | クラウド採用と IaC ツール | Azure は Bicep 推奨。state 運用不要・Azure 新 API 直接指定・少人数運用負荷が低い。非依存性は契約（`infra/contracts/`）で確保。Terraform／OpenTofu を再評価する条件（§5 の比較表に列挙: ①複数クラウドの同時運用が具体化する ②Azure 固有機能に依存しない移転要件が生じる ③NFR06-IaC-01 の Bicep 定期検査コストが Terraform の drift 検出を上回る）も併記し、いずれかが生じたら再評価する | **CTO 承認待ち（#155）** |
 | DR-IAC-03 | 入口構成 | Front Door 案は Q04 と不整合。安全側代替案（private-only Application Gateway WAF_v2＋internal ACA environment）を提示 | **人間承認待ち（#156）** |
 | DR-IAC-04 | シークレット注入 | 環境別 Key Vault＋用途別 Managed Identity（app／worker／gateway／CI-CD 分離）。IaC には参照のみ | 提案（#158） |
 | DR-IAC-05 | 検証ゲート | 静的検証→PR CI（未信頼 PR にクラウド資格情報を渡さない）→What-If→人間承認→適用。What-If 詳細を公開経路に出さない | 提案（#157・実装待ち） |
@@ -738,9 +738,9 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 **代替案の取扱い（状態が異なるため区分する）**:
 
 - **依頼者が不採用を承認した代替案**（DR-IAC-01 の範囲。2026-12-18・[#154 承認記録](https://github.com/globaldtsols/waritsu/issues/154#issuecomment-7831966788)）: (1) 独立要件 `NFR08 Environment provisioning as code`（責任境界の再整理が要る）、(2) 既存表への文章追記のみ（追跡不能）。
-- **人間・CTO の判断待ちで、不採用と確定していない代替案**: (3) Terraform／OpenTofu（DR-IAC-02・CTO 承認待ち #155。複数クラウド同時運用が具体化した場合の再評価対象）、(4) Azure Front Door(+WAF) 案（DR-IAC-03・#156。Q04 と矛盾するため**別承認なしには採用しない**。Q04 の解消は人間の判断事項であり、本書で不採用と確定しない）。
+- **人間・CTO の判断待ちで、不採用と確定していない代替案**: (3) Terraform／OpenTofu（DR-IAC-02・CTO 承認待ち #155。§5 の再評価条件3件が生じた場合の再評価対象）、(4) Azure Front Door(+WAF) 案（DR-IAC-03・#156。Q04 と矛盾するため**別承認なしには採用しない**。Q04 の解消は人間の判断事項であり、本書で不採用と確定しない）。
 
-**実施済み**: 要件定義書 v1.4（§1.6 新設・AT35〜AT38・R27〜R34）、本書 §5・§7 の改訂、進捗書の追随、集約 Issue #154 と子 Issue #155〜#163 の起票、#126 の本文訂正と milestones 再編。
+**実施済み**: 要件定義書 v1.4（§1.6 新設・AT35〜AT38・R27〜R34）、本書 §5・§7 の改訂、進捗書の追随、集約 Issue #154 と子 Issue #155〜#162 の起票、#126 の本文訂正と milestones 再編。CD 側（イメージ Registry・デプロイワークフロー・リリース自動化）は #126 から切り出して #163 として管理し、マイルストーンは「G4 Production（本番準備）」（IaC 側は「G4 前提: 環境構築（IaC）」）。
 **未実施（承認待ち）**: 技術選定、入口構成の決定、Azure 実環境の構築、シークレット注入の実装、CD の整備、復旧演習。
 
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
