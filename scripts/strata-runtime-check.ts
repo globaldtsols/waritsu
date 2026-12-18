@@ -372,9 +372,12 @@ async function run(
   // ---------- S6b: kill switch 発動中の driver /health は 503（EE minor・監視可能） ----------
   // プロセス存活 ≠ claim 進行。監視が kill switch 停止を検知できる health にする。
   // Issue #159(e): 停止中 driver は起動時 provider プローブ（GET /models）にも通信しない。
+  // Issue #159(f): liveness（/health/live は常に 200）と停止状態（/health は 503）を分離。
+  //   待ち受けは AGENTSTACK_HEALTH_BIND_ADDRESS=0.0.0.0 で起動し、env 上書きと
+  //   127.0.0.1 経由の probe 到達性の両方を確認する。
   {
     const modelsBefore = fake.stats().modelsRequests;
-    const killed = spawnChild({ AGENTSTACK_KILL_SWITCH: '1', STRATA_HEALTH_PORT: '3105' });
+    const killed = spawnChild({ AGENTSTACK_KILL_SWITCH: '1', AGENTSTACK_HEALTH_BIND_ADDRESS: '0.0.0.0', STRATA_HEALTH_PORT: '3105' });
     try {
       const probe = async () => {
         try { return await fetch('http://127.0.0.1:3105/health'); } catch { return null; }
@@ -385,6 +388,9 @@ async function run(
       const body = await res?.json() as Record<string, unknown>;
       assert.equal(body.killSwitch, true, 'health body exposes killSwitch state');
       assert.equal(fake.stats().modelsRequests, modelsBefore, 'halted driver must not probe provider models at startup');
+      const live = await fetch('http://127.0.0.1:3105/health/live');
+      assert.equal(live.status, 200, 'driver /health/live must stay 200 while kill switch active (liveness separation)');
+      assert.deepEqual(await live.json(), { status: 'live' }, 'liveness body must not evaluate kill switch state');
     } finally {
       killed.child.kill('SIGTERM');
       await killed.exited;
@@ -412,6 +418,10 @@ async function run(
       const body = await res?.json() as Record<string, unknown>;
       assert.equal(body.killSwitch, true, 'worker health body exposes killSwitch state');
       assert.equal(body.running, 'claiming_halted', 'worker health body reports claiming halted');
+      // Issue #159(f): liveness と停止状態の分離（driver と対称に mock workerでも担保）。
+      const live = await fetch('http://127.0.0.1:3106/health/live');
+      assert.equal(live.status, 200, 'worker /health/live must stay 200 while kill switch active');
+      assert.deepEqual(await live.json(), { status: 'live' }, 'worker liveness body must not evaluate kill switch state');
     } finally {
       workerChild.kill('SIGTERM');
       await workerExited;

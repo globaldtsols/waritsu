@@ -24,6 +24,13 @@ async function main() {
     if (setting.rowCount) requireStoredApprovalTtlMinutes(String(setting.rows[0].setting_value));
   });
   const healthServer = createServer(async (request, response) => {
+    // Issue #159(f): liveness と停止状態監視を分離（ACA は exec probe 非対応のため）。
+    // /health/live はプロセス存活のみを示し、kill switch や DB に依存せず常に 200。
+    // liveness probe（再起動判定）はこちらを使い、停止状態の監視は /health（503）を使う。
+    if (request.url === '/health/live') {
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"status":"live"}');
+      return;
+    }
     if (request.url !== '/health') {
       response.writeHead(404).end();
       return;
@@ -35,7 +42,9 @@ async function main() {
     response.writeHead(killed ? 503 : 200, { 'Content-Type': 'application/json' })
       .end(`{"running":${killed ? '"claiming_halted"' : 'true'},"killSwitch":${killed},"mode":"mock"}`);
   });
-  healthServer.listen(Number(process.env.WORKER_HEALTH_PORT ?? 3101), '127.0.0.1');
+  // Issue #159(f): 待ち受けアドレスを env で上書き可能にする（デフォルトは従来どおり
+  // 127.0.0.1 のみ）。コンテナ内外の probe 到達性要件に合わせ 0.0.0.0 等へ切り替えられる。
+  healthServer.listen(Number(process.env.WORKER_HEALTH_PORT ?? 3101), process.env.AGENTSTACK_HEALTH_BIND_ADDRESS ?? '127.0.0.1');
   console.log('Mock outbox worker is running');
   let running = true;
   let wasKilled = false;
