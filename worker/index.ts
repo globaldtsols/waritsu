@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
-import { ensureDatabase, workerPool, withWorkerTransaction } from '../src/server/db';
-import { killSwitchActive } from '../src/server/kill-switch';
+import { ensureDatabase, workerPool, workerQuery, withWorkerTransaction } from '../src/server/db';
+import { killSwitchHalted } from '../src/server/kill-switch';
 import { assertTestHooksAllowed, enabledHookNames, testHooksEnabled } from '../src/server/test-hooks';
 import { audit } from '../src/server/api';
 import { APPROVAL_TTL_SETTING_KEY, requireStoredApprovalTtlMinutes } from '../src/server/ttl-settings';
@@ -23,12 +23,13 @@ async function main() {
     const setting = await client.query('SELECT setting_value FROM admin_settings WHERE setting_key = $1', [APPROVAL_TTL_SETTING_KEY]);
     if (setting.rowCount) requireStoredApprovalTtlMinutes(String(setting.rows[0].setting_value));
   });
-  const healthServer = createServer((request, response) => {
+  const healthServer = createServer(async (request, response) => {
     if (request.url !== '/health') {
       response.writeHead(404).end();
       return;
     }
-    const killed = killSwitchActive();
+    // Issue #159(b): 停止状態は共有ストレージ（env OR DB フラグ）で評価する。
+    const killed = await killSwitchHalted(workerQuery);
     // EE R5 minor: driver /health と対称に、kill switch 発動中は 503 を返す
     // （ステータスだけで監視できる降级状態）。body の killSwitch フィールドも据え置き。
     response.writeHead(killed ? 503 : 200, { 'Content-Type': 'application/json' })
@@ -44,7 +45,8 @@ async function main() {
   while (running) {
     // PH10/G3 kill switch: claim を止めて自動進行のみ停止。保留コマンドは
     // ワーカー再起動後そのまま再開できる（ロールバック手順書参照）。
-    if (killSwitchActive()) {
+    // Issue #159(b): 実行前の停止判定を共有ストレージ（env OR DB フラグ）で行う。
+    if (await killSwitchHalted(workerQuery)) {
       if (!wasKilled) console.log('Kill switch active: claiming halted');
       wasKilled = true;
       await new Promise((resolve) => setTimeout(resolve, 1000));
