@@ -331,16 +331,20 @@ flowchart LR
 
 **提案A: IaC ツール（CTO 判断・PjM 推奨は Bicep）**
 
-| 観点 | Bicep（推奨） | Terraform／OpenTofu |
+次の表は**Azure 実装を前提にした PjM の推奨根拠**であり、両者を同列で評価した結果ではない（Terraform 側は PjM が単独で評価していない観点を含む）。CTO は #155 で独立に判断する。
+
+| 観点 | Bicep（PjM 推奨） | Terraform／OpenTofu |
 |---|---|---|
 | state 運用 | 不要（ARM の deployment history） | バックエンド構築・ロック・復旧運用が必要 |
 | 新 API の指定 | Azure API を直接指定できる | provider のリリース待ち |
 | 少人数運用負荷 | 低い | state・module・provider 更新の負荷が高い |
-| 複数クラウド | 不可（Azure 専用） | 可 |
+| 複数クラウド | 不可（Azure 専用） | **可**（将来の移転・併用で有利） |
+| 差分検出（drift） | 標準の継続的な差分検出はない（再適用 What-If で近似する） | **有利**。`plan` による継続的な drift 検出を標準で得られ、NFR06-IaC-01 の定期検査を実装しやすい |
+| エコシステム・既存資産 | Azure 純正の記述・テンプレート | **有利**。モジュール市場が広く、他リポジトリの Terraform 資産を再利用できる |
 | ライセンス | 標準サポート | Terraform 1.6+ は BUSL／OpenTofu は MPL 2.0（将来互換を無条件仮定しない） |
 
 - **クラウド非依存性は provider 切替ではなく契約で確保する**: `infra/contracts/` にコンテナ・設定・秘密情報・DB・運用手順の契約を置き、IaC はその実装として扱う。AWS 等への移行時は契約を変えず実装を差し替える。
-- **再評価条件**: 複数クラウドの同時運用が具体化した場合、または Azure 固有機能に依存せずに移転する要件が発生した場合に Terraform／OpenTofu を再評価する。
+- **再評価条件**: 複数クラウドの同時運用が具体化した場合、Azure 固有機能に依存せずに移転する要件が発生した場合、**または NFR06-IaC-01 の定期差分検査を Bicep で実装するコストが継続的 drift 検出を備える Terraform を上回った場合**に Terraform／OpenTofu を再評価する。
 
 **提案B: リポジトリ配置と環境分離**
 
@@ -355,6 +359,8 @@ infra/
     production/     # production 用のパラメータと合成定義（別subscription等での分離を含む）
 ```
 
+上記の配置は **`bicepconfig.json` を含む例示**である。ディレクトリ名とツール名は #155 の技術選定で確定する前提の案であり、選定結果に応じて構成要素は変わる（`contracts/` の契約レイヤはツールに依らず維持する想定）。
+
 - staging と production は Container Apps Environment・DB・Key Vault・identity・権限を**環境別**に分離する（既存の運用要件と同一方針）。
 - イメージは**一度だけビルド**し、app／worker・staging／production へ**同一の immutable image digest を昇格**する（タグの再ビルドで昇格しない）。`Dockerfile` の build argument（`DATABASE_URL` 等）に実環境の秘密値を渡さない。
 - 秘密値は IaC に置かず**参照**のみを置く（NFR01-IaC-02）。Bicep の `@secure()` は deployment history での表示を防ぐだけで、ソース・ログ・出力の秘匿を保証しない。
@@ -363,7 +369,7 @@ infra/
 
 1. ローカル静的検証: Bicep lint／parameter ファイルの検査、秘密値スキャン、`podman build` によるイメージ検証。
 2. PR CI: **未信頼の pull request にクラウド資格情報を渡さない**。
-3. 信頼済みプレビュー: What-If（Reader 権限＋what-if 権限・`ProviderNoRbac`）。リポジトリは公開のため **What-If の詳細を公開 PR コメントや公開ログへ出さない**。
+3. 信頼済みプレビュー: What-If（Reader 権限＋what-if 権限・`ProviderNoRbac`）。`ProviderNoRbac` は RBAC を無効化して計画を生成するため**読み取り権限のみを保証**し、適用に必要な書き込み権限の検証は行わない（権限不足による失敗は適用時に初めて判明しうる）。リポジトリは公開のため **What-If の詳細を公開 PR コメントや公開ログへ出さない**。
 4. 適用直前の What-If と**人間の承認**。
 5. 適用（staging→検証→production）。承認なしの本番適用は行わない。
 
@@ -376,7 +382,7 @@ infra/
 
 **IaC 導入の前提となる本番前アプリ改修（#159・実装未着手）**
 
-環境を IaC で構築しても、次のアプリ側の欠落が残ると Q04・HR14・NFR03 を満たさないため、**本番適用前に是正する**（詳細と該当コード位置は #159 に記録）。
+環境を IaC で構築しても、次のアプリ側の欠落が残ると Q04・HR14・NFR03 を満たさないため、**是正する**（詳細と該当コード位置は #159 に記録）。適用時期は DR-IAC-08 の段階導入に従い、**staging 適用前に (a)〜(d) を、本番適用前に (a)〜(f) を全て**完了する前提とする（staging で先行検証する項目の細分化は #159 で確定する）。
 
 - (a) Cloudflare `accessClientSecret` が DB に平文保存でき、DB 値が環境変数より優先される（`src/server/admin-settings.ts`・`src/app/api/v1/admin/settings/strata/route.ts`）。
 - (b) kill switch がプロセス環境変数で、revision 重複時に即時反映されず、`min=max=1` も単一実行保証にならない（`src/server/kill-switch.ts`）。
@@ -385,7 +391,7 @@ infra/
 - (e) 実 worker は起動時に provider のモデル一覧へ通信し、kill switch 設定でもこの起動時通信は抑止保証されない（`worker/strata-runtime.ts`）。
 - (f) worker health は `127.0.0.1` 待ち受けで kill 中に 503 となり、Container Apps は exec probe 非対応のため、liveness と停止状態の監視を分離する。
 
-**未確認事項（推測で確定しない）**: 閉域接続の実在、Application Gateway Network Isolated と Container Apps の組合せ、private Key Vault 参照の実動作、TLS 証明書の発行経路、Azure リージョン・SKU・費用、社内 DNS、Azure PostgreSQL の minor version（ローカル 16.6 と完全一致できない可能性）。SLO／RTO／RPO／費用閾値は Q05 の承認済み記録を参照する。
+**未確認事項（推測で確定しない）**: 閉域接続の実在、Application Gateway Network Isolated と Container Apps の組合せ、private Key Vault 参照の実動作、TLS 証明書の発行経路、Azure リージョン・SKU・費用、社内 DNS、Azure PostgreSQL の minor version（ローカル 16.6 と完全一致できない可能性）。SLO／RTO／RPO／費用閾値は本書では定めない（Q05 の記録は Product Manager への一任であり、人間が承認した確定値は現時点で存在しない）。
 
 ### 将来の実接続前に確定する運用要件（未実装）
 
@@ -718,12 +724,12 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 
 | ID | 論点 | PjM 推奨／判断 | 状態 |
 |---|---|---|---|
-| DR-IAC-01 | 要件の配置 | 既存 NFR06 を主分類＋一意ID（NFR01-IaC-01／02・NFR03-IaC-01・NFR05-IaC-01・NFR06-IaC-01〜03）。新規 NFR08 は立てない | PjM 実施済み（依頼者の一任範囲・A 承認） |
+| DR-IAC-01 | 要件の配置 | 既存 NFR06 を主分類＋一意ID（NFR01-IaC-01／02・NFR03-IaC-01・NFR05-IaC-01・NFR06-IaC-01〜03）。新規 NFR08 は立てない | **PjM 反映済み**。依頼者が 2026-12-18 に配置の選択肢を承認（親セッション経由の依頼者指示・#154 A1）。**要件ベースライン v1.4 全体の承認は別途・未受領** |
 | DR-IAC-02 | クラウド採用と IaC ツール | Azure は Bicep 推奨。state 運用不要・Azure 新 API 直接指定・少人数運用負荷が低い。非依存性は契約（`infra/contracts/`）で確保 | **CTO 承認待ち（#155）** |
 | DR-IAC-03 | 入口構成 | Front Door 案は Q04 と不整合。安全側代替案（private-only Application Gateway WAF_v2＋internal ACA environment）を提示 | **人間承認待ち（#156）** |
 | DR-IAC-04 | シークレット注入 | 環境別 Key Vault＋用途別 Managed Identity（app／worker／gateway／CI-CD 分離）。IaC には参照のみ | 提案（#158） |
 | DR-IAC-05 | 検証ゲート | 静的検証→PR CI（未信頼 PR にクラウド資格情報を渡さない）→What-If→人間承認→適用。What-If 詳細を公開経路に出さない | 提案（#157・実装待ち） |
-| DR-IAC-06 | #126 の整理とマイルストーン | #126 を IaC umbrella として残し、IaC 以外のスコープ（Registry・CD・リリース自動化）を #163 へ切り出し。新規マイルストーン「G4 前提: 環境構築（IaC）」を作成。#126 はクローズしない | PjM 実施済み（一任範囲） |
+| DR-IAC-06 | #126 の整理とマイルストーン | #126 を IaC umbrella として残し、IaC 以外のスコープ（Registry・CD・リリース自動化）を #163 へ切り出し。新規マイルストーン「G4 前提: 環境構築（IaC）」を作成。#126 はクローズしない | PjM 実施済み（一任範囲・**追認待ち**） |
 | DR-IAC-07 | リポジトリ配置とクラウド非依存性 | `infra/`（contracts／modules／layers／environments）。非依存性は provider 切替ではなく契約で確保。イメージは一度のビルドで同一 digest を昇格 | 提案（#157） |
 | DR-IAC-08 | 段階導入 | Phase 0〜5。staging のみ先行適用し、本番は別途人間の明示承認 | 提案（計画のみ記録） |
 
