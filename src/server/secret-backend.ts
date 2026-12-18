@@ -83,3 +83,39 @@ export async function resolveStartupApiKey(input: {
   const provider = await (input.providerFactory ?? createAzureKeyVaultProvider)(input.env);
   return provider.getSecret(secretRef);
 }
+
+// 起動時 Cloudflare Access クライアント シークレット解決（Issue #159(a)）。
+// fail-closed 方針は API キー（resolveStartupApiKey）と同一:
+// - db モード: stored ?? env の平文（従来動作。ローカル開発は PO 承認済み）。
+// - azure-keyvault モード: 平文（DB・env とも）は禁止。
+//   シークレット名（stored ?? env）を Key Vault から取得。取得失敗は例外。
+// Access クライアントは任意設定なので、秘密値・参照とも未設定の場合は
+// undefined を返す（ID/シークレットの両方または両なしルールは呼び出し元が強制）。
+export async function resolveStartupAccessClientSecret(input: {
+  backend: SecretBackend;
+  storedSecret?: string;
+  storedSecretRef?: string;
+  envSecret?: string;
+  envSecretRef?: string;
+  env: Record<string, string | undefined>;
+  providerFactory?: SecretProviderFactory;
+}): Promise<string | undefined> {
+  const storedSecret = nonEmpty(input.storedSecret);
+  const envSecret = nonEmpty(input.envSecret);
+  if (input.backend === 'db') {
+    return storedSecret ?? envSecret;
+  }
+  const plaintextSource = storedSecret !== undefined
+    ? 'admin_settings の strata.access_client_secret'
+    : envSecret !== undefined ? 'AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET' : undefined;
+  if (plaintextSource !== undefined) {
+    throw new Error(
+      `AGENTSTACK_SECRET_BACKEND=azure-keyvault では平文の Access クライアント シークレットを${plaintextSource}から使用できません。` +
+      '秘密値は Key Vault に保管し、strata.access_client_secret_ref（または AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET_REF）にシークレット名を設定してください。',
+    );
+  }
+  const secretRef = (nonEmpty(input.storedSecretRef) ?? nonEmpty(input.envSecretRef) ?? '').trim();
+  if (secretRef === '') return undefined; // 未設定（pair ルールは呼び出し元が判定）
+  const provider = await (input.providerFactory ?? createAzureKeyVaultProvider)(input.env);
+  return provider.getSecret(secretRef);
+}

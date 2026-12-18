@@ -3,9 +3,9 @@ import { NextResponse } from 'next/server';
 import { capabilityEnabled } from '@/contracts/agent-adapter';
 import { getLocalActor } from '@/server/auth';
 import { errorResponse } from '@/server/api';
-import { ensureDatabase, withTransaction } from '@/server/db';
+import { ensureDatabase, query, withTransaction } from '@/server/db';
 import { evaluateLlmUse } from '@/server/llm-permissions';
-import { killSwitchActive } from '@/server/kill-switch';
+import { killSwitchActive, killSwitchHalted } from '@/server/kill-switch';
 
 export const runtime = 'nodejs';
 
@@ -17,6 +17,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     }
     const actor = getLocalActor(request);
     await ensureDatabase();
+    // Issue #159(b): 実行前の停止判定を共有ストレージ（env OR DB フラグ）で行う。
+    // revision 重複起動を想定し、env だけではなく replica 全体で停止状態を共有する。
+    if (await killSwitchHalted(query)) {
+      return NextResponse.json({ error: 'Kill switch is active: starting new sessions is stopped' }, { status: 503 });
+    }
     const { id: taskId } = await context.params;
     const idempotencyKey = request.headers.get('Idempotency-Key')?.trim();
     if (!idempotencyKey || idempotencyKey.length > 120) {

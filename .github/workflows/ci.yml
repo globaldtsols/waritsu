@@ -220,6 +220,11 @@ jobs:
       - name: Kill switch check
         run: npm run test:kill
 
+      # Issue #159(d): ログイン失敗制限の共有ストア契約試験（別コネクションからの参照、
+      # ブロック・解除・ウィンドウリセット、信頼済み client IP ヘッダ）。
+      - name: Login throttle check (shared store)
+        run: npm run test:throttle
+
       # Issue #36 Tier0: lease/fencing ドリル（advisory lock / DB クロック / commit fence / reclaim 上限）。
       - name: Lease fencing check (Tier0)
         run: npm run test:lease

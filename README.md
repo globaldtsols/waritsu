@@ -125,6 +125,7 @@ npm run worker   # モックワーカー（Command / Outbox 処理・セッシ�
 | 環境変数 | 既定値 | 説明 |
 |---|---|---|
 | `DATABASE_URL` | `postgresql://workstack:workstack_local_only@localhost:5432/workstack` | PostgreSQL 接続文字列（ネイティブスクリプトは localhost。app/worker コンテナは `docker-compose.yml` の `environment` で `…@postgres:5432/…` に上書き） |
+| `DATABASE_URL_DDL` | なし（`DATABASE_URL` にフォールバック） | migration 専用（DDL）の接続文字列（Issue #159(c)）。本番では DDL 権限を持つ role を指定し、runtime プールは `DATABASE_URL`（DML 権限のみ）に留める。検証は `npm run test:ddl` |
 | `MOCK_AUTH_ENABLED` | `true` | 開発・テスト専用のモック認証。**production では設定していても常に無視されます** |
 | `AGENTSTACK_ADMIN_USERNAME` | `admin` | 緊急ログイン（break-glass）のユーザー名（1 名のみ） |
 | `AGENTSTACK_ADMIN_PASSWORD_HASH` | なし | 管理者パスワードの scrypt ハッシュ。未設定時はログイン不可（503）で全 API が 401 |
@@ -132,7 +133,10 @@ npm run worker   # モックワーカー（Command / Outbox 処理・セッシ�
 | `AGENTSTACK_ADMIN_TOTP_SECRET` | なし | 管理者 MFA（TOTP・RFC 6238）の base32 シークレット（#85）。未設定時は管理者ログイン不可（503・fail-closed）。`npm run auth:generate` が生成し、出力される `otpauth://` URI を認証アプリに登録する |
 | `AGENTSTACK_EMERGENCY_LOGIN_ENABLED` | なし | `true` の場合のみ緊急ログインを有効化。未設定時は管理者ログイン 503（fail-closed） |
 | `AGENTSTACK_KILL_SWITCH` | なし | `1` / `true` でランタイム側の処理を停止（PH10/G3） |
-| `WORKER_HEALTH_PORT` | `3101` | ワーカーのヘルスチェックがリッスンするポート（127.0.0.1 固定） |
+| `AGENTSTACK_TRUSTED_CLIENT_IP_HEADER` | なし | 信頼できるリバースプロキシのヘッダー名（例: `X-Forwarded-For`）。設定時のみ、このヘッダーの右端値を client IP としてログイン失敗制限に使う（Issue #159(d)）。未設定時は直接接続 IP を使う |
+| `WORKER_HEALTH_PORT` | `3101` | ワーカーのヘルスチェックがリッスンするポート（待ち受けアドレスは `AGENTSTACK_HEALTH_BIND_ADDRESS`・既定 127.0.0.1） |
+| `STRATA_HEALTH_PORT` | `3102` | Strata driver のヘルスチェックがリッスンするポート |
+| `AGENTSTACK_HEALTH_BIND_ADDRESS` | `127.0.0.1` | worker／driver の health が待ち受けするアドレス（Issue #159(f)）。Container Apps の probe は exec 非対応のため `0.0.0.0` が必要。liveness 判定は `/health/live`（停止状態の評価を伴わない・常時 200）を使い、Web 側は `/api/health` |
 | `AGENTSTACK_STRATA_BASE_URL` | なし | Strata（OpenAI 互換）エンドポイント。未設定時、契約プローブは SKIPPED |
 | `AGENTSTACK_STRATA_API_KEY` | なし | 同上の API キー。ログには出力しません |
 | `AGENTSTACK_STRATA_MODEL` | `default` | 同上のモデル名 |
@@ -192,6 +196,7 @@ docker compose run --rm app node --import tsx scripts/generate-admin-credentials
 | `npm run test:contract:strata` | Strata 契約プローブ（未設定時は SKIPPED） |
 | `npm run test:fault` | 障害注入（ワーカー強制停止）確認 |
 | `npm run test:kill` | kill switch 確認 |
+| `npm run test:ddl` | DDL／runtime 接続の分離確認（Issue #159(c)。DB role に CREATEDB+CREATEROLE 権限が必要） |
 | `npm run test:lease` | 実行 lease／fencing 確認（Tier0・フォールト注入） |
 | `npm run test:e2e` | Playwright E2E（専用 DB を作成・削除します） |
 | `npm run test:skills` | `.github/skills` の frontmatter・必須セクション・共通契約参照・リンク・UI metadata の構造検査 |

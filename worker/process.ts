@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { actionDigest } from '../src/domain/action-digest';
 import { resolveCloudMonthlyBudgetJpy, BUDGET_SETTING_KEY } from '../src/server/budget-settings';
-import { withWorkerTransaction } from '../src/server/db';
-import { killSwitchActive } from '../src/server/kill-switch';
+import { withWorkerTransaction, workerQuery } from '../src/server/db';
+import { killSwitchHalted } from '../src/server/kill-switch';
 import { hookMs } from '../src/server/test-hooks';
 
 // テスト専用フック（Issue #11 障害注入・#36 §9 で中央ゲート配下）:
@@ -17,7 +17,8 @@ async function holdTransaction(client: PoolClient, key: string): Promise<void> {
 }
 
 export async function processOne(): Promise<boolean> {
-  if (killSwitchActive()) return false;
+  // Issue #159(b): 実行前（claim 前）に共有ストレージの停止状態を確認する。
+  if (await killSwitchHalted(workerQuery)) return false;
   return withWorkerTransaction(async (client) => {
     // 稼働時間上限を超過したセッションの判断系以外の command は claim しない（自動進行の停止・PH8）。
     // 人間の判断（budget/permission_decision）は上限超過でも常に処理できなければならない。

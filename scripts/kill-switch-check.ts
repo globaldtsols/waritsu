@@ -24,7 +24,7 @@ async function main() {
   try {
     await ensureDatabase();
     await run(query);
-    console.log('Kill switch checks passed: claiming halted while active, queued commands survive intact and resume after release, new session start rejected 503 while active and accepted 202 after release, test hooks gated (FI-G01: ungated hook env refuses startup, faultInjection 400 with zero ledger writes, gated startup audits one row).');
+    console.log('Kill switch checks passed: claiming halted while active, queued commands survive intact and resume after release, new session start rejected 503 while active and accepted 202 after release, shared-storage (DB) kill switch halts and resumes via admin API with audit (Issue #159(b)), test hooks gated (FI-G01: ungated hook env refuses startup, faultInjection 400 with zero ledger writes, gated startup audits one row).');
   } finally {
     await pool.end();
     const cleanup = new Client({ connectionString: adminUrl.toString() });
@@ -93,6 +93,69 @@ async function run(query: Query) {
   const started = await post(start, 'task-queue');
   assert.equal(started.status, 202);
   assert.ok(started.body.sessionId || started.body.state === 'queued', 'task starts or is queued, never 503');
+
+  // 4b) Issue #159(b): 共有ストレージ（kill_switch_state）kill switch の管理 API。
+  //     env は OFF のまま、DB フラグのみで claim 停止・起動 503。共有ストレージでのみ解除し、
+  //     解除後は保留コマンドがそのまま処理される（replica 共有の真実）。
+  process.env.AGENTSTACK_KILL_SWITCH = '0';
+  process.env.AGENTSTACK_SESSION_SECRET ||= 'kill-switch-check-session-secret-0123456789';
+  const { adminActor, signSession, SESSION_COOKIE_NAME } = await import('../src/server/auth');
+  const killSwitchRoute = await import('../src/app/api/v1/admin/kill-switch/route');
+  const token = signSession(adminActor('kill-check'));
+  const killApi = async (method: 'GET' | 'PUT', body?: Record<string, unknown>, withAuth = true) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (withAuth) headers.Cookie = `${SESSION_COOKIE_NAME}=${token}`;
+    const response = await (method === 'GET' ? killSwitchRoute.GET : killSwitchRoute.PUT)(
+      new Request('http://localhost/api', {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    );
+    return { status: response.status, body: await response.json().catch(() => ({})) };
+  };
+
+  // 未認証（モック認証も無効）は 401: 停止状態の切替は approver のみ。
+  const savedMockAuth = process.env.MOCK_AUTH_ENABLED;
+  delete process.env.MOCK_AUTH_ENABLED;
+  const unauthed = await killApi('PUT', { active: true }, false);
+  if (savedMockAuth === undefined) delete process.env.MOCK_AUTH_ENABLED;
+  else process.env.MOCK_AUTH_ENABLED = savedMockAuth;
+  assert.equal(unauthed.status, 401, 'kill switch toggle must require an authenticated approver');
+
+  // 管理 API で DB フラグ ON: 状態行と監査（kill_switch_updated）が残る。
+  const activated = await killApi('PUT', { active: true });
+  assert.equal(activated.status, 200, `admin toggle must succeed, got ${JSON.stringify(activated.body)}`);
+  assert.equal(activated.body.active, true);
+  assert.equal((await one('SELECT active FROM kill_switch_state WHERE id = TRUE')).active, true);
+  assert.equal((await one("SELECT COUNT(*)::int AS n FROM audit_events WHERE action = 'kill_switch_updated'")).n, 1);
+
+  // env は OFF だが共有ストレージ ON → claim 停止・起動 503・GET は停止状態を報告。
+  assert.equal(killSwitchActive(), false, 'env stays off: only shared storage halts');
+  assert.equal(await processOne(), false, 'no claim while DB kill switch active');
+  assert.equal((await post(start, 'task-queue')).status, 503);
+  const state = await killApi('GET');
+  assert.deepEqual(
+    { envActive: state.body.envActive, dbActive: state.body.dbActive, halted: state.body.halted },
+    { envActive: false, dbActive: true, halted: true },
+  );
+
+  // 共有ストレージでのみ解除: 解除直後に保留コマンドが処理される。
+  await query(
+    `INSERT INTO commands (id, session_id, command_type, payload, payload_hash, idempotency_key, actor_id, state)
+     VALUES ('cmd-kill-db', 'session-engineer', 'start_task', '{"source":"kill_check_db"}'::jsonb, 'kill-db', 'kill-db', 'kill-db', 'pending')`,
+  );
+  await query("INSERT INTO outbox (command_id) VALUES ('cmd-kill-db')");
+  assert.equal(await processOne(), false, 'no claim while DB kill switch still active');
+  const released = await killApi('PUT', { active: false });
+  assert.equal(released.status, 200);
+  assert.equal(released.body.active, false);
+  let resumed = false;
+  while (await processOne()) resumed = true;
+  assert.ok(resumed, 'claim resumes after shared-storage release');
+  assert.equal((await one("SELECT state FROM commands WHERE id = 'cmd-kill-db'")).state, 'delivered_observed');
+  // DB フラグを false に戻す（5d のワーカー起動は env kill=1 で unaffected）。
+  assert.equal((await one('SELECT active FROM kill_switch_state WHERE id = TRUE')).active, false);
 
   // 5) FI-G01（§9 / §12 test:kill 軽量版）: test hook は AGENTSTACK_ENABLE_TEST_HOOKS=1 のときだけ。
   //    ゲート無く hook 環境変数が設定されても（ワーカー起動拒否・API 400・台帳サイドエフェクトゼロ）。

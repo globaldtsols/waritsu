@@ -39,9 +39,9 @@ import { proposeToolCallLocked, type ProposalResult } from '../src/domain/tool-p
 import { ApiError, audit, hashPayload } from '../src/server/api';
 import { ensureDatabase, workerQuery, withWorkerTransaction, workerPool } from '../src/server/db';
 import { parseStoredSettings, requireStoredTimeoutMs, type StrataEnvSettings } from '../src/server/admin-settings';
-import { resolveStartupApiKey, secretBackendFromEnv } from '../src/server/secret-backend';
+import { resolveStartupAccessClientSecret, resolveStartupApiKey, secretBackendFromEnv } from '../src/server/secret-backend';
 import { assertTestHooksAllowed, enabledHookNames, hookMs, hookValue, testHooksEnabled } from '../src/server/test-hooks';
-import { killSwitchActive } from '../src/server/kill-switch';
+import { killSwitchHalted } from '../src/server/kill-switch';
 import { enforceBudgetLimits, enforceUsageLimits, processOne } from './process';
 
 const RUNTIME_ACTOR = { id: 'strata-runtime', role: 'system' } as const;
@@ -665,7 +665,8 @@ async function failTurnTraced(claim: ClaimedTurn, cfg: RuntimeConfig, reason: st
 }
 
 export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<boolean> {
-  if (killSwitchActive()) return false;
+  // Issue #159(b): 実行前（claim 前）に共有ストレージの停止状態を確認する。
+  if (await killSwitchHalted(workerQuery)) return false;
   const claim = await claimTurn(cfg);
   if (!claim) return false;
   const messages = await buildTranscript(claim, cfg);
@@ -679,7 +680,7 @@ export async function strataTick(cfg: RuntimeConfig = runtimeConfig()): Promise<
   // 台帳が commit されないこと（exactly-once）と再クレーム後の再開を検証する。
   const hangMs = hookMs('AGENTSTACK_STRATA_TEST_HANG_AFTER_CALL_MS');
   if (hangMs > 0) await new Promise((resolve) => setTimeout(resolve, hangMs));
-  if (killSwitchActive()) {
+  if (await killSwitchHalted(workerQuery)) {
     // EE R6 minor: 破棄結果は台帳痕跡が残らない（stdout だけ・log rotation で消え得る）。
     // せめて観測 usage を stdout に残し、請求突合の材料lossを減らす。窓は runbook §6 に明記。
     const note = usageNoteOf(result);
@@ -925,6 +926,16 @@ async function main() {
     envSecretRef: process.env.AGENTSTACK_STRATA_API_KEY_SECRET_REF,
     env: process.env,
   });
+  // Issue #159(a): Access クライアント シークレットも同じ秘密値バックエンド規則に従う
+  // （azure-keyvault では平文拒否・シークレット名を Key Vault から解決）。
+  const resolvedAccessClientSecret = await resolveStartupAccessClientSecret({
+    backend: secretBackendFromEnv(process.env),
+    storedSecret: stored.accessClientSecret,
+    storedSecretRef: stored.accessClientSecretRef,
+    envSecret: process.env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET,
+    envSecretRef: process.env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET_REF,
+    env: process.env,
+  });
   const dbSettings: StrataEnvSettings = {
     baseUrl: stored.baseUrl,
     apiKey: resolvedApiKey,
@@ -932,7 +943,8 @@ async function main() {
     model: stored.model,
     timeoutMs: stored.timeoutMs !== undefined ? requireStoredTimeoutMs(stored.timeoutMs) : undefined,
     accessClientId: stored.accessClientId,
-    accessClientSecret: stored.accessClientSecret,
+    accessClientSecret: resolvedAccessClientSecret,
+    accessClientSecretRef: stored.accessClientSecretRef,
   };
   const cfg = runtimeConfig(process.env, dbSettings); // 内部で §8 数式 + §9 フック・ゲート検証（fail-fast）
   if (testHooksEnabled(process.env)) {
@@ -942,20 +954,37 @@ async function main() {
     });
     console.log(`TEST HOOKS ENABLED (strata driver): ${enabledHookNames(process.env).join(', ') || '(gate only)'}`);
   }
-  // fail-fast: Provider 疎通（モデル一覧）を driver 起動時に一度だけ確認する。
-  const models = await strataModels(cfg);
-  console.log(`Strata runtime driver: models=${models.join(',')}`);
-  const healthServer = createServer((request, response) => {
+  // Issue #159(e): 起動時の外部通信（provider モデル一覧 fail-fast プローブ）も
+  // kill switch の評価対象に含める（NFR01: 停止中の worker が外部へ通信しない）。
+  // 停止中はプローブをスキップしログを残す。解除後の再起動時にプローブが走る。
+  if (await killSwitchHalted(workerQuery)) {
+    console.log('Kill switch active: skipping startup provider probe (no external communication while halted)');
+  } else {
+    // fail-fast: Provider 疎通（モデル一覧）を driver 起動時に一度だけ確認する。
+    const models = await strataModels(cfg);
+    console.log(`Strata runtime driver: models=${models.join(',')}`);
+  }
+  const healthServer = createServer(async (request, response) => {
+    // Issue #159(f): liveness と停止状態監視を分離（ACA は exec probe 非対応のため）。
+    // /health/live はプロセス存活のみを示し、kill switch や DB に依存せず常に 200。
+    // liveness probe（再起動判定）はこちらを使い、停止状態の監視は /health（503）を使う。
+    if (request.url === '/health/live') {
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"status":"live"}');
+      return;
+    }
     if (request.url !== '/health') {
       response.writeHead(404).end();
       return;
     }
-    const killed = killSwitchActive();
+    // Issue #159(b): 停止状態は共有ストレージ（env OR DB フラグ）で評価する。
+    const killed = await killSwitchHalted(workerQuery);
     // kill switch 発動中は claim 停止状態 → 503（存活だが稼働不可を区別できる health にする）
     response.writeHead(killed ? 503 : 200, { 'Content-Type': 'application/json' })
       .end(`{"running":${killed ? '"claiming_halted"' : 'true'},"killSwitch":${killed},"mode":"strata_runtime"}`);
   });
-  healthServer.listen(Number(process.env.STRATA_HEALTH_PORT ?? 3102), '127.0.0.1');
+  // Issue #159(f): 待ち受けアドレスを env で上書き可能にする（デフォルトは従来どおり
+  // 127.0.0.1 のみ）。コンテナ内外の probe 到達性要件に合わせ 0.0.0.0 等へ切り替えられる。
+  healthServer.listen(Number(process.env.STRATA_HEALTH_PORT ?? 3102), process.env.AGENTSTACK_HEALTH_BIND_ADDRESS ?? '127.0.0.1');
   console.log(`Strata runtime driver is running (model=${cfg.model}, maxTurns=${cfg.maxTurns}, timeoutMs=${cfg.timeoutMs})`);
   let running = true;
   let wasKilled = false;
@@ -974,7 +1003,7 @@ async function main() {
       // dedup 済みでなければ 1 行追加のみ。失敗しても claim 処理は止めない。
       await announceLeaseExpiryAwaitingHuman(cfg.autoReclaim)
         .catch((error) => console.error('lease expiry announce failed', error));
-      if (killSwitchActive()) {
+      if (await killSwitchHalted(workerQuery)) {
         if (!wasKilled) console.log('Kill switch active: strata claiming halted');
         wasKilled = true;
         await new Promise((resolve) => setTimeout(resolve, 1000));

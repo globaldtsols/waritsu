@@ -237,38 +237,9 @@ export function clearedSessionCookie(): string {
   return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0` + secure;
 }
 
-// ---- ログイン試行の制限（あけ込み対策の最低限のレート制限） ----
-
-type ThrottleRecord = { failures: number; windowStart: number; blockedUntil: number };
-const loginThrottle = new Map<string, ThrottleRecord>();
-const MAX_LOGIN_FAILURES = 5;
-const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-const LOGIN_BLOCK_MS = 15 * 60 * 1000;
-
-export function loginAttemptAllowed(key: string, now = Date.now()): { allowed: boolean; retryAfterMs: number } {
-  const record = loginThrottle.get(key);
-  if (!record) return { allowed: true, retryAfterMs: 0 };
-  if (record.blockedUntil > now) return { allowed: false, retryAfterMs: record.blockedUntil - now };
-  // 解錠済み、あるいは計測ウィンドウを過ぎたら数え直し。
-  if ((record.blockedUntil > 0 && record.blockedUntil <= now) || now - record.windowStart > LOGIN_WINDOW_MS) {
-    loginThrottle.delete(key);
-  }
-  return { allowed: true, retryAfterMs: 0 };
-}
-
-export function recordLoginFailure(key: string, now = Date.now()): void {
-  const previous = loginThrottle.get(key);
-  const inWindow = previous !== undefined && now - previous.windowStart <= LOGIN_WINDOW_MS;
-  const windowStart = inWindow ? previous.windowStart : now;
-  const failures = (inWindow ? previous.failures : 0) + 1;
-  const blockedUntil = failures >= MAX_LOGIN_FAILURES ? now + LOGIN_BLOCK_MS : 0;
-  loginThrottle.set(key, { failures, windowStart, blockedUntil });
-}
-
-export function clearLoginThrottle(key?: string): void {
-  if (key) loginThrottle.delete(key);
-  else loginThrottle.clear();
-}
+// ---- ログイン試行の制限は src/server/login-throttle.ts へ移動（Issue #159(d)）----
+// プロセス内 Map ではなく共有ストレージ（login_throttle テーブル）で数え、
+// replica・再起動を跨いでブルートフォース試行のリセットを防ぐ。
 
 export function mockAuthEnabled(): boolean {
   return process.env.NODE_ENV !== 'production' && process.env.MOCK_AUTH_ENABLED === 'true';
