@@ -105,6 +105,60 @@ export function parseAiReviewerLogins(raw: string | undefined): string[] {
   return [...new Set(logins)];
 }
 
+/** 設定値の出所（リポジトリ変数・環境変数・CLI・既定フォールバック）。 */
+export type CiGateConfigSource =
+  | 'repository-variable'
+  | 'environment'
+  | 'command-line'
+  | 'default';
+
+export interface CiGateConfig {
+  aiReviewerLogins: string[];
+  aiReviewerLoginsSource: CiGateConfigSource;
+  stallHours: number;
+  stallHoursSource: CiGateConfigSource;
+}
+
+/**
+ * ゲート設定の実効値と出所を解決する。
+ * リポジトリ変数（`vars.AI_REVIEWER_LOGINS` / `vars.CI_GATE_STALL_HOURS`）が
+ * 未定義の期間は既定値へフォールバックするが、運行情報として「明示設定」と
+ * 「既定フォールバック」の区別が必要になるため出所も返す（判定は変えない）。
+ */
+export function resolveCiGateConfig(
+  rawAiReviewerLogins: string | undefined,
+  rawStallHours: string | undefined,
+  stallHoursFromCli = false,
+): CiGateConfig {
+  const loginsConfigured =
+    rawAiReviewerLogins !== undefined && rawAiReviewerLogins.trim().length > 0;
+  const envStallHoursConfigured =
+    rawStallHours !== undefined && (Number(rawStallHours) || 0) !== 0;
+  return {
+    aiReviewerLogins: parseAiReviewerLogins(rawAiReviewerLogins),
+    aiReviewerLoginsSource: loginsConfigured ? 'repository-variable' : 'default',
+    stallHours: Number(rawStallHours ?? '') || DEFAULT_STALL_HOURS,
+    stallHoursSource: stallHoursFromCli
+      ? 'command-line'
+      : envStallHoursConfigured
+        ? 'environment'
+        : 'default',
+  };
+}
+
+/** 設定の実効値を 1 行（grep しやすい key=value）へ整形する。 */
+export function formatCiGateConfig(
+  config: CiGateConfig,
+  stallHours: number = config.stallHours,
+): string {
+  return (
+    `ai_reviewer_logins=${config.aiReviewerLogins.join(',')}` +
+    ` ai_reviewer_logins_source=${config.aiReviewerLoginsSource}` +
+    ` stall_hours=${stallHours}` +
+    ` stall_hours_source=${config.stallHoursSource}`
+  );
+}
+
 /** 変更ファイルが docs のみ（docs 配下または .md ファイル）か。判定不能は null。 */
 export function isDocsOnlyChange(filenames: string[]): boolean | null {
   if (filenames.length === 0) return null;
@@ -112,7 +166,7 @@ export function isDocsOnlyChange(filenames: string[]): boolean | null {
 }
 
 /** ゲート判定自体を変えるファイル（ワークフロー定義・判定ロジック）を含みますか。 */
-const GATE_SENSITIVE_FILES = new Set(['scripts/ci-gate.ts']);
+const GATE_SENSITIVE_FILES = new Set(['scripts/ci-gate.ts', 'scripts/ci-run-audit.ts']);
 
 export function touchesGateSensitiveFiles(filenames: string[]): boolean {
   return filenames.some(
@@ -213,6 +267,13 @@ export function decideCiGate(input: CiGateInput): CiGateDecision {
 export const WORKFLOW_NAME = 'CI';
 /** ci.yml の gate ジョブ名（jobs.<id>.name と同期）。 */
 export const GATE_JOB_NAME = 'CI gate (AI review gate)';
+/**
+ * ci.yml の skip 検査ジョブ名（jobs.<id>.name と同期・scripts/ci-run-audit.ts 参照）。
+ * このジョブは always() で常時実行されるため、ラン分類（classifyRun）からは
+ * 除外する。除外しないと「ゲートがスキップしたラン」が full-ran と誤判定され、
+ * ポーラーの停滞フォールバック dispatch が止まる。
+ */
+export const RUN_AUDIT_JOB_NAME = 'CI run audit (skip inspection)';
 
 function gh(args: string[]): string {
   return execFileSync('gh', args, {
@@ -453,7 +514,11 @@ export function classifyRun(jobs: RunJobInfo[]): FullCiState {
     // あり gate-skipped と誤分類すると二重 dispatch を誘発するため running として扱う。
     return 'running';
   }
-  const others = jobs.filter((j) => j.name !== GATE_JOB_NAME);
+  // skip 検査ジョブ（RUN_AUDIT_JOB_NAME）は常に実行される付随ジョブなので、
+  // フル CI の実行有無の判定に含めない（含めるとスキップ時 full-ran 誤判定になる）。
+  const others = jobs.filter(
+    (j) => j.name !== GATE_JOB_NAME && j.name !== RUN_AUDIT_JOB_NAME,
+  );
   if (others.some((j) => j.status !== 'completed')) {
     return 'running';
   }
@@ -524,6 +589,8 @@ interface CliOptions {
   force: boolean;
   dryRun: boolean;
   stallHours: number;
+  /** --stall-hours が指定されたか（設定の出所表示に使う）。 */
+  stallHoursFromCli: boolean;
 }
 
 function detectRepo(): string {
@@ -553,6 +620,7 @@ function parseArgs(argv: string[]): CliOptions {
     force: false,
     dryRun: false,
     stallHours: Number(process.env.CI_GATE_STALL_HOURS ?? '') || DEFAULT_STALL_HOURS,
+    stallHoursFromCli: false,
   };
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
@@ -560,7 +628,10 @@ function parseArgs(argv: string[]): CliOptions {
     else if (a === '--repo') opts.repo = argv[++i];
     else if (a === '--force') opts.force = true;
     else if (a === '--dry-run') opts.dryRun = true;
-    else if (a === '--stall-hours') opts.stallHours = Number(argv[++i]);
+    else if (a === '--stall-hours') {
+      opts.stallHours = Number(argv[++i]);
+      opts.stallHoursFromCli = true;
+    }
     else throw new Error(`不明な引数: ${a}`);
   }
   if (!opts.repo) opts.repo = detectRepo();
@@ -600,7 +671,12 @@ const REASON_LABELS: Record<CiGateReason, string> = {
 
 /** check モード: PR 1 件の判定を出力する（ワークフローの gate ジョブ用）。 */
 function runCheck(opts: CliOptions): void {
-  const aiReviewerLogins = parseAiReviewerLogins(process.env.AI_REVIEWER_LOGINS);
+  const config = resolveCiGateConfig(
+    process.env.AI_REVIEWER_LOGINS,
+    process.env.CI_GATE_STALL_HOURS,
+    opts.stallHoursFromCli,
+  );
+  const aiReviewerLogins = config.aiReviewerLogins;
   const data = fetchPrGateData(opts.repo, opts.pr as number, aiReviewerLogins);
   const input = toGateInput(data, {
     isPullRequestEvent: true, // gate ジョブは pull_request / dispatch(PR番号) のみで呼ぶ
@@ -619,10 +695,11 @@ function runCheck(opts: CliOptions): void {
       `- 理由: \`${decision.reason}\` — ${REASON_LABELS[decision.reason]}\n` +
       `- AI レビュワー指名: ${data.requestedReviewerLogins.length > 0 ? 'あり' : 'なし'} / ` +
       `レビュー済み: ${data.reviewAuthorLogins.length > 0 ? 'あり' : 'なし'} / ` +
-      `未解決スレッド: ${data.unresolvedThreadCount}`,
+      `未解決スレッド: ${data.unresolvedThreadCount}\n` +
+      `- 設定（実効値と出所）: \`${formatCiGateConfig(config, opts.stallHours)}\``,
   );
   console.log(
-    `[ci-gate] PR #${data.number}: run_full_ci=${decision.runFull} reason=${decision.reason} ai_reviewer_logins=${aiReviewerLogins.join(',')}`,
+    `[ci-gate] PR #${data.number}: run_full_ci=${decision.runFull} reason=${decision.reason} ${formatCiGateConfig(config, opts.stallHours)}`,
   );
 }
 
@@ -653,7 +730,15 @@ function postStallComment(repo: string, pr: number, stallHours: number): void {
 
 /** poll モード: open PR を順に評価し、解決済みなら ci.yml を dispatch する。 */
 function runPoll(opts: CliOptions): void {
-  const aiReviewerLogins = parseAiReviewerLogins(process.env.AI_REVIEWER_LOGINS);
+  const config = resolveCiGateConfig(
+    process.env.AI_REVIEWER_LOGINS,
+    process.env.CI_GATE_STALL_HOURS,
+    opts.stallHoursFromCli,
+  );
+  // 実効値と出所を先頭に 1 行出力する（gate ジョブとの対称性を保ち、運用者が
+  // リポジトリ変数が反映されたかをログから確認できるようにする）。
+  console.log(`[ci-gate] poll 設定: ${formatCiGateConfig(config, opts.stallHours)}`);
+  const aiReviewerLogins = config.aiReviewerLogins;
   // --paginate で全ページを継続取得し、1 行 = 1 PR の JSON として受け取る
   // （100 件到達時の切り捨てを防ぐ）。
   const listOut = gh([
