@@ -361,7 +361,7 @@ describe('resolveCiGateConfig', () => {
   it('リポジトリ変数（環境変数）が指定されればその値と出所を返す', () => {
     const config = resolveCiGateConfig(`${AI_LOGIN},devin-ai-integration[bot]`, '12');
     expect(config.aiReviewerLogins).toEqual([AI_LOGIN, 'devin-ai-integration[bot]']);
-    expect(config.aiReviewerLoginsSource).toBe('repository-variable');
+    expect(config.aiReviewerLoginsSource).toBe('environment');
     expect(config.stallHours).toBe(12);
     expect(config.stallHoursSource).toBe('environment');
   });
@@ -393,7 +393,7 @@ describe('resolveCiGateConfig', () => {
       30,
     );
     expect(line).toContain(`ai_reviewer_logins=${AI_LOGIN}`);
-    expect(line).toContain('ai_reviewer_logins_source=repository-variable');
+    expect(line).toContain('ai_reviewer_logins_source=environment');
     expect(line).toContain('stall_hours=30');
     expect(line).toContain('stall_hours_source=default');
   });

@@ -105,12 +105,13 @@ export function parseAiReviewerLogins(raw: string | undefined): string[] {
   return [...new Set(logins)];
 }
 
-/** 設定値の出所（リポジトリ変数・環境変数・CLI・既定フォールバック）。 */
-export type CiGateConfigSource =
-  | 'repository-variable'
-  | 'environment'
-  | 'command-line'
-  | 'default';
+/**
+ * 設定値の出所。
+ * `environment` は「環境変数として渡されている」（ci.yml と ci-review-poll.yml は
+ * リポジトリ変数 `vars.*` を環境変数へ写すため、CI ではリポジトリ変数の反映を意味する）。
+ * `command-line` は `--stall-hours` の明示指定。`default` は既定値へのフォールバック。
+ */
+export type CiGateConfigSource = 'environment' | 'command-line' | 'default';
 
 export interface CiGateConfig {
   aiReviewerLogins: string[];
@@ -136,7 +137,7 @@ export function resolveCiGateConfig(
     rawStallHours !== undefined && (Number(rawStallHours) || 0) !== 0;
   return {
     aiReviewerLogins: parseAiReviewerLogins(rawAiReviewerLogins),
-    aiReviewerLoginsSource: loginsConfigured ? 'repository-variable' : 'default',
+    aiReviewerLoginsSource: loginsConfigured ? 'environment' : 'default',
     stallHours: Number(rawStallHours ?? '') || DEFAULT_STALL_HOURS,
     stallHoursSource: stallHoursFromCli
       ? 'command-line'
