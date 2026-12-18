@@ -120,6 +120,7 @@ async function initializeDatabase(): Promise<void> {
     { version: '016_idp_llm_permissions', file: 'migrations/016_idp_llm_permissions.sql' },
     { version: '017_auth_sessions', file: 'migrations/017_auth_sessions.sql' },
     { version: '018_kill_switch', file: 'migrations/018_kill_switch.sql' },
+    { version: '019_login_throttle', file: 'migrations/019_login_throttle.sql' },
   ];
   // §10 (B8): マイグレーションとシードはプール外・タイムアウト-less の専用 Client で実行
   // （プール側 statement_timeout で DDL が切れる事故を防ぐ。設計 §10 の ensureDatabase 分離）。

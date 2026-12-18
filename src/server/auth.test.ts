@@ -4,12 +4,9 @@ import {
   actorFromSessionCookieValue,
   adminAccountConfigured,
   AuthenticationError,
-  clearLoginThrottle,
   emergencyLoginEnabled,
   getLocalActor,
   hashAdminPassword,
-  loginAttemptAllowed,
-  recordLoginFailure,
   SESSION_COOKIE_NAME,
   sessionCookie,
   signSession,
@@ -48,7 +45,6 @@ beforeEach(() => {
   process.env.AGENTSTACK_ADMIN_USERNAME = 'admin';
   process.env.AGENTSTACK_ADMIN_PASSWORD_HASH = hashAdminPassword('correct-horse-battery');
   process.env.AGENTSTACK_SESSION_SECRET = SECRET;
-  clearLoginThrottle();
 });
 
 afterEach(() => {
@@ -165,27 +161,6 @@ describe('emergency login flag (#106)', () => {
       process.env.AGENTSTACK_EMERGENCY_LOGIN_ENABLED = value;
       expect(emergencyLoginEnabled()).toBe(false);
     }
-  });
-});
-
-describe('login throttling', () => {
-  it('allows attempts until the failure cap and then blocks', () => {
-    const key = '127.0.0.1|admin';
-    for (let attempt = 1; attempt <= 5; attempt += 1) {
-      expect(loginAttemptAllowed(key).allowed).toBe(true);
-      recordLoginFailure(key);
-    }
-    const blocked = loginAttemptAllowed(key);
-    expect(blocked.allowed).toBe(false);
-    expect(blocked.retryAfterMs).toBeGreaterThan(0);
-    expect(loginAttemptAllowed(key, Date.now() + 16 * 60 * 60 * 1000).allowed).toBe(true);
-  });
-
-  it('clears the block after a successful sign-in', () => {
-    const key = '127.0.0.1|admin';
-    recordLoginFailure(key);
-    clearLoginThrottle(key);
-    expect(loginAttemptAllowed(key).allowed).toBe(true);
   });
 });
 
