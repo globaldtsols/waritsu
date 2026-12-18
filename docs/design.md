@@ -737,7 +737,7 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 
 本番前アプリ改修 (a)〜(f)（#159）は Decision ではなく **IaC 適用の前提条件**として扱う（§5「IaC 導入の前提となる本番前アプリ改修」）。
 
-**マイルストーン整理の追随（2026-12-18・依頼者承認済み・案A）**: milestone entity は同一のままタイトルと description のみ改訂した（統合はしない）。ゲート語彙は G3 と G4 の 2 系統のみとし、タイトル接頭辞の番号はパイプライン順序の表示用で GitHub の milestone number とは別物。DR-IAC-06 の判断内容列は当時のマイルストーン名の逐語のまま残す（承認記録であるため改変しない）。milestone の記述規約（タイトル形式・description の 4 ラベル・空 milestone を作らない・削除条件と更新方式ほか）の正本は `.github/skills/pr-workflow/SKILL.md` の「注意点」。**要件・ゲート条件・ゲート状態・承認状態は変更していない**。
+**マイルストーン整理の追随（2026-12-18・依頼者承認済み・案A）**: milestone entity を統合せず、タイトルと description のみ改訂した。G3 出口のみ旧 entity（number=1）を削除し、所属 Issue を新規 entity（number=6）へ移行済み（台帳は PR 本文・要約は進捗書の更新日欄）。ゲート語彙は G3 と G4 の 2 系統のみとし、ゲート語彙を持たせない横断集約（`4. Backlog（横断・並行・継続）`）を 1 本例外として許容する。タイトル接頭辞の番号はパイプライン順序の表示用で GitHub の milestone number とは別物。DR-IAC-06 の判断内容列は当時のマイルストーン名の逐語のまま残す（承認記録であるため改変しない）。milestone の記述規約（タイトル形式・description の 4 ラベル・空 milestone を作らない・削除条件と更新方式ほか）の正本は `.github/skills/pr-workflow/SKILL.md` の「注意点」。**要件・ゲート条件・ゲート状態・承認状態は変更していない**。
 
 **代替案の取扱い（状態が異なるため区分する）**:
 
