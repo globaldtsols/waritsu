@@ -36,6 +36,15 @@ on:
         required: false
         type: boolean
         default: false
+      allow_skipped:
+        description: 'skip 監査で skipped を合格として許容（意図的なスキップの場合のみ・true/false）'
+        required: false
+        type: boolean
+        default: false
+      allow_skip_reason:
+        description: '意図的スキップの理由（skip 監査のサマリーに記録される）'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -299,3 +308,58 @@ jobs:
             --cache-from type=gha,scope=waritsu-image-build \
             --cache-to type=gha,scope=waritsu-image-build,mode=max \
             --load -t waritsu:local .
+
+  run-audit:
+    # skip 監査（Issue #157 §4）: このランの必須ジョブが「実際に success」したか
+    # を照合する。verify / image-build はゲート判定でスキップされ得るため、
+    # ラン結論 success は「検証が走った」を意味しない（skipped は required check を
+    # 通過し得る）。常時実行し、skip・未実行・失敗があれば失敗で落とす。
+    # ジョブ名は scripts/ci-gate.ts の RUN_AUDIT_JOB_NAME と一致させること
+    # （ci-gate.ts はこのジョブをラン分類の対象外として扱う）。
+    name: CI run audit (skip inspection)
+    needs: [gate, verify, image-build]
+    # 他ジョブの成否に関わらず必ず実行する（失敗ラン・スキップランの両方を監査する）。
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # 同一リポジトリのラン／ジョブ状態の読み取りのみ
+    steps:
+      - name: Checkout (default branch)
+        uses: actions/checkout@v5
+        with:
+          # 監査ロジックはデフォルトブランチ側の実行を正本とする（gate ジョブと同じ）。
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - name: Install dependencies
+        if: ${{ hashFiles('scripts/ci-run-audit.ts') != '' }}
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Bootstrap warning (監査スクリプトなし)
+        if: ${{ hashFiles('scripts/ci-run-audit.ts') == '' }}
+        run: |
+          echo "::warning::default branch に scripts/ci-run-audit.ts がありません（skip 監査をスキップ）。"
+      - name: Audit run jobs (skip inspection)
+        if: ${{ hashFiles('scripts/ci-run-audit.ts') != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUDIT_RUN_ID: ${{ github.run_id }}
+          ALLOW_SKIPPED: ${{ github.event.inputs.allow_skipped }}
+          ALLOW_SKIP_REASON: ${{ github.event.inputs.allow_skip_reason }}
+        run: |
+          # 入力は env 経由で渡し、引用符で囲んでインジェクションを防ぐ
+          # （gate ジョブの decide ステップと同じ方針）。
+          ARGS=(audit --run-id "$AUDIT_RUN_ID" --repo "$GITHUB_REPOSITORY")
+          if [ "$ALLOW_SKIPPED" = "true" ]; then
+            ARGS+=(--allow-skipped)
+            if [ -n "$ALLOW_SKIP_REASON" ]; then
+              ARGS+=(--allow-skip-reason "$ALLOW_SKIP_REASON")
+            fi
+          fi
+          node --import tsx scripts/ci-run-audit.ts "${ARGS[@]}"

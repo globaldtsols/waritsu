@@ -18,6 +18,9 @@ import {
   DEFAULT_AI_REVIEWER_LOGINS,
   DEFAULT_STALL_HOURS,
   GATE_JOB_NAME,
+  resolveCiGateConfig,
+  formatCiGateConfig,
+  RUN_AUDIT_JOB_NAME,
   WORKFLOW_NAME,
   type CiGateInput,
   type PrGateData,
@@ -292,6 +295,36 @@ describe('classifyRun', () => {
     expect(classifyRun(jobs)).toBe('gate-failed');
   });
 
+  it('skip 監査ジョブは分類対象外（スキップ時 gate-skipped のまま＝ポーラーが dispatch できる）', () => {
+    const audit: RunJobInfo = { name: RUN_AUDIT_JOB_NAME, status: 'completed', conclusion: 'success' };
+    const jobs: RunJobInfo[] = [
+      gate,
+      { name: 'typecheck / unit / integration / build / e2e (Chromium)', status: 'completed', conclusion: 'skipped' },
+      { name: 'image-build', status: 'completed', conclusion: 'skipped' },
+      audit,
+    ];
+    expect(classifyRun(jobs)).toBe('gate-skipped');
+  });
+
+  it('skip 監査ジョブが失敗していても gate-skipped（分類はフル CI の実行有無のみ）', () => {
+    const jobs: RunJobInfo[] = [
+      gate,
+      { name: 'typecheck / unit / integration / build / e2e (Chromium)', status: 'completed', conclusion: 'skipped' },
+      { name: RUN_AUDIT_JOB_NAME, status: 'completed', conclusion: 'failure' },
+    ];
+    expect(classifyRun(jobs)).toBe('gate-skipped');
+  });
+
+  it('skip 監査ジョブの進行中は running と扱わない（他ジョブが success なら full-ran）', () => {
+    const jobs: RunJobInfo[] = [
+      gate,
+      { name: 'typecheck / unit / integration / build / e2e (Chromium)', status: 'completed', conclusion: 'success' },
+      { name: 'Docker image build (Dockerfile)', status: 'completed', conclusion: 'success' },
+      { name: RUN_AUDIT_JOB_NAME, status: 'in_progress', conclusion: null },
+    ];
+    expect(classifyRun(jobs)).toBe('full-ran');
+  });
+
   it('gate ジョブがまだない旧ランでも他ジョブ完了で full-ran', () => {
     const jobs: RunJobInfo[] = [
       { name: 'typecheck / unit / integration / build / e2e (Chromium)', status: 'completed', conclusion: 'success' },
@@ -312,13 +345,57 @@ describe('classifyRun', () => {
 });
 
 describe('touchesGateSensitiveFiles', () => {
-  it('.github/workflows 配下と scripts/ci-gate.ts を検出する', () => {
+  it('.github/workflows 配下とゲート判定スクリプトを検出する', () => {
     expect(touchesGateSensitiveFiles(['.github/workflows/ci.yml'])).toBe(true);
     expect(touchesGateSensitiveFiles(['scripts/ci-gate.ts'])).toBe(true);
+    // skip 監査スクリプトもゲート判定の一部（自動 dispatch 対象外にする）。
+    expect(touchesGateSensitiveFiles(['scripts/ci-run-audit.ts'])).toBe(true);
     expect(
       touchesGateSensitiveFiles(['README.md', 'scripts/ci-gate.test.ts']),
     ).toBe(false);
     expect(touchesGateSensitiveFiles([])).toBe(false);
+  });
+});
+
+describe('resolveCiGateConfig', () => {
+  it('リポジトリ変数（環境変数）が指定されればその値と出所を返す', () => {
+    const config = resolveCiGateConfig(`${AI_LOGIN},devin-ai-integration[bot]`, '12');
+    expect(config.aiReviewerLogins).toEqual([AI_LOGIN, 'devin-ai-integration[bot]']);
+    expect(config.aiReviewerLoginsSource).toBe('environment');
+    expect(config.stallHours).toBe(12);
+    expect(config.stallHoursSource).toBe('environment');
+  });
+
+  it('未設定なら既定値へフォールバックし、出所を default とする', () => {
+    const config = resolveCiGateConfig(undefined, undefined);
+    expect(config.aiReviewerLogins).toEqual(DEFAULT_AI_REVIEWER_LOGINS);
+    expect(config.aiReviewerLoginsSource).toBe('default');
+    expect(config.stallHours).toBe(DEFAULT_STALL_HOURS);
+    expect(config.stallHoursSource).toBe('default');
+  });
+
+  it('空文字・0・非数は「未設定」として扱う（既存の || 動作を維持）', () => {
+    const config = resolveCiGateConfig('   ', '0');
+    expect(config.aiReviewerLoginsSource).toBe('default');
+    expect(config.stallHours).toBe(DEFAULT_STALL_HOURS);
+    expect(config.stallHoursSource).toBe('default');
+    expect(resolveCiGateConfig(undefined, 'abc').stallHours).toBe(DEFAULT_STALL_HOURS);
+  });
+
+  it('--stall-hours 指定時は出所を command-line とする', () => {
+    const config = resolveCiGateConfig(undefined, undefined, true);
+    expect(config.stallHoursSource).toBe('command-line');
+  });
+
+  it('整形結果は grep しやすい key=value になる（既存キー ai_reviewer_logins= を維持）', () => {
+    const line = formatCiGateConfig(
+      resolveCiGateConfig(`${AI_LOGIN}`, undefined),
+      30,
+    );
+    expect(line).toContain(`ai_reviewer_logins=${AI_LOGIN}`);
+    expect(line).toContain('ai_reviewer_logins_source=environment');
+    expect(line).toContain('stall_hours=30');
+    expect(line).toContain('stall_hours_source=default');
   });
 });
 
@@ -388,13 +465,14 @@ describe('toGateInput', () => {
 });
 
 describe('ci.yml との定数同期（ドリフト防止）', () => {
-  it('ci.yml に WORKFLOW_NAME と GATE_JOB_NAME がそのまま含まれる', () => {
+  it('ci.yml に WORKFLOW_NAME・GATE_JOB_NAME・skip 監査ジョブ名がそのまま含まれる', () => {
     const yml = readFileSync(
       fileURLToPath(new URL('../.github/workflows/ci.yml', import.meta.url)),
       'utf8',
     );
     expect(yml).toContain(`name: ${GATE_JOB_NAME}`);
     expect(yml).toMatch(/^name: CI$/m);
+    expect(yml).toContain(`name: ${RUN_AUDIT_JOB_NAME}`);
   });
 });
 
