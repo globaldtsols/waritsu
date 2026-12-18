@@ -954,9 +954,16 @@ async function main() {
     });
     console.log(`TEST HOOKS ENABLED (strata driver): ${enabledHookNames(process.env).join(', ') || '(gate only)'}`);
   }
-  // fail-fast: Provider 疎通（モデル一覧）を driver 起動時に一度だけ確認する。
-  const models = await strataModels(cfg);
-  console.log(`Strata runtime driver: models=${models.join(',')}`);
+  // Issue #159(e): 起動時の外部通信（provider モデル一覧 fail-fast プローブ）も
+  // kill switch の評価対象に含める（NFR01: 停止中の worker が外部へ通信しない）。
+  // 停止中はプローブをスキップしログを残す。解除後の再起動時にプローブが走る。
+  if (await killSwitchHalted(workerQuery)) {
+    console.log('Kill switch active: skipping startup provider probe (no external communication while halted)');
+  } else {
+    // fail-fast: Provider 疎通（モデル一覧）を driver 起動時に一度だけ確認する。
+    const models = await strataModels(cfg);
+    console.log(`Strata runtime driver: models=${models.join(',')}`);
+  }
   const healthServer = createServer(async (request, response) => {
     if (request.url !== '/health') {
       response.writeHead(404).end();
