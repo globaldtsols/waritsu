@@ -1,8 +1,8 @@
 # Waritsu（和律）汎用AIエージェントハーネス Product Requirements Document
 
-- 文書版：1.3（2026-11-27 Microsoftのプロダクト／要件管理の公開ガイダンスを参照し、顧客課題、成果指標、優先順位、リリースゲート、Responsible AI、UI／Channel責任境界を統合）
+- 文書版：1.4（2026-12-18 「本番／ステージング環境を IaC で構築する」要件を §1.6 に追加。依頼者の指示 2026-12-18 11:21 JST。技術選定・入口構成・数値は未承認のまま参照のみ）
 - 作成日：2026-10-03
-- 更新日：2026-11-27
+- 更新日：2026-12-18
 - 対象：Product Owner、業務責任者、開発担当者、検証担当者、運用担当者、およびこのWebアプリを開発するGitHub Copilot
 - 基になる設計：『最大5AIセッション統合ダッシュボード_基本設計書_v1.0.docx』第1〜14章
 - 位置付け：製品成果と要件の正本。顧客課題、対象利用者、成功指標、機能・非機能要件、受入条件、リリースゲート、未決事項を管理する。技術構成・内部API・型・テスト条件は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。
@@ -234,15 +234,15 @@ StudioのGitHub Copilot harnessはStudioのオーケストレーション基盤�
 | HR12 | Monitor・監査・使用量：Must | 和律とruntime | Task/実行/Command/Toolを関連付け、単位・観測時刻・取得元を記録。未取得はnull。AT20/26 |
 | HR13 | Human Approval Governance：Must | 和律 | Human ApprovalをRuntime／Channel非依存で強制し、AI自己承認、無権限承認、stale／expired／consumed Approval、Gate迂回を拒否。AT08/09/28 |
 | HR14 | UI／Channel Independence：Must | 和律 | Standard UI／APIだけで主要UCが成立し、Optional Integrationを必須依存とせず、全Channelに同一Governanceを強制。AT29〜32 |
-| NFR01 | Security／実認証・RBAC・秘密情報保護：実接続前Must | 和律と環境管理者 | ローカルidentityを本番に転用せず、AI自己承認と対象外アクセスを拒否。AT08/19/21/28 |
+| NFR01 | Security／実認証・RBAC・秘密情報保護：実接続前Must | 和律と環境管理者 | ローカルidentityを本番に転用せず、AI自己承認と対象外アクセスを拒否。環境構築の非公開性・秘密情報の扱いは NFR01-IaC-01/02。AT08/19/21/28/36/37 |
 | NFR02 | Safety／コード・ファイル・通信の隔離と注入対策：実ツール前Must | runtimeと和律 | sandbox／許可リストの強制点を特定し、悪意ある入力でも境界外操作を拒否。AT25 |
-| NFR03 | Reliability／復旧・保持：Must、SLO／RTO／RPO／MTTRはQ05で確定 | 業務責任者と運用担当 | 重要FlowごとにTarget、観測窓、Failure mode、復旧条件を定め、結果不明・再起動・復旧・削除を検証。AT06/07/10/12/24/26 |
+| NFR03 | Reliability／復旧・保持：Must、SLO／RTO／RPO／MTTRはQ05で確定 | 業務責任者と運用担当 | 重要FlowごとにTarget、観測窓、Failure mode、復旧条件を定め、結果不明・再起動・復旧・削除を検証。環境の再構築と復旧演習は NFR03-IaC-01。AT06/07/10/12/24/26/38 |
 | NFR04 | Performance／Accessibility：Must、数値はQ05で確定 | Product Ownerと開発担当 | API／画面／要対応のLatency・Throughputを測定し、キーボード操作、色非依存、日本語表示を検証。AT22/33 |
-| NFR05 | Cost efficiency：Must、数値はQ05で確定 | 業務責任者と運用担当 | Control Plane／Channel／Runtime／Model／Tool／Storageの単位と取得元を分離し、未取得をnullとする。AT20/26/32/33 |
-| NFR06 | Operational excellence／Observability：Must | 運用担当と開発担当 | 重要FlowのHealth、Alert、correlation、Runbook、Rollback／Kill switch、監査を提供し、障害注入で検証。AT10〜12/26/33 |
+| NFR05 | Cost efficiency：Must、数値はQ05で確定 | 業務責任者と運用担当 | Control Plane／Channel／Runtime／Model／Tool／Storageの単位と取得元を分離し、未取得をnullとする。環境の費用見積りと予算統制は NFR05-IaC-01。AT20/26/32/33 |
+| NFR06 | Operational excellence／Observability：Must | 運用担当と開発担当 | 重要FlowのHealth、Alert、correlation、Runbook、Rollback／Kill switch、監査を提供し、障害注入で検証。**環境構築の再現性・適用ゲート・停止と復旧は NFR06-IaC-01〜03 を満たす**（IaC による環境構築も NFR06 の責任範囲）。AT10〜12/26/33/35/38 |
 | NFR07 | Responsible AI／Transparency：Must | Product OwnerとGovernance担当 | intended use、Stakeholder、Failure mode、Human oversight、既知制約、Release Criteria、継続評価を記録。AT34 |
 
-ユースケースから要件への対応はUC01→HR01〜03/05/07〜14、UC02→HR01〜03/07〜14。NFR01〜07は両方へ適用する。採用するLater要件にも受入試験を用意し、全要件に対象版・結果・証跡への参照を追加する。
+ユースケースから要件への対応はUC01→HR01〜03/05/07〜14、UC02→HR01〜03/07〜14。NFR01〜07は両方へ適用する。NFRxx-IaC-*（後述「NFR-IaC による環境構築の要件」）も両方へ適用する。環境はUC01／UC02の実行基盤であり、再現性のある環境が定義・承認されていない状態では業務シナリオの検証そのものが成立しないため。採用するLater要件にも受入試験を用意し、全要件に対象版・結果・証跡への参照を追加する。
 
 
 #### HR13 Human Approval Governance
@@ -290,6 +290,29 @@ Integration単位でenabled／disabledを管理する。disabled状態では新�
 
 **HR14 Safety Gate**：Governance迂回、Channel承認だけによる組織承認、Identity偽装による権限昇格、Integration停止による正本データ損失、Integration不在によるStandard UI主要機能停止をすべて0件とする。
 
+#### NFR-IaC による環境構築の要件
+
+**背景（事実・2026-12-18）**: 本番環境はコンテナで稼働させ、機微情報とDBはクラウド リソース（Azure 等）上使用することが DR-DEPLOY-01 で定まっていたが、「その本番環境を **Infrastructure as Code で構築する**」という要件が本章に含まれていなかった。依頼者（PO・CEO）の指示により要件化する。実装済み資産は Azure Key Vault バックエンド（LLM API キーのみ・Issue #94）のみで、Registry・IaC・デプロイワークフローは未整備。
+
+**配置の判断**: 新規 NFR08 を立てず、既存 NFR06（Operational excellence）を主分類とし、NFR01（Security）・NFR03（Reliability）・NFR05（Cost）の責任境界を保ったまま一意IDの受入条件を追加する（Decision DR-IAC-01・集約 Issue [#154](https://github.com/globaldtsols/waritsu/issues/154)）。代替案（独立要件 NFR08／既存表への文章追記のみ）は同 Issue に記録した。
+
+| ID | 要件・MVP分類 | 責任主体 | 受入条件・検証方法 |
+|---|---|---|---|
+| NFR01-IaC-01 | 入口の非公開性：Must。Q04「公開配置不可」を環境構築へ適用 | 環境管理者・運用担当 | 許可端末・認証者のみエントリポイントに到達する。インターネット公開、非許可 identity、WAF／Gateway の迂回はすべて拒否する。公開配置の別承認なしには公開入口を採用しない。AT36 |
+| NFR01-IaC-02 | 秘密情報の不在と参照境界：Must | 環境管理者と開発担当 | 秘密値は環境別シークレットストアの参照としてのみ扱い、ソース・IaC・build・ログ・証跡・runbook に残さない。用途別 identity は許可された秘密情報だけを取得し、権限外取得は拒否する。AT37 |
+| NFR03-IaC-01 | 復旧能力：Must。RTO／RPO の数値は Q05 の承認済み記録を参照し、本書では値を定めない | 業務責任者と運用担当 | バックアップ・リストアと migration 復旧の演習を実施し、承認済み RTO／RPO と照合する。環境を破棄して同一の IaC で再構築できることを示す。AT38 |
+| NFR05-IaC-01 | 費用の見積りと統制：Must。閾値は Q05 の承認済み記録を参照 | 業務責任者と運用担当 | 環境別の費用見積り（根拠付き）を作成し、予算通知を設定する。通知は消費を停止しないため、超過時の判断主体と手順を人間が承認する。AT20/33 |
+| NFR06-IaC-01 | 構築の再現性：Must | 開発担当と運用担当 | 同一の IaC を対象環境へ再適用した結果、意図しない差分がないことを What-If と実リソース一覧で証跡化する。手動変更は検出・是正する。AT35 |
+| NFR06-IaC-02 | 適用ゲート：Must | 開発担当と承認者 | 対象 head の必須 CI が **skip ではなく実行済みで green** であることを確認してから適用する。人間の承認なしに本番環境へ適用できない。未信頼の pull request にクラウド資格情報を渡さない。AT35 |
+| NFR06-IaC-03 | 停止と復旧の実効性：Must | 運用担当と開発担当 | worker の停止、revision 重複起動、障害復旧を模擬 provider を使って検証する。停止要求中に外部通信・副作用が発生しないことを含む。AT38 |
+
+**境界と承認（未承認のまま残す事項）**:
+
+- 上記は**要件案**であり、要件ベースラインの人間承認を意味しない。
+- **クラウド採用と IaC ツール選定（Azure 採用・Bicep 推奨等）は CTO の承認事項**（Issue #155）。本書は特定プロダクトを要求しない。
+- **入口構成（公開／非公開の境界）は Q04 に係るため人間の承認事項**（Issue #156）。
+- SLO／RTO／RPO／費用閾値は Q05 の承認済み記録を参照する。未確定の値を本書に記載しない。
+- IaC の整備・静的検証・stage 適用・本番適用のいずれも、**各時点で承認済みの指示がない限り実施しない**。
 
 ### 1.7 業務シナリオと成功条件
 
@@ -314,10 +337,14 @@ Integration単位でenabled／disabledを管理する。disabled状態では新�
 | Q06 | 実装済み範囲の回帰/E2Eと障害注入の未検証項目 | 検証担当 | M2着手前。現環境で再確認し、M1合格とレビューを記録。過去のDev Container障害を現在のmacOS障害とは断定しない | **解消 2026-11-27**: M1 合格確認済み（CI側Chromium run 45934638404・ローカル chrome channel 10件）。障害注入は PH7 で実施予定。同 §8 |
 | Q07 | Responsible AI Impact Assessment、Stakeholder、Failure mode、Responsible Release Criteria、継続評価頻度 | Product Owner・業務責任者・Security／Privacy担当 | G0完了前に初版レビュー。intended use／Runtime／Tool／Channel／Risk境界変更時に更新 | **解消 2026-11-27**: RAI **v1.0 承認**（[responsible-ai-impact-assessment.md](responsible-ai-impact-assessment.md)） |
 
+**【補足 2026-12-18・Q04 と IaC】** Q04 の「公開配置不可」は環境構築にも適用する。[基本設計書](design.md) §5 の Azure Front Door(+WAF) 案は Front Door→origin 間のみを非公開にするため Q04 と整合しない（Front Door の Private Link は origin 側の非公開化であり、利用者→Front Door は公開入口）。入口構成は Issue #156 で人間が決定するまで、公開入口を含む実環境の構築は行わない。詳細は §1.6「NFR-IaC による環境構築の要件」NFR01-IaC-01。
+
 未決事項がMustに影響する場合は実装着手のブロッカーとする。明示的に保留する場合も対象機能を無効/除外とし、不変条件を弱めない。この改訂は要件案の作成であり、Q01〜07の解消や要件ベースラインの人間承認を意味しない。
 
 
 ### 1.9 Product Decision Record
+
+> **【補足 2026-12-18】** IaC による環境構築に付随する判断（DR-IAC-01〜DR-IAC-08）は、集約 Issue #154 に Status（提案・人間承認待ち／PjM 実施済み）付きで記録した。技術選定と入口構成は CTO／人間の承認事項であり、これらは提案の段階にある。
 
 #### DR-CMR-01：Copilot Managed RuntimeのStandard UI採用可否
 
@@ -706,12 +733,16 @@ interface AgentAdapter {
 | AT32 | Cost／Lifecycle Independence | IntegrationのCredential／Subscription／LicenseなしでCore＋Local Runtimeが動作し、無効化／再有効化で状態とSafety Gateを維持 |
 | AT33 | Product outcome／Traceability | UC01／UC02のOutcome、KPI、Guardrailを定義した母数・測定窓で算出し、対象要求から人間判断まで100%追跡できる |
 | AT34 | Responsible AI Release Criteria | intended use、Stakeholder、Failure mode、Human oversight、評価方法、既知制約、Release Criteriaをレビューし、未達時のMitigation／No-Goを記録 |
+| AT35 | 環境構築の再現性と適用ゲート | 同一のIaCを対象環境へ再適用し、意図しない差分がないことをWhat-Ifと実リソース一覧で示す。対象headの必須CIがskipでなく実行済みgreenであり、人間の承認なしに本番環境へ適用できない。NFR06-IaC-01/02 |
+| AT36 | 入口の非公開性（Q04） | 許可端末・認証者以外からはエントリポイントへ到達しない。インターネット公開、非許可identity、WAF／Gatewayの迂回を拒否し、stageで先行検証する。NFR01-IaC-01 |
+| AT37 | 秘密情報の不在と参照境界 | 環境別ストアと用途別identityの許可外取得を拒否する。IaC・build・ログ・証跡・runbookに秘密値がないことを検査する。NFR01-IaC-02 |
+| AT38 | 停止・復旧 | worker停止、revision重複起動、障害復旧を模擬providerで検証する。バックアップ・リストアとmigration復旧を承認済みRTO／RPOと照合し、同一IaCによる環境再構築を示す。NFR03-IaC-01／NFR06-IaC-03 |
 
 単体テストだけで完了にしない。排他・部分ユニーク制約・トランザクションはPostgreSQLの統合テストで、ユーザー操作はE2Eで検証する。外部契約テストは認証情報がある場合だけ明示的に実行し、未実行はskip理由を残す。
 
 ## 16. 参考資料と再確認先
 
-参照基準日：R1〜R16は2026-10-03の先行調査。R17〜R19は2026-10-19の計画作成時に公開記述を照合した。R20〜R26は2026-11-27にMicrosoftの公開ガイダンスを照合した。接続実装直前に現行仕様を再確認する。本文の設計案と公式機能を区別し、契約・ライセンス・API世代は対象環境で検証する。
+参照基準日：R1〜R16は2026-10-03の先行調査。R17〜R19は2026-10-19の計画作成時に公開記述を照合した。R20〜R26は2026-11-27にMicrosoftの公開ガイダンスを照合した。R27〜R34は2026-12-18にIaCによる環境構築の公式ドキュメントを照合した。接続実装直前に現行仕様を再確認する。本文の設計案と公式機能を区別し、契約・ライセンス・API世代は対象環境で検証する。R27〜R34は**特定プロダクトの採用を要求しない参照**であり、技術選定はCTO承認事項（Issue #155）。
 
 - 基本設計書：『最大5AIセッション統合ダッシュボード_基本設計書_v1.0.docx』。役割は第4章、画面は第5章、状態は第6章、回答は第7章、5枠制御は第8章、構成は第9章、データ/APIは第10章、承認統制は第11章、受入は第13章を参照。
 - 調査資料：『ai-session-dashboard-evidence-report.md』。公開情報の確認範囲と出典一覧を参照。
@@ -742,6 +773,14 @@ interface AgentAdapter {
 - ［R24］Microsoft Azure Well-Architected Framework： https://learn.microsoft.com/en-us/azure/well-architected/
 - ［R25］Microsoft Learn, Architecture strategies for defining reliability targets： https://learn.microsoft.com/en-us/azure/well-architected/reliability/metrics
 - ［R26］Microsoft, Responsible AI Standard v2 General Requirements： https://download.microsoft.com/download/40ddfca2-a33a-4d51-9ea9-d3c4137e988e/Microsoft-Responsible-AI-Standard-v2-General-Requirements-3.pdf
+- ［R27］Microsoft Learn, Comparing Terraform and Bicep： https://learn.microsoft.com/en-us/azure/developer/terraform/get-started/comparing-terraform-and-bicep
+- ［R28］Microsoft Learn, Bicep secret values（シークレットの扱いと制約）： https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/scenarios-secrets
+- ［R29］Microsoft Learn, Bicep validation and deployment gates： https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/validation-deployment-gates
+- ［R30］Microsoft Learn, Azure Front Door private link（非公開になる範囲）： https://learn.microsoft.com/en-us/azure/frontdoor/private-link
+- ［R31］Microsoft Learn, Application Gateway deployment tiers： https://learn.microsoft.com/en-us/azure/application-gateway/deployment-tier
+- ［R32］Microsoft Learn, Container Apps ingress（external／internal の区別）： https://learn.microsoft.com/en-us/azure/container-apps/ingress-overview
+- ［R33］Microsoft Learn, Create budgets（予算通知と消費停止の関係）： https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets
+- ［R34］Microsoft Learn, Azure Database for PostgreSQL private link のネットワーク概念： https://learn.microsoft.com/en-us/azure/postgresql/network/concepts-networking-private-link
 
 
 ### 16.1 v1.3主な変更
@@ -754,6 +793,18 @@ interface AgentAdapter {
 - Standard UI／Optional Integration／Governance Plane／Runtime Adapter／Agent Runtimeの責任境界を明文化。
 - DR-CMR-01を追加し、CMRはStandard UIとして不採用、Optional Integration候補としてのみ再評価可能とした。
 - AT28〜AT34を追加し、Human Approval、Channel独立性、Cost independence、Product outcome、Responsible AIを検証可能にした。
+
+### 16.2 v1.4主な変更（2026-12-18・IaCによる環境構築の要件化）
+
+依頼者の指示（2026-12-18 11:21 JST）により、「本番／ステージング環境をIaCで構築する」要件を追加した。**要件の承認・技術選定・実環境構築は含まない。**
+
+- §1.6に「NFR-IaC による環境構築の要件」を新設し、NFR01-IaC-01／02、NFR03-IaC-01、NFR05-IaC-01、NFR06-IaC-01〜03を追加した（新規NFR08は立てず、既存NFRの責任境界を保つ）。
+- NFR01／NFR03／NFR05／NFR06の行にIaC受入条件への参照を追加した（責任主体・Must分類は変更しない）。
+- AT35〜AT38を追加し、再現性と適用ゲート、入口の非公開性、秘密情報の不在と参照境界、停止・復旧を検証可能にした。
+- §1.8のQ04に、公開配置不可を環境構築へ適用する旨と、Front Door案との不整合を補足した（Q04の解消記録は変更しない）。
+- §1.9に、DR-IAC-01〜08の記録先（集約Issue #154）を明記した。
+- §16にR27〜R34（IaC・Azure環境構築の公式ドキュメント）を追加した。
+- 未確定のまま残す事項：クラウド採用とIaCツール（CTO承認・#155）、入口構成（人間承認・#156）、SLO／RTO／RPO／費用閾値（Q05の承認済み記録を参照）。
 
 
 ---

@@ -1,7 +1,7 @@
 # Waritsu（和律）汎用AIエージェントハーネス 基本設計書
 
-- 更新日：2026-12-08（§1 のローカル開発環境アーキテクチャ図・§2 技術構成表の実行環境行・§5「起動」を Docker Compose 実態〔app／worker／postgres・同一コンテナイメージ・ループバック限定公開〕へ追随。architecture-local の puml／PNG を再生成——puml の defaultFontName を再生成環境で解決可能な Meiryo へ変更。デプロイ方針の判断（DR-DEPLOY-01）・要件・判断記録の内容は変更しない。追跡は Issue #141）。前改版 2026-12-07（名称改称：システム名称「AgentStack」→「Waritsu（和律）」（PO 指示）。タイトルと本文の名称表示を更新。技術構成・要件・判断記録の**内容は変更しない**。識別子（リポジトリ名・環境変数・コンテナ名）は旧名を維持）。前改版 2026-12-07（§7 の 2026-12-06 認証ハードニング項で #85 を実装反映へ追随——サーバー側セッションレジストリ（`auth_sessions`・migration 017）＋ `src/proxy.ts` による失効の集中検証（DB 障害時 fail-closed）、ログインは sid 付きトークン発行＋レジストリ登録（失敗時 503）、カスタム認証の TOTP MFA 必須化（`AGENTSTACK_ADMIN_TOTP_SECRET`）、セッション失効 UI/API（approver のみ・監査付き）、AuthGate 自動ログアウトを実装（PR 待ち・レビューゲート実施中）。§「スキーマと認証」と runbook §3 を追随。前改版 2026-12-06（§7 に「秘密値バックエンド Azure Key Vault 対応 実装（#94 フェーズ2）」項を新設——PO 実装指示（「Azure Key Vault 対応の実装を計画し、着手してください」）→ 実装完了・レビューゲート 6 担当 APPROVE・PR #109 作成。PO 判断の記録は Issue #94 のコメント 7458263201・7458451238。進捗書はマージ記録時に追随予定）。前改版 2026-12-06（#48 Phase 1 の実装を main へ反映——PR #105 squash `dd291c0`・2026-12-06T09:22:15Z マージ。ロール×provider 許可マトリクスは PO 承認済み（承認記録は Issue #48 のクローズ前コメント 7455405312）、Issue #48 クローズ。同日その後ろ: ローカル管理者ログインを「暫定管理者ログイン（過渡措置）」から**正式な緊急ログイン（break-glass・Issue #106）**へ位置付け直し——`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` フラグ（既定 off・fail-closed）でのみ有効、監査に `emergency: true` を付与。スキーマと認証の該当段落・§5 デプロイ構成・§7・runbook を追随）。前改版 2026-12-06（§7 の 2026-12-06 #48 項の状態を実装反映へ追随——Phase 1 実装は完了・PR 作成中（migration 016 の台帳・許可リスト・スナップショット、OIDC コールバック `/api/v1/auth/oidc/*`、管理者向けマッピング／許可リスト API、Task 起動時の fail-closed 検証と `llm_permission_denied` 監査、E2E（テスト用 fake IdP）と契約試験セル）。runbook §2 の環境変数を確定（`AGENTSTACK_OIDC_ISSUER` ほか）。過渡措置は「置き換え・削除」から「当面併存し、マトリクスの PO 人間承認時に撤去判断」へ変更）。前改版 2026-12-06（§7 に 2026-12-06 の認証ハードニング方針・秘密値保管先の統合項を新設——Issue #85 の PO 方針決定（ローテーション不採用・セッション失効 UI・自動ログアウト・カスタム認証 MFA 必須）と Issue #94 の秘密値シークレット PaaS 保管への変更判断を反映（記録は各 Issue の決定コメント 7453916312・7453917451。実装は未着手））。前改版 2026-12-06（§7 に 2026-12-06 項を新設——Issue #48 設計提案 v0 の PO 承認を反映（Phase 1・単一最上位ロール・Entra ID ゲートウェイ・provider 許可リスト fail-closed。承認記録は Issue #48 の承認記録コメント 7453051866）。Entra ID 設定手順を docs/runbook-idp-setup.md として新規作成（依頼人指示）。スキーマと認証の過渡措置段落に #48 承認済み設計への参照を追記。前改版 2026-12-05（§7 に 2026-12-05 の決定①項を新設——#40・Strata Azure エンドポイント認証方式＝Cloudflare Access サービス トークン対応（PO 決定・実装は PR #89 squash `e6bcd62`・2026-12-05T04:13:16Z マージで main 反映済み）。前改版 2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。同日その後ろ: §7 の 2026-12-01 実行レベル lease／fencing 項を意思決定者承認へ追随（DR-LEASE-01 付与・U1〜U3 暫定追随適用・Issue #36 クローズ済み・Tier0 実装は PR #82 マージで反映）。同日その後ろ: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。§7 の 2026-12-01 項末尾の確認未了注記を追随）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み））））
-- 対応要件：[要件定義書](requirements.md) 文書版1.3（2026-11-27）
+- 更新日：2026-12-18（§5「デプロイ方針」の未決定事項から IaC を除外し「要件化済み・実装方式是 CTO 承認待ち」へ更新。§5 に「IaC による環境構築（提案・未承認）」を新設——`infra/` 配置案・環境分離・シークレット注入・イメージ digest 昇格・検証ゲート、入口構成の Azure Front Door 案と Q04「公開配置不可」の不整合と安全側代替案（#156・人間判断）、本番前アプリ改修 (a)〜(f) を IaC 導入の前提として列挙。Azure 展開構成図の Front Door ノードに不整合の注記を追加。§7 に 2026-12-18 の技術選定提案項（DR-IAC-01〜08・集約 Issue #154）を追加。要件定義書 v1.4 の IaC 要件（NFRxx-IaC-*・AT35〜AT38）への追随。**技術選定・クラウド採用・実環境構築・入口構成の決定は含まない（いずれも別途人間の承認必須）**。追跡は集約 Issue #154・マイルストーン「G4 前提: 環境構築（IaC）」）。前改版 2026-12-08（§1 のローカル開発環境アーキテクチャ図・§2 技術構成表の実行環境行・§5「起動」を Docker Compose 実態〔app／worker／postgres・同一コンテナイメージ・ループバック限定公開〕へ追随。architecture-local の puml／PNG を再生成——puml の defaultFontName を再生成環境で解決可能な Meiryo へ変更。デプロイ方針の判断（DR-DEPLOY-01）・要件・判断記録の内容は変更しない。追跡は Issue #141）。前改版 2026-12-07（名称改称：システム名称「AgentStack」→「Waritsu（和律）」（PO 指示）。タイトルと本文の名称表示を更新。技術構成・要件・判断記録の**内容は変更しない**。識別子（リポジトリ名・環境変数・コンテナ名）は旧名を維持）。前改版 2026-12-07（§7 の 2026-12-06 認証ハードニング項で #85 を実装反映へ追随——サーバー側セッションレジストリ（`auth_sessions`・migration 017）＋ `src/proxy.ts` による失効の集中検証（DB 障害時 fail-closed）、ログインは sid 付きトークン発行＋レジストリ登録（失敗時 503）、カスタム認証の TOTP MFA 必須化（`AGENTSTACK_ADMIN_TOTP_SECRET`）、セッション失効 UI/API（approver のみ・監査付き）、AuthGate 自動ログアウトを実装（PR 待ち・レビューゲート実施中）。§「スキーマと認証」と runbook §3 を追随。前改版 2026-12-06（§7 に「秘密値バックエンド Azure Key Vault 対応 実装（#94 フェーズ2）」項を新設——PO 実装指示（「Azure Key Vault 対応の実装を計画し、着手してください」）→ 実装完了・レビューゲート 6 担当 APPROVE・PR #109 作成。PO 判断の記録は Issue #94 のコメント 7458263201・7458451238。進捗書はマージ記録時に追随予定）。前改版 2026-12-06（#48 Phase 1 の実装を main へ反映——PR #105 squash `dd291c0`・2026-12-06T09:22:15Z マージ。ロール×provider 許可マトリクスは PO 承認済み（承認記録は Issue #48 のクローズ前コメント 7455405312）、Issue #48 クローズ。同日その後ろ: ローカル管理者ログインを「暫定管理者ログイン（過渡措置）」から**正式な緊急ログイン（break-glass・Issue #106）**へ位置付け直し——`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` フラグ（既定 off・fail-closed）でのみ有効、監査に `emergency: true` を付与。スキーマと認証の該当段落・§5 デプロイ構成・§7・runbook を追随）。前改版 2026-12-06（§7 の 2026-12-06 #48 項の状態を実装反映へ追随——Phase 1 実装は完了・PR 作成中（migration 016 の台帳・許可リスト・スナップショット、OIDC コールバック `/api/v1/auth/oidc/*`、管理者向けマッピング／許可リスト API、Task 起動時の fail-closed 検証と `llm_permission_denied` 監査、E2E（テスト用 fake IdP）と契約試験セル）。runbook §2 の環境変数を確定（`AGENTSTACK_OIDC_ISSUER` ほか）。過渡措置は「置き換え・削除」から「当面併存し、マトリクスの PO 人間承認時に撤去判断」へ変更）。前改版 2026-12-06（§7 に 2026-12-06 の認証ハードニング方針・秘密値保管先の統合項を新設——Issue #85 の PO 方針決定（ローテーション不採用・セッション失効 UI・自動ログアウト・カスタム認証 MFA 必須）と Issue #94 の秘密値シークレット PaaS 保管への変更判断を反映（記録は各 Issue の決定コメント 7453916312・7453917451。実装は未着手））。前改版 2026-12-06（§7 に 2026-12-06 項を新設——Issue #48 設計提案 v0 の PO 承認を反映（Phase 1・単一最上位ロール・Entra ID ゲートウェイ・provider 許可リスト fail-closed。承認記録は Issue #48 の承認記録コメント 7453051866）。Entra ID 設定手順を docs/runbook-idp-setup.md として新規作成（依頼人指示）。スキーマと認証の過渡措置段落に #48 承認済み設計への参照を追記。前改版 2026-12-05（§7 に 2026-12-05 の決定①項を新設——#40・Strata Azure エンドポイント認証方式＝Cloudflare Access サービス トークン対応（PO 決定・実装は PR #89 squash `e6bcd62`・2026-12-05T04:13:16Z マージで main 反映済み）。前改版 2026-12-03（§3 内部API案 revocations 行を実装実態へ追随（第22弾 #61・PR #79 マージ済み）。同日その後ろ: §7 の 2026-12-01 実行レベル lease／fencing 項を意思決定者承認へ追随（DR-LEASE-01 付与・U1〜U3 暫定追随適用・Issue #36 クローズ済み・Tier0 実装は PR #82 マージで反映）。同日その後ろ: U1〜U3 のユーザー確認完了（PO が B/A/A を確定。§7 の 2026-12-01 項末尾の確認未了注記を追随）。改版 2026-11-30（§7 に P13 承認判断の項を新設し §8 P13 行を追随（2026-11-30 PO 承認・Issue #68・#69）。同日その後ろ: #68 の承認値実装を反映（稼働時間上限マトリクス表 `usage_limit_policies`・engineer 定義版 v2 の Tool 呼出し 5・§7 同日項末尾の実装反映段落）。2026-11-28 の履歴：§1 にローカル開発環境のアーキテクチャ図、§5「デプロイ方針」に Azure 展開構成図〔DR-DEPLOY-01 目標提案・未実装〕を追加。2026-11-27 の履歴：§8 の P01〜P20 判断を PO・CEO が全項目推奨案どおり承認・反映。デプロイ方針 DR-DEPLOY-01〔コンテナ基本・ステージング/本番は Azure・AWS PaaS 活用〕を §5・§7 に追加。要件定義書 v1.3 の統合を受け、Product Brief・HR13/HR14・Release Gate G0〜G4・DR-CMR-01・AT28〜AT34・Q07 を基本設計側へ反映。2026-11-26 に旧 architecture.md / operations.md / provider-readiness.md / decisions.md / provisional-decisions.md と旧「要件・開発指示書」§4・§10 を統合済み））））
+- 対応要件：[要件定義書](requirements.md) 文書版1.4（2026-12-18）
 - 位置付け：技術構成・内部API案・ローカル運用・Provider Readiness・技術判断記録・仮判断の所在。要件の正本文は[要件定義書](requirements.md)。進捗は[開発進捗書（フェーズごと）](development-progress.md)、フェーズゲートは[フェーズ計画・ゲート管理書](development-phase-gates.md)（旧開発指示書）。
 - 注意：本書の構成・API・型は本プロジェクトの提案仕様であり、提供元の公式仕様ではない。未実装の目標構成には「未実装」注記を残す。
 
@@ -271,7 +271,8 @@ Playwright ChromiumとOSごとの依存が必要。過去のDev Containerの共�
 - **開発・動作確認**: コンテナ環境（Docker Compose）を基本とし、ローカル環境で動作確認する。**本番環境構築のフェーズまではこの方針を維持**する。
 - **ステージング・本番運用**: 実行基盤をコンテナ化して特定クラウドに依存しないアーキテクチャとし、**Azure・AWS の PaaS も活用する**。
 - **境界**: 本決定はデプロイ方針のみを扱う。認証、公開配置、複数組織対応、本番公開は従来どおり別途承認（下表の運用手順と G4 判断）を要する。Q04 方針（社内単一組織に限定・ゼロトラスト意識）は不変。
-- **未決定事項（本番環境構築フェーズ前に個別決定）**: 利用する PaaS の具体的選択（例: Azure Container Apps／AWS ECS 等）、IaC、シークレット管理、監視、ドメイン・TLS、ステージング構成の詳細。
+- **未決定事項（本番環境構築フェーズ前に個別決定）**: 利用する PaaS の具体的選択（例: Azure Container Apps／AWS ECS 等）、シークレット管理、監視、ドメイン・TLS、ステージング構成の詳細。
+  - **2026-12-18: IaC を本行から除いた（要件化済み）。**「本番／ステージング環境を IaC で構築する」要件は[要件定義書](requirements.md) §1.6「NFR-IaC による環境構築の要件」（NFR01-IaC-01／02・NFR03-IaC-01・NFR05-IaC-01・NFR06-IaC-01〜03・AT35〜AT38）で定義した。**実装方式（IaC ツール）とクラウド採用は未承認で CTO 承認待ち**（#155・§7 2026-12-18 項・DR-IAC-02）。残る未決定事項の性質は変わらない。
 
 #### Azure 展開構成図（DR-DEPLOY-01 目標提案・未実装）
 
@@ -283,7 +284,7 @@ flowchart LR
     CI["GitHub Actions CI/CD<br/>CI green ゲート→イメージビルド→デプロイ"]
     ACR[("Azure Container Registry<br/>web・worker イメージ")]
     subgraph AZ["Azure（ステージング／本番で環境1組ずつ）"]
-        FD["Azure Front Door（+ WAF）<br/>TLS終端・入口一元化"]
+        FD["Azure Front Door（+ WAF）<br/>TLS終端・入口一元化<br/>※Q04『公開配置不可』と不整合・Issue 156 で判断待ち"]
         subgraph VNET["VNet（プライベートアドレス空間・PaaSはPrivate Endpoint）"]
             subgraph CAA["Azure Container Apps Environment"]
                 WEB2["agentstack-web コンテナ<br/>Next.js 本番イメージ<br/>リクエスト駆動でスケールアウト"]
@@ -309,12 +310,82 @@ flowchart LR
     WRK2 -.-> MON
 ```
 
-- **本書は目標構成の参考案であり未実装**。PaaS の具体的選択・IaC・シークレット管理・監視・ドメイン/TLS・ステージング詳細は DR-DEPLOY-01 のとおり未決定で、上図はその方針に沿った参考パターン。AWS PaaS（例: ECS/Fargate＋RDS＋Secrets Manager）も等価な選択肢であり、本書の責任境界は変わらない。
+- **本書は目標構成の参考案であり未実装**。PaaS の具体的選択・シークレット管理・監視・ドメイン/TLS・ステージング詳細は DR-DEPLOY-01 のとおり未決定で、上図はその方針に沿った参考パターン。**IaC は 2026-12-18 に要件化済み**（実装方式は CTO 承認待ち・後述の項参照）。AWS PaaS（例: ECS/Fargate＋RDS＋Secrets Manager）も等価な選択肢であり、本書の責任境界は変わらない。
 - Web とワーカーは**別コンテナ**として常駐させる（ワーカーは長時間処理のため、短いHTTPリクエスト単位のサーバレス実行には置かない）。5枠排他・予約・Human Approval・監査・kill switch の正本は現状どおり API・ワーカー・PostgreSQL 側に置き、画面の表示制御は強制点にしない（HR14）。
 - ステージングと本番は環境を分ける（Container Apps Environment・DB・Key Vault を環境別に）。デプロイ順は CIビルド→ACR push→staging→人間検証（G4 本番運用可否判断・[runbook-rollback.md](runbook-rollback.md)）→production。
-- 公開境界（Q04・ゼロトラスト意識）: ブラウザの到達先は Front Door のみ。PostgreSQL は Private Endpoint のみで公開しない。外部 Provider（Strata 等）への outbound は egress 制御下とし、ブラウザから DB・Provider API への直接接続は発生しない。
+- 公開境界（Q04・ゼロトラスト意識）: ブラウザの到達先は Front Door のみ（**Q04 との整合は未確認・後述の注記参照**）。PostgreSQL は Private Endpoint のみで公開しない。外部 Provider（Strata 等）への outbound は egress 制御下とし、ブラウザから DB・Provider API への直接接続は発生しない。
 - 認証: 通常経路は Entra ID OIDC（Issue #48・実装済み）。ローカル管理者ログインは IdP 障害時の**緊急ログイン（break-glass・Issue #106）**で、`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` 明示設定時のみ有効（既定 off）。ハッシュ・シークレットは Key Vault から環境変数へ注入し、リポジトリ・イメージ内に置かない。
 - 監視: ワーカー health（`/health`）、kill switch 状態、枠占有・結果不明セッション、使用量台帳の異常をアラート対象とする（具体値は G4 前の人間承認で確定）。
+- **【注記 2026-12-18・入口の不整合】** 上図の Front Door は利用者→Front Door 間が公開となる。Q04「公開配置不可」と整合するのは Front Door→origin 間のみであり、**この図のままでは Q04 を満たさない**。入口構成は後述の「入口構成」の項および #156 で人間が決定する。公開配置の別承認なしに Front Door 案を実装しない。
+
+#### IaC による環境構築（2026-12-18・提案。実装・クラウド採用・実適用はいずれも未承認）
+
+要件の正本は[要件定義書](requirements.md) §1.6「NFR-IaC による環境構築の要件」。**本項は実装方式の提案であり、決定ではない**。クラウド採用と IaC ツール選定は CTO 承認事項（#155・DR-IAC-02）、入口構成は人間の承認事項（#156・DR-IAC-03）。Azure 実環境へのアクセス・リソース作成・デプロイは行っていない。
+
+**前提事実（確認済み）**
+
+- コンテナ化は既存資産として整備済み。リポジトリ直下の multi-stage `Dockerfile` と CI の image build ジョブがあり、app と worker は同一イメージを使う。旧「アプリ側 Dockerfile 未整備」の記述は事実と相違するため #126 本文で訂正した。
+- 秘密情報のクラウド保管は **Azure Key Vault バックエンド（LLM API キーのみ・#94）まで**が実装済み。認証4変数（`AGENTSTACK_ADMIN_USERNAME`／`AGENTSTACK_ADMIN_PASSWORD_HASH`／`AGENTSTACK_SESSION_SECRET`／`AGENTSTACK_ADMIN_TOTP_SECRET`）は現在プロセス環境変数を直接読む。
+- Registry・IaC・デプロイワークフロー・Key Vault プロビジョニング手順・監視・TLS・ドメインは未整備。
+- 環境構築の再現性要件は要件定義書に記載がなかったため、2026-12-18 に追加した（依頼者指摘のギャップ）。
+
+**提案A: IaC ツール（CTO 判断・PjM 推奨は Bicep）**
+
+| 観点 | Bicep（推奨） | Terraform／OpenTofu |
+|---|---|---|
+| state 運用 | 不要（ARM の deployment history） | バックエンド構築・ロック・復旧運用が必要 |
+| 新 API の指定 | Azure API を直接指定できる | provider のリリース待ち |
+| 少人数運用負荷 | 低い | state・module・provider 更新の負荷が高い |
+| 複数クラウド | 不可（Azure 専用） | 可 |
+| ライセンス | 標準サポート | Terraform 1.6+ は BUSL／OpenTofu は MPL 2.0（将来互換を無条件仮定しない） |
+
+- **クラウド非依存性は provider 切替ではなく契約で確保する**: `infra/contracts/` にコンテナ・設定・秘密情報・DB・運用手順の契約を置き、IaC はその実装として扱う。AWS 等への移行時は契約を変えず実装を差し替える。
+- **再評価条件**: 複数クラウドの同時運用が具体化した場合、または Azure 固有機能に依存せずに移転する要件が発生した場合に Terraform／OpenTofu を再評価する。
+
+**提案B: リポジトリ配置と環境分離**
+
+```
+infra/
+  bicepconfig.json
+  contracts/        # クラウド非依存の契約（コンテナ・設定キー・秘密情報の参照名・DB・運用手順）
+  modules/          # 再利用するリソース単位の Bicep module
+  layers/           # 層（network／data／app／observability）の合成
+  environments/
+    staging/        # staging 用のパラメータと合成定義
+    production/     # production 用のパラメータと合成定義（別subscription等での分離を含む）
+```
+
+- staging と production は Container Apps Environment・DB・Key Vault・identity・権限を**環境別**に分離する（既存の運用要件と同一方針）。
+- イメージは**一度だけビルド**し、app／worker・staging／production へ**同一の immutable image digest を昇格**する（タグの再ビルドで昇格しない）。`Dockerfile` の build argument（`DATABASE_URL` 等）に実環境の秘密値を渡さない。
+- 秘密値は IaC に置かず**参照**のみを置く（NFR01-IaC-02）。Bicep の `@secure()` は deployment history での表示を防ぐだけで、ソース・ログ・出力の秘匿を保証しない。
+
+**提案C: 検証ゲート（NFR06-IaC-02）**
+
+1. ローカル静的検証: Bicep lint／parameter ファイルの検査、秘密値スキャン、`podman build` によるイメージ検証。
+2. PR CI: **未信頼の pull request にクラウド資格情報を渡さない**。
+3. 信頼済みプレビュー: What-If（Reader 権限＋what-if 権限・`ProviderNoRbac`）。リポジトリは公開のため **What-If の詳細を公開 PR コメントや公開ログへ出さない**。
+4. 適用直前の What-If と**人間の承認**。
+5. 適用（staging→検証→production）。承認なしの本番適用は行わない。
+
+**入口構成（Q04 との矛盾・#156 で人間判断）**
+
+| 案 | 構成 | Q04 整合性 | 未確認事項 |
+|---|---|---|---|
+| 案1: Azure Front Door(+WAF)（現行図） | 利用者→Front Door→internal origin | **不整合**。Private Link が非公開にするのは Front Door→origin 間のみで、利用者→Front Door は公開入口 | 公開配置の別承認が必要 |
+| 案2: 安全側（PjM 推奨・未承認） | 社内 VPN 等→private-only Application Gateway WAF_v2（Network Isolated）→internal Container Apps Environment | 整合（公開入口を持たない） | Application Gateway の Network Isolated と Container Apps の組合せ実動作が**未確認**。証明書発行経路・社内 DNS が未確定 |
+
+**IaC 導入の前提となる本番前アプリ改修（#159・実装未着手）**
+
+環境を IaC で構築しても、次のアプリ側の欠落が残ると Q04・HR14・NFR03 を満たさないため、**本番適用前に是正する**（詳細と該当コード位置は #159 に記録）。
+
+- (a) Cloudflare `accessClientSecret` が DB に平文保存でき、DB 値が環境変数より優先される（`src/server/admin-settings.ts`・`src/app/api/v1/admin/settings/strata/route.ts`）。
+- (b) kill switch がプロセス環境変数で、revision 重複時に即時反映されず、`min=max=1` も単一実行保証にならない（`src/server/kill-switch.ts`）。
+- (c) migration の DDL 権限と runtime 権限が同一 `DATABASE_URL`（`src/server/db.ts`）。
+- (d) ログイン失敗回数がプロセス内 `Map` で replica／再起動を跨がず、`X-Forwarded-For` 先頭値の偽装リスク（`src/server/auth.ts`・`src/app/api/v1/auth/login/route.ts`）。
+- (e) 実 worker は起動時に provider のモデル一覧へ通信し、kill switch 設定でもこの起動時通信は抑止保証されない（`worker/strata-runtime.ts`）。
+- (f) worker health は `127.0.0.1` 待ち受けで kill 中に 503 となり、Container Apps は exec probe 非対応のため、liveness と停止状態の監視を分離する。
+
+**未確認事項（推測で確定しない）**: 閉域接続の実在、Application Gateway Network Isolated と Container Apps の組合せ、private Key Vault 参照の実動作、TLS 証明書の発行経路、Azure リージョン・SKU・費用、社内 DNS、Azure PostgreSQL の minor version（ローカル 16.6 と完全一致できない可能性）。SLO／RTO／RPO／費用閾値は Q05 の承認済み記録を参照する。
 
 ### 将来の実接続前に確定する運用要件（未実装）
 
@@ -458,6 +529,8 @@ CMRを和律のStandard UIまたは必須Hosting Runtimeに採用せず、通常
 状態：ユーザー（Takashi Inaba／PO・CEO）決定として受領 2026-11-27。
 
 実行基盤はコンテナ化し、特定クラウドに依存しないアーキテクチャとする。開発・動作確認は Docker Compose（ローカル）で本番環境構築のフェーズまで実施し、ステージング・本番運用では Azure・AWS の PaaS も活用する。具体的な PaaS 選択・IaC・シークレット管理・監視は本番環境構築フェーズ（G4 関連。フェーズ追加は CTO 承認）前に個別決定する。接続・課金・本番公開は別途承認という既存方針、および Q04（社内単一組織限定・ゼロトラスト意識）は不変。詳細は §5「デプロイ方針」に記録。
+
+> 後続（2026-12-18・原文は変更しない）: 「IaC」は本項の未決定事項から**要件化済み**。環境を IaC で構築する要件は[要件定義書](requirements.md) §1.6 に追加し、実装方式の提案は §5「IaC による環境構築」と §7 の 2026-12-18 項に記録した（集約 Issue #154）。クラウド採用・ツール選定・実適用は未承認。
 
 ### 2026-11-27: ワーカー強制停止の障害注入検証と lease/fencing 要否判断（Issue #11・AT07系）
 
@@ -632,6 +705,34 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 - 管理画面はシークレット名フィールドを追加（秘密値は従来どおり非再表示）。Cloudflare Access のコードは PO 決定（2026-12-06・エンドポイントは Access 不使用。記録は Issue #94 のコメント 7458263201・7458451238）により未使用のまま温存し、撤去は後続判断（本変更では撤去しない）。
 - ロールバック: `AGENTSTACK_SECRET_BACKEND` を未設定（`db`）へ戻すだけで従来動作復帰可。DB スキーマ変更なし（新キーの追加のみ・migration 不要）。ただし移行時に平文 `strata.api_key` 行を削除した後は、`db` モードへ戻す際にキーの再投入（env か管理画面）が必要。
 - 投入前の手動検証（実 Key Vault を伴うため単体テストでは代替不可）: (1) マネージド ID に Key Vault の RBAC「Key Vault Secrets User」付与、(2) `AGENTSTACK_KEY_VAULT_URL` 設定、(3) シークレット名誤り・認証失敗・平文 env 設定の各ケースでワーカーが起動拒否すること（秘密値をログ・画面に出さないこと）をドライバー初回投入前に確認する。
+
+### 2026-12-18: IaC による環境構築の要件化と技術選定提案（集約 Issue #154・未承認）
+
+状態：**要件定義書と本書の改訂のみ実施。技術選定・クラウド採用・実環境構築・入口構成の決定はいずれも未承認（CTO／人間の承認事項）**。Azure・AWS へのアクセス、リソース作成、デプロイ、課金は行っていない。
+
+**依頼（事実）**: 依頼者（Takashi Inaba／PO・CEO、2026-12-18 11:21 JST）より「本番環境をコンテナ＋クラウド リソースで構築する方針は要件定義書にまとまっていたが、**その本番環境を IaC で構築する要件の組み込みを忘れていた**」との指摘と、PjM による実施計画策定・要件定義書／基本設計書の修正・Issue／マイルストーン整備の指示を受けた。
+
+**前提の照合（事実）**: 要件定義書に IaC の記述はゼロだった（NFR01〜07 に環境プロビジョニングの再現性要件がない）。一方 Issue #126 のスコープには既に「IaC による環境プロビジョニング」が含まれていた。つまり**Issue レベルでは脱落しておらず、要件定義書レベルで脱落していた**。
+
+**判断の記録（DR-IAC-01〜DR-IAC-08・全文は集約 Issue #154）**:
+
+| ID | 論点 | PjM 推奨／判断 | 状態 |
+|---|---|---|---|
+| DR-IAC-01 | 要件の配置 | 既存 NFR06 を主分類＋一意ID（NFR01-IaC-01／02・NFR03-IaC-01・NFR05-IaC-01・NFR06-IaC-01〜03）。新規 NFR08 は立てない | PjM 実施済み（依頼者の一任範囲・A 承認） |
+| DR-IAC-02 | クラウド採用と IaC ツール | Azure は Bicep 推奨。state 運用不要・Azure 新 API 直接指定・少人数運用負荷が低い。非依存性は契約（`infra/contracts/`）で確保 | **CTO 承認待ち（#155）** |
+| DR-IAC-03 | 入口構成 | Front Door 案は Q04 と不整合。安全側代替案（private-only Application Gateway WAF_v2＋internal ACA environment）を提示 | **人間承認待ち（#156）** |
+| DR-IAC-04 | シークレット注入 | 環境別 Key Vault＋用途別 Managed Identity（app／worker／gateway／CI-CD 分離）。IaC には参照のみ | 提案（#158） |
+| DR-IAC-05 | 検証ゲート | 静的検証→PR CI（未信頼 PR にクラウド資格情報を渡さない）→What-If→人間承認→適用。What-If 詳細を公開経路に出さない | 提案（#157・実装待ち） |
+| DR-IAC-06 | #126 の整理とマイルストーン | #126 を IaC umbrella として残し、IaC 以外のスコープ（Registry・CD・リリース自動化）を #163 へ切り出し。新規マイルストーン「G4 前提: 環境構築（IaC）」を作成。#126 はクローズしない | PjM 実施済み（一任範囲） |
+| DR-IAC-07 | リポジトリ配置とクラウド非依存性 | `infra/`（contracts／modules／layers／environments）。非依存性は provider 切替ではなく契約で確保。イメージは一度のビルドで同一 digest を昇格 | 提案（#157） |
+| DR-IAC-08 | 段階導入 | Phase 0〜5。staging のみ先行適用し、本番は別途人間の明示承認 | 提案（計画のみ記録） |
+
+本番前アプリ改修 (a)〜(f)（#159）は Decision ではなく **IaC 適用の前提条件**として扱う（§5「IaC 導入の前提となる本番前アプリ改修」）。
+
+**代替案（不採用・記録）**: (1) 独立要件 `NFR08 Environment provisioning as code`（責任境界の再整理が要るため不採用）、(2) 既存表への文章追記のみ（追跡不能のため不採用）、(3) Terraform／OpenTofu（複数クラウド同時運用が具体化した場合の再評価対象）、(4) Azure Front Door(+WAF) 案（Q04 不整合のため不採用・別承認なしには採用しない）。
+
+**実施済み**: 要件定義書 v1.4（§1.6 新設・AT35〜AT38・R27〜R34）、本書 §5・§7 の改訂、進捗書の追随、集約 Issue #154 と子 Issue #155〜#163 の起票、#126 の本文訂正と milestones 再編。
+**未実施（承認待ち）**: 技術選定、入口構成の決定、Azure 実環境の構築、シークレット注入の実装、CD の整備、復旧演習。
 
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 
