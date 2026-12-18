@@ -51,7 +51,7 @@ R0の未決事項を実装担当者の推測で確定せず、実装時は直前
 - docs/development-phase-gates.md：フェーズ計画・ゲート管理書（旧開発指示書。CTO承認済みフェーズ分割（PH1〜PH10）・各フェーズの入口・出口ゲート・Release Gate（G0〜G4）対応・フェーズ／ゲート状態の正本）。
 - docs/development-guidelines.md：開発ガイドライン（本書。恒常ガイダンスと不変条件（MUST））。
 - AGENTS.md：リポジトリ恒常規則（Source of truth・作業境界・検証と Git ワークフロー・タスク→スキル対応表）。
-- .github/skills/pr-workflow/SKILL.md：PR 作成・レビューゲート・CI 確認・マージ・リモートブランチ削除運用の正本。
+- .github/skills/pr-workflow/SKILL.md：PR 作成・レビューゲート・CI 確認・マージ・リモートブランチ削除運用、およびマイルストーン記述規約（タイトル形式・description ラベル・作成／更新／削除条件）の正本。
 - docs/development-progress.md：開発進捗書（引き継ぎ文書：依頼人の TODO、現在地、次セッション引き継ぎ、残課題のIssue対応表）。タスク・進捗管理は 2026-12-06 より GitHub Issue が正本（PO 指示）で、本文は要約と参照のみ保持する。日付入りの詳細記録は PR 本文と Issue コメントへ書く。
 - 必要に応じて短いリポジトリ用Copilot指示ファイルを作る。ただし本書・フェーズ計画・ゲート管理書の全文を常時読込用へ重複コピーせず、安全条件と各文書への参照に絞る。
 

@@ -94,7 +94,7 @@ Do not report a validation that was not run. Use exact pass/fail and relevant en
   - `cto`: technology strategy, technology selection, architecture governance, technology risk
   - `pmo`: management standards, governance, change control, portfolio reporting, auditability
   - `escalation-engineer`: high-impact or hard-to-reproduce incidents, root cause analysis, escalation material
-  - `pr-workflow`: PR creation → review gate → CI → squash merge → branch removal (see above)
+  - `pr-workflow`: PR creation → review gate → CI → squash merge → branch removal, and milestone title/description conventions (see above)
 
 ## Reference frameworks
 
