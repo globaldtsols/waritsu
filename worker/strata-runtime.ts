@@ -39,7 +39,7 @@ import { proposeToolCallLocked, type ProposalResult } from '../src/domain/tool-p
 import { ApiError, audit, hashPayload } from '../src/server/api';
 import { ensureDatabase, workerQuery, withWorkerTransaction, workerPool } from '../src/server/db';
 import { parseStoredSettings, requireStoredTimeoutMs, type StrataEnvSettings } from '../src/server/admin-settings';
-import { resolveStartupApiKey, secretBackendFromEnv } from '../src/server/secret-backend';
+import { resolveStartupAccessClientSecret, resolveStartupApiKey, secretBackendFromEnv } from '../src/server/secret-backend';
 import { assertTestHooksAllowed, enabledHookNames, hookMs, hookValue, testHooksEnabled } from '../src/server/test-hooks';
 import { killSwitchActive } from '../src/server/kill-switch';
 import { enforceBudgetLimits, enforceUsageLimits, processOne } from './process';
@@ -925,6 +925,16 @@ async function main() {
     envSecretRef: process.env.AGENTSTACK_STRATA_API_KEY_SECRET_REF,
     env: process.env,
   });
+  // Issue #159(a): Access クライアント シークレットも同じ秘密値バックエンド規則に従う
+  // （azure-keyvault では平文拒否・シークレット名を Key Vault から解決）。
+  const resolvedAccessClientSecret = await resolveStartupAccessClientSecret({
+    backend: secretBackendFromEnv(process.env),
+    storedSecret: stored.accessClientSecret,
+    storedSecretRef: stored.accessClientSecretRef,
+    envSecret: process.env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET,
+    envSecretRef: process.env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET_REF,
+    env: process.env,
+  });
   const dbSettings: StrataEnvSettings = {
     baseUrl: stored.baseUrl,
     apiKey: resolvedApiKey,
@@ -932,7 +942,8 @@ async function main() {
     model: stored.model,
     timeoutMs: stored.timeoutMs !== undefined ? requireStoredTimeoutMs(stored.timeoutMs) : undefined,
     accessClientId: stored.accessClientId,
-    accessClientSecret: stored.accessClientSecret,
+    accessClientSecret: resolvedAccessClientSecret,
+    accessClientSecretRef: stored.accessClientSecretRef,
   };
   const cfg = runtimeConfig(process.env, dbSettings); // 内部で §8 数式 + §9 フック・ゲート検証（fail-fast）
   if (testHooksEnabled(process.env)) {

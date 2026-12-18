@@ -203,6 +203,94 @@ describe('apiKeySecretRef（Issue #94: Key Vault シークレット名）', () =
   });
 });
 
+describe('accessClientSecretRef（Issue #159(a): Access シークレットの Key Vault 参照）', () => {
+  it('parses and merges per key (DB overrides env)', () => {
+    const stored = parseStoredSettings([{ setting_key: 'strata.access_client_secret_ref', setting_value: 'strata-access-secret' }]);
+    expect(stored.accessClientSecretRef).toBe('strata-access-secret');
+    const merged = mergeStrataSettings(
+      { accessClientSecretRef: 'db-ref' },
+      { accessClientSecretRef: 'env-ref' },
+    );
+    expect(merged.accessClientSecretRef).toBe('db-ref');
+    expect(strataEnvFromProcessEnv({ AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET_REF: ' env-ref ' }).accessClientSecretRef).toBe('env-ref');
+  });
+
+  it('validates accessClientSecretRef against Key Vault naming rules', () => {
+    expect(strataSettingsPatchSchema.safeParse({ accessClientSecretRef: 'bad_name' }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ accessClientSecretRef: '-leading-hyphen' }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ accessClientSecretRef: 'x'.repeat(128) }).success).toBe(false);
+    expect(strataSettingsPatchSchema.safeParse({ accessClientSecretRef: 'strata-access-secret-1' }).success).toBe(true);
+    expect(strataSettingsPatchSchema.safeParse({ accessClientSecretRef: null }).success).toBe(true);
+  });
+
+  it('rejects plaintext accessClientSecret with 422 when backend is azure-keyvault', () => {
+    const kvEnv = { AGENTSTACK_SECRET_BACKEND: 'azure-keyvault' };
+    expect(() => applyStrataSettingsPatch(
+      {}, { accessClientSecret: 'plaintext' }, {}, kvEnv,
+    )).toThrow(ApiError);
+    // シークレット名の保存は許容。db バックエンドでは平文も従来どおり許容。
+    expect(() => applyStrataSettingsPatch(
+      { accessClientId: 'id' }, { accessClientSecretRef: 'strata-access-secret' }, {}, kvEnv,
+    )).not.toThrow();
+    expect(() => applyStrataSettingsPatch(
+      { accessClientId: 'id' }, { accessClientSecret: 'plaintext' }, {}, {},
+    )).not.toThrow();
+  });
+
+  it('blocks other updates while a plaintext access secret row remains in azure-keyvault mode', () => {
+    const kvEnv = { AGENTSTACK_SECRET_BACKEND: 'azure-keyvault' };
+    expect(() => applyStrataSettingsPatch(
+      { accessClientSecret: 'plaintext-row' }, { model: 'gpt-x' }, {}, kvEnv,
+    )).toThrow(ApiError);
+    // 平文行の削除（accessClientSecret: null）は許可。
+    expect(() => applyStrataSettingsPatch(
+      { accessClientSecret: 'plaintext-row' }, { accessClientSecret: null }, {}, kvEnv,
+    )).not.toThrow();
+  });
+
+  it('treats the ref as the secret presence for the Access pair rule in azure-keyvault mode', () => {
+    const kvEnv = { AGENTSTACK_SECRET_BACKEND: 'azure-keyvault' };
+    // ID + 参照（平文なし）は成立。
+    expect(() => applyStrataSettingsPatch(
+      {}, { accessClientId: 'id', accessClientSecretRef: 'ref' }, {}, kvEnv,
+    )).not.toThrow();
+    // ID のみ（秘密の所在なし）は fail-closed。
+    expect(() => applyStrataSettingsPatch(
+      {}, { accessClientId: 'id' }, {}, kvEnv,
+    )).toThrow(ApiError);
+    // 参照のみ（ID なし）も fail-closed。
+    expect(() => applyStrataSettingsPatch(
+      {}, { accessClientSecretRef: 'ref' }, {}, kvEnv,
+    )).toThrow(ApiError);
+  });
+
+  it('does not count the ref as secret presence in db mode (ref is unused there)', () => {
+    // db モードでは実体は平文（stored ?? env）。参照だけではペア incomplete。
+    expect(() => applyStrataSettingsPatch(
+      {}, { accessClientId: 'id', accessClientSecretRef: 'ref' }, {}, {},
+    )).toThrow(ApiError);
+  });
+
+  it('reports the ref in status and counts it as configured in azure-keyvault mode', () => {
+    const status = describeStrataSettings(
+      { accessClientId: 'id', accessClientSecretRef: 'strata-access-secret' },
+      {},
+      { AGENTSTACK_SECRET_BACKEND: 'azure-keyvault' },
+    );
+    expect(status.accessClientSecretRef).toBe('strata-access-secret');
+    expect(status.fields.accessClientSecretRef).toEqual({ configured: true, source: 'database' });
+    expect(status.accessClientConfigured).toBe(true);
+    expect(status.accessClientPartial).toBe(false);
+    // db モードでは参照のみを「設定済み」と数えない。
+    const dbStatus = describeStrataSettings(
+      { accessClientId: 'id', accessClientSecretRef: 'strata-access-secret' },
+      {},
+    );
+    expect(dbStatus.accessClientConfigured).toBe(false);
+    expect(dbStatus.accessClientPartial).toBe(true);
+  });
+});
+
 describe('strataTimeoutUpperBoundMs / §8-4 制約（レビュー指摘対応）', () => {
   it('defaults to floor((150000-30000)/4)=30000 with the default attempt deadline', () => {
     expect(strataTimeoutUpperBoundMs({})).toBe(30_000);

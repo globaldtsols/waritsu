@@ -1,7 +1,13 @@
 // Issue #94（PO 決定 2026-12-06）: 秘密値バックエンド（db / azure-keyvault）の単体テスト。
 // 実 Key Vault には接続しない（provider は fake を注入）。
 import { describe, expect, it } from 'vitest';
-import { resolveStartupApiKey, secretBackendFromEnv, type SecretProvider, type SecretProviderFactory } from './secret-backend';
+import {
+  resolveStartupAccessClientSecret,
+  resolveStartupApiKey,
+  secretBackendFromEnv,
+  type SecretProvider,
+  type SecretProviderFactory,
+} from './secret-backend';
 
 describe('secretBackendFromEnv', () => {
   it('defaults to db for unset, empty, and db', () => {
@@ -82,6 +88,70 @@ describe('resolveStartupApiKey（azure-keyvault バックエンド・fail-closed
       getSecret: async () => { throw new Error('403 Forbidden'); },
     });
     await expect(resolveStartupApiKey({
+      backend: 'azure-keyvault', storedSecretRef: 'ref', env: {}, providerFactory: factory,
+    })).rejects.toThrow('403 Forbidden');
+  });
+});
+
+describe('resolveStartupAccessClientSecret（Issue #159(a): db バックエンドは従来動作）', () => {
+  it('prefers stored plaintext and falls back to env; unset returns undefined', async () => {
+    await expect(resolveStartupAccessClientSecret({
+      backend: 'db', storedSecret: 'stored', envSecret: 'env',
+      env: {}, providerFactory: fakeFactory,
+    })).resolves.toBe('stored');
+    await expect(resolveStartupAccessClientSecret({
+      backend: 'db', envSecret: 'env', env: {}, providerFactory: fakeFactory,
+    })).resolves.toBe('env');
+    // Access クライアントは任意設定: 未設定なら undefined（pair ルールは呼び出し元）。
+    await expect(resolveStartupAccessClientSecret({
+      backend: 'db', env: {}, providerFactory: fakeFactory,
+    })).resolves.toBeUndefined();
+  });
+});
+
+describe('resolveStartupAccessClientSecret（azure-keyvault バックエンド・fail-closed）', () => {
+  it('rejects plaintext stored secret (秘密値は DB に入れない)', async () => {
+    await expect(resolveStartupAccessClientSecret({
+      backend: 'azure-keyvault', storedSecret: 'plaintext', storedSecretRef: 'ref',
+      env: {}, providerFactory: fakeFactory,
+    })).rejects.toThrow(/平文の Access クライアント シークレットをadmin_settings/);
+  });
+
+  it('rejects plaintext env secret', async () => {
+    await expect(resolveStartupAccessClientSecret({
+      backend: 'azure-keyvault', envSecret: 'plaintext', storedSecretRef: 'ref',
+      env: {}, providerFactory: fakeFactory,
+    })).rejects.toThrow(/平文の Access クライアント シークレットをAGENTSTACK_STRATA_ACCESS_CLIENT_SECRET/);
+  });
+
+  it('returns undefined when neither secret nor ref is set (optional pair)', async () => {
+    // API キーと異なり Access クライアントは任意なので、未設定は例外にしない。
+    await expect(resolveStartupAccessClientSecret({
+      backend: 'azure-keyvault', env: {}, providerFactory: fakeFactory,
+    })).resolves.toBeUndefined();
+  });
+
+  it('resolves the secret from the provider by name (stored ref wins over env)', async () => {
+    const seen: string[] = [];
+    const factory: SecretProviderFactory = async () => ({
+      getSecret: async (name) => { seen.push(name); return 'kv-resolved-access-secret'; },
+    });
+    await expect(resolveStartupAccessClientSecret({
+      backend: 'azure-keyvault', storedSecretRef: 'db-ref', envSecretRef: 'env-ref',
+      env: {}, providerFactory: factory,
+    })).resolves.toBe('kv-resolved-access-secret');
+    expect(seen).toEqual(['db-ref']);
+    await expect(resolveStartupAccessClientSecret({
+      backend: 'azure-keyvault', envSecretRef: 'env-ref', env: {}, providerFactory: factory,
+    })).resolves.toBe('kv-resolved-access-secret');
+    expect(seen).toEqual(['db-ref', 'env-ref']);
+  });
+
+  it('propagates provider failures (fail-fast, no plaintext fallback)', async () => {
+    const factory: SecretProviderFactory = async () => ({
+      getSecret: async () => { throw new Error('403 Forbidden'); },
+    });
+    await expect(resolveStartupAccessClientSecret({
       backend: 'azure-keyvault', storedSecretRef: 'ref', env: {}, providerFactory: factory,
     })).rejects.toThrow('403 Forbidden');
   });
