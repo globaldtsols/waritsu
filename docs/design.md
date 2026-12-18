@@ -315,7 +315,7 @@ flowchart LR
 - ステージングと本番は環境を分ける（Container Apps Environment・DB・Key Vault を環境別に）。デプロイ順は CIビルド→ACR push→staging→人間検証（G4 本番運用可否判断・[runbook-rollback.md](runbook-rollback.md)）→production。
 - 公開境界（Q04・ゼロトラスト意識）: ブラウザの到達先は Front Door のみ（**後述の注記どおり本図は Q04 を満たさない。解消構成は #156 で決定**）。PostgreSQL は Private Endpoint のみで公開しない。外部 Provider（Strata 等）への outbound は egress 制御下とし、ブラウザから DB・Provider API への直接接続は発生しない。
 - 認証: 通常経路は Entra ID OIDC（Issue #48・実装済み）。ローカル管理者ログインは IdP 障害時の**緊急ログイン（break-glass・Issue #106）**で、`AGENTSTACK_EMERGENCY_LOGIN_ENABLED` 明示設定時のみ有効（既定 off）。ハッシュ・シークレットは Key Vault から環境変数へ注入し、リポジトリ・イメージ内に置かない。
-- 監視: ワーカー health（`/health`）、kill switch 状態、枠占有・結果不明セッション、使用量台帳の異常をアラート対象とする（具体値は G4 前の人間承認で確定）。
+- 監視: ワーカー health（`/health`。liveness は `/health/live` に分離・Issue #159(f)）、kill switch 状態、枠占有・結果不明セッション、使用量台帳の異常をアラート対象とする（具体値は G4 前の人間承認で確定）。
 - **【注記 2026-12-18・入口の不整合】** 上図の Front Door は利用者→Front Door 間が公開となる。Q04「公開配置不可」と整合するのは Front Door→origin 間のみであり、**この図のままでは Q04 を満たさない**。入口構成は後述の「入口構成」の項および #156 で人間が決定する。公開配置の別承認なしに Front Door 案を実装しない。
 
 #### IaC による環境構築（2026-12-18・提案。実装・クラウド採用・実適用はいずれも未承認）
@@ -380,9 +380,11 @@ infra/
 | 案1: Azure Front Door(+WAF)（現行図） | 利用者→Front Door→internal origin | **不整合**。Private Link が非公開にするのは Front Door→origin 間のみで、利用者→Front Door は公開入口 | 公開配置の別承認が必要 |
 | 案2: 安全側（PjM 推奨・未承認） | 社内 VPN 等→private-only Application Gateway WAF_v2（Network Isolated）→internal Container Apps Environment | 整合（公開入口を持たない） | Application Gateway の Network Isolated と Container Apps の組合せ実動作が**未確認**。証明書発行経路・社内 DNS が未確定 |
 
-**IaC 導入の前提となる本番前アプリ改修（#159・実装未着手）**
+**IaC 導入の前提となる本番前アプリ改修（#159・実装済み・未マージ）**
 
-環境を IaC で構築しても、次のアプリ側の欠落が残ると Q04・HR14・NFR03 を満たさないため、**是正を前提条件とする（未実施・実装は #159 で実施する）**（詳細と該当コード位置は #159 に記録）。適用時期は DR-IAC-08 の段階導入に従い、**staging 適用前に (a)〜(d) を、本番適用前に (a)〜(f) を全て**完了する前提とする（staging で先行検証する項目の細分化は #159 で確定する）。
+環境を IaC で構築しても、次のアプリ側の欠落が残ると Q04・HR14・NFR03 を満たさないため、**是正を前提条件とする（元は未実施・#159 で実施）**（詳細と該当コード位置は #159 に記録）。適用時期は DR-IAC-08 の段階導入に従い、**staging 適用前に (a)〜(d) を、本番適用前に (a)〜(f) を全て**完了する前提とする（staging で先行検証する項目の細分化は #159 で確定する）。
+
+**実装状況（2026-12-18）**: (a)〜(f) は Issue #159 の対応枝 `tinaba-overnight-autonomous-dev` で実装・自己検証済み（draft PR・**未マージ**。検証スクリプト: `npm run test:ddl`（(c)）・`npm run test:throttle`（(d)）・`npm run test:runtime:strata`（(e)(f)）ほか）。**未マージのため本書の現行前提は変わらない。本番前ゲートの再評価はマージと実環境検証後に行う。**
 
 - (a) Cloudflare `accessClientSecret` が DB に平文保存でき、DB 値が環境変数より優先される（`src/server/admin-settings.ts`・`src/app/api/v1/admin/settings/strata/route.ts`）。
 - (b) kill switch がプロセス環境変数で、revision 重複時に即時反映されず、`min=max=1` も単一実行保証にならない（`src/server/kill-switch.ts`）。

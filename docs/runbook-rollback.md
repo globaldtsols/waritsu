@@ -31,6 +31,7 @@ docker compose up -d --force-recreate app worker
 1. ワーカー `/health`（上の `docker compose exec worker`）で `running` が `claiming_halted`・`killSwitch: true`（HTTP 503）になること。
 2. 新規セッション起動 API が 503 を返すこと。
 3. 保留中の `commands` / `outbox` が `pending` のまま変化しないこと（`scripts/kill-switch-check.ts` が CI で毎回検証）。
+4. `/health/live`（worker: 3101・driver: 3102）と Web の `/api/health` は kill switch 発動中も **常に 200**（`{"status":"live"}`・Issue #159(f)）。「プロセス生存」と「claim 停止」を分離して判定する。Container Apps は exec probe 非対応のため、liveness にはこれらを使い、停止状態の判定は `/health`（503）と kill switch 状態で行う。
 
 ### 503 応答の切り分け（2026-12-07 追記・#85）
 
@@ -79,6 +80,7 @@ docker compose up -d --force-recreate app worker
 ## 5. ロールバック後検証チェックリスト
 
 - [ ] ワーカー `/health`（`docker compose exec worker` 経由）が期待状態（キルスイッチ解除済みなら `running: true`・`killSwitch: false`）
+- [ ] `/health/live` が 200（プロセス生存・kill switch 発動中も 200 のまま）で、`/health` の状態（503＝キルスイッチ発動中）と整合
 - [ ] 保留コマンドが再処理され `delivered_observed` になる
 - [ ] ダッシュボードのセッション一覧が正常表示
 - [ ] 人間承認・回答 API が応答する
@@ -117,6 +119,9 @@ npm run worker:strata
 - driver の `/health`（既定 127.0.0.1:3102、`STRATA_HEALTH_PORT`）と mock worker の `/health`
   （既定 127.0.0.1:3101、`WORKER_HEALTH_PORT`）は kill switch 発動中は **503** を返す
   （プロセス存活と claim 停止を監視区別できる。worker 503 はエスカレーションエンジニア・レビュー指摘で対称化、drill S6c）。
+  別枠で同ポートの `/health/live` は kill switch 発動中も常に 200（liveness・Issue #159(f)）。
+  待ち受けアドレスは `AGENTSTACK_HEALTH_BIND_ADDRESS`（既定 127.0.0.1）で Container Apps の
+  probe 向けに `0.0.0.0` へ変更できる。Web 側の liveness は `/api/health`。
 
 ### driver / ワーカーの停止と監視
 
