@@ -729,7 +729,7 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 | DR-IAC-03 | 入口構成 | Front Door 案は Q04 と不整合。安全側代替案（private-only Application Gateway WAF_v2＋internal ACA environment）を提示 | **人間承認待ち（#156）** |
 | DR-IAC-04 | シークレット注入 | 環境別 Key Vault＋用途別 Managed Identity（app／worker／gateway／CI-CD 分離）。IaC には参照のみ | 提案（#158） |
 | DR-IAC-05 | 検証ゲート | 静的検証→PR CI（未信頼 PR にクラウド資格情報を渡さない）→What-If→人間承認→適用。What-If 詳細を公開経路に出さない | 提案（#157・実装待ち） |
-| DR-IAC-06 | #126 の整理とマイルストーン | #126 を IaC umbrella として残し、IaC 以外のスコープ（Registry・CD・リリース自動化）を #163 へ切り出し。新規マイルストーン「G4 前提: 環境構築（IaC）」を作成。#126 はクローズしない | PjM 実施済み（一任範囲・**追認待ち**） |
+| DR-IAC-06 | #126 の整理とマイルストーン | #126 を IaC umbrella として残し、IaC 以外のスコープ（Registry・CD・リリース自動化）を #163 へ切り出し。新規マイルストーン「G4 前提: 環境構築（IaC）」を作成。#126 はクローズしない | **承認済み（2026-12-18・集約 Issue #154 の承認記録コメント）**。実施済み |
 | DR-IAC-07 | リポジトリ配置とクラウド非依存性 | `infra/`（contracts／modules／layers／environments）。非依存性は provider 切替ではなく契約で確保。イメージは一度のビルドで同一 digest を昇格 | 提案（#157） |
 | DR-IAC-08 | 段階導入 | Phase 0〜5。staging と production は別レイヤとして分離し、**staging のみ先行適用**する。本番適用は別途人間の明示承認を要する | 提案（計画のみ記録） |
 
