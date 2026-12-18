@@ -39,6 +39,7 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
     decide: (await import('../src/app/api/v1/interactions/[id]/decisions/route')).POST,
     usageGet: (await import('../src/app/api/v1/usage/route')).GET,
     dashboardGet: (await import('../src/app/api/v1/dashboard/route')).GET,
+    budgetAdminGet: (await import('../src/app/api/v1/admin/settings/budget/route')).GET,
   };
   const one = async (text: string, values?: unknown[]) => (await query(text, values)).rows[0];
   const drain = async () => { while (await processOne()) { /* run until idle */ } };
@@ -247,6 +248,22 @@ async function run(query: (text: string, values?: unknown[]) => Promise<{ rows: 
   );
   assert.equal(await enforceBudgetLimits(), 0, '前月の記録のみでは強制しない（UTC 暦月窓）');
   assert.equal(await enforceBudgetLimits(), 0, 'cost_jpy 記録が無い場合は強制しない（HR14-05）');
+  // 予算管理ルートの HTTP レベル検証（#118 繰り越し・QA 指摘）。
+  // 承認者は MOCK_AUTH_ENABLED=true のフォールバック解決に依存する
+  // （workflow-check.ts の TTL ルート検証と同じ前提。mock auth を切った環境では 401）。
+  // recordCount は「当月の cost 記録が 0 件」と「記録済みで 0 円」を区別する値（HR14-05）。
+  const budgetGet = await routes.budgetAdminGet(new Request('http://localhost/api/v1/admin/settings/budget'));
+  assert.equal(budgetGet.status, 200, `GET /admin/settings/budget は 200（実際は ${budgetGet.status}）`);
+  const budgetBody = await budgetGet.json();
+  assert.equal(budgetBody.settings.source, 'default', 'GET は DB 未設定時に source=default を返す');
+  assert.equal(budgetBody.settings.limitJpy, 100_000, 'GET は既定 100,000 円を返す');
+  assert.equal(budgetBody.usage.recordCount, 0, '当月の cost_jpy 記録は 0 件（前月の記録は UTC 暦月窓で除外）');
+  assert.equal(budgetBody.usage.usedJpy, 0, '当月の記録が無い間は無計測として 0 円');
+  assert.equal(
+    (await one("SELECT COUNT(*)::int AS n FROM audit_events WHERE action LIKE 'admin_budget%'")).n,
+    0,
+    'GET は読み取り専用で監査行を残さない',
+  );
   await query(
     `INSERT INTO usage_records (session_id, metric, quantity, source, evidence)
      VALUES ('session-pm', 'cost_jpy', 100_001, 'worker', '{"provider":"mock"}'::jsonb)`,

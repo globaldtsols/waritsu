@@ -25,7 +25,9 @@ export async function GET(request: Request) {
     const result = await withTransaction(async (client) => {
       const setting = await client.query('SELECT setting_value FROM admin_settings WHERE setting_key = $1', [BUDGET_SETTING_KEY]);
       const usage = await client.query(
-        `SELECT COALESCE(SUM(quantity), 0)::numeric AS used_jpy
+        // 記録件数も返す（#118 繰り越し）: 合計が 0 円のとき「未計測」と「本当に未使用」を
+        // 管理画面上で区別できるようにする（HR14-05: 未取得を 0 と扱わない）。
+        `SELECT COALESCE(SUM(quantity), 0)::numeric AS used_jpy, COUNT(*)::int AS record_count
          FROM usage_records
          WHERE metric = 'cost_jpy'
            AND occurred_at >= date_trunc('month', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
@@ -33,7 +35,7 @@ export async function GET(request: Request) {
       );
       return {
         settings: describeBudgetSettings(setting.rowCount ? String(setting.rows[0].setting_value) : undefined),
-        usage: { usedJpy: Number(usage.rows[0].used_jpy) },
+        usage: { usedJpy: Number(usage.rows[0].used_jpy), recordCount: Number(usage.rows[0].record_count) },
       };
     });
     return NextResponse.json(result);

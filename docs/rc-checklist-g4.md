@@ -38,18 +38,21 @@
 
 **トリアージ結果（2026-12-07・Issue #118・PO 指示はトリアージ＋文書対応）**: 5 項目中、Architect・Escalation の 2 項目は文書対応／既存文書での充足確認で対応済み（§3 表の扱い列参照）。（「管理者ロール」定義を §4 に明文化。）残る 3 項目（PSE・CTO・QA）は G4 再検討（#117）まで保留。コード変更を伴う 2 副項目（管理画面 GET の records 件数表示・ApiError レイヤリング）は次期イテレーションへ繰り越し（個別起票は G4 判断時に要否を再評価）。
 
+**再確認（2026-12-17・#118・夜間自律バッチ）**: 繰り越し 5 項目を 1 項目ずつ実装・テストと突き合わせて再判定した。判定は **① records 件数表示＝対応済み**（非破壊の追加フィールドのみで実施。2026-12-07 の「次期 UI イテレーションで一括」は、UI 側の変更が既存 E2E（`scripts/e2e.ts` は予算パネルを参照しない）と公開 API 契約を壊さない追加のみで完結するため前倒しした。判断記録は Decision **NJD-001**・Issue #118）、**② ApiError レイヤリング＝変更不要**（`src/server/api.ts` の `errorResponse()` が既に単一の変換口）、**③ QA 2 副項目＝①は対応済み・`responding` dedup は繰り越し時点で既に検証済み**（記述の事実誤り。commit `417e74a`・2026-11-26）、**④ PSE＝保留維持**（§4「計測前提」に再レビュー条件を明記）、**⑤ CTO＝保留維持**（G4 で再検討）である。
+
 | 担当 | 内容 | 扱い |
 |---|---|---|
 | PSE | ワークスペース-Level 超過（解放済み session 由来のコスト）は予算強制の候補外 | **保留（#118 トリアージ 2026-12-07）**: プロバイダ単価の計測接続（HR14-05・§4 計測前提）に依存するため接続前に実施不可。G4（#117）で再レビュー |
-| Architect | runbook 注記・管理画面 GET の records 件数表示・ApiError のレイヤリング・「管理者ロール」定義の明文化 | **#118 トリアージ（2026-12-07）**: runbook 注記→§4 運用 notes で充足確認、管理者ロール定義→**対応済み（§4 参照）**。records 件数表示・ApiError レイヤリング→コード変更のため保留（G4 再検討・次期 UI イテレーションで一括） |
+| Architect | runbook 注記・管理画面 GET の records 件数表示・ApiError のレイヤリング・「管理者ロール」定義の明文化 | **#118 トリアージ（2026-12-07）**: runbook 注記→§4 運用 notes で充足確認、管理者ロール定義→**対応済み（§4 参照）**。records 件数表示・ApiError レイヤリング→コード変更のため保留（G4 再検討・次期 UI イテレーションで一括）。→ **2026-12-17 再確認（#118）**: 4 副項目すべて**対応済み**。records 件数表示→`GET /api/v1/admin/settings/budget` の `usage.recordCount`（追加フィールドのみで後方互換）と管理画面の件数表示で充足（§4 運用 notes 参照）。ApiError レイヤリング→`src/server/api.ts` の `errorResponse()` が例外→HTTP の単一の変換口として既に集中実装済み（#14/#16）。変更なし |
 | CTO | 破損設定行の fail-open 降格挙動 | **保留（#118 トリアージ 2026-12-07）**: 既存 `requireStoredTimeoutMs` と同一方針を維持し G4 で再検討。補足: #116（TTL 管理 UI・2026-12-07 実装）で TTL オーバーライドの破損行は worker 起動時＋消費経路 fail-fast を採用し、方針は収束方向 |
 | Escalation | 警告期限切れ時の運用 notes・kill switch 経路の文書化 | **既存文書で充足（#118 トリアージ 2026-12-07）**: kill switch 経路→[runbook-rollback.md](runbook-rollback.md) §1（キルスイッチ）＋§6（Strata live driver 運用・監視）における監視との区別（TCP 接続不能＝プロセス停止／HTTP 503＝kill switch 発動）、警告期限切れ時の運用 notes→§4「予算警告は永続除外」（解除は人間の allow 判断または運用による session 解除操作） |
-| QA | `responding` 状態の dedup 未テスト・予算 API ルートの HTTP レベル統合テスト未実施 | **保留（#118 トリアージ 2026-12-07）**: 既存 strata ルートと同一方針（机上・スクリプト検証で担保）を維持し G4 で再検討。HTTP レベル統合テストが必要と判断された場合のみ個別起票 |
+| QA | `responding` 状態の dedup 未テスト・予算 API ルートの HTTP レベル統合テスト未実施 | **保留（#118 トリアージ 2026-12-07）**: 既存 strata ルートと同一方針（机上・スクリプト検証で担保）を維持し G4 で再検討。HTTP レベル統合テストが必要と判断された場合のみ個別起票。→ **2026-12-17 再確認（#118）**: ①`responding` dedup は**繰り越し時点で既に検証済み**——`scripts/interaction-check.ts`（`npm run test:interaction`・CI の Interaction check ステップ）が同時回答の 202/409 排他・敗者側メッセージ・command 一件化・`responding` 遷移・同時判断の排他・冪等再実行・鍵再利用/他 request 共有時の 409（生 PG エラーの漏出不含）を検証（導入: commit `417e74a`・2026-11-26、本トリアージより過去）。繰り越し記述は事実と不一致だった。予算再警告の dedup も `scripts/usage-check.ts` で担保済み。②予算 API ルートは**対応済み**——`src/app/api/v1/admin/settings/budget/route.test.ts`（403/401・DB 非依存）と `scripts/usage-check.ts` §7 の HTTP レベル検証（`recordCount` 含む）を追加 |
 
 ## 4. 運用 notes（G4 判断・運用開始時の留意点）
 
 - **予算警告は永続除外**: `request-budget-month-*` 警告が open/responding の間、および deny 後の blocked 中は、判断系以外の command を claim しない（自動進行復帰の防止）。解除は人間の allow 判断または運用による session 解除操作が必要。
-- **計測前提（HR14-05）**: 当月の `cost_jpy` 記録が 0 件の間、「予算内」とは扱わない（強制しない）。プロバイダ単価の計測接続時にこの方針の再レビューが必要。
+- **計測前提（HR14-05）**: 当月の `cost_jpy` 記録が 0 件の間、「予算内」とは扱わない（強制しない）。プロバイダ単価の計測接続時にこの方針の再レビューが必要。0 件か否かは `GET /api/v1/admin/settings/budget` の `usage.recordCount`（当月 UTC 暦月の `cost_jpy` 記録件数）と管理画面の表示で確認できる（2026-12-17 追加・#118）。
+- **ワークスペース-Level 超過の扱い（#118 トリアージ 2026-12-07・2026-12-17 再確認）**: 解放済み session 由来のコスト（PSE 項目）は現行の予算強制の候補外である。`enforceBudgetLimits` は `usage_records` の当月合計と予算上限の比較のみを行い、session の解放状態は参照しない。これを **プロバイダ単価の計測源（HR14-05 の計測前提）への接続を再レビュー条件**とする——単価源が接続され `cost_jpy` 記録が実測値になる時点で、解放済み session のコストが-workspace 集計に混入する経路と、それを予算判定に含める是否を併せて再評価する（G4・#117）。接続前の実装は行わない。
 - **設定の厳格検証**: `admin_settings` の予算上限は `/^\d+$/` 整数のみ受け入れる。DB 直編集の破損行は worker 起動時に fail-fast する。
 - **秘密値の保管**: `admin_settings` の秘密値（API キー・Access サービス トークン）は現行 DB 平文保持。2026-12-06 PO 決定によりシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等・ローカル Compose は DB 許容）への移行を確定済み（Azure Key Vault 対応は PR #109 で実装マージ・実環境検証 2026-12-18 完了・Issue #94 クローズ済み。決定記録は Issue #94 コメント 7453917451）。
 - **予算上限の変更**: 管理画面（approver ロール）から変更でき、変更は監査イベントとして記録される。
