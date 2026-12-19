@@ -8,8 +8,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AUDIT_FINDING_LABELS,
+  JOBS_PAGE_SIZE,
+  MAX_JOBS_PAGES,
   REQUIRED_JOB_NAMES,
   auditRunJobs,
+  collectRunJobs,
   formatAuditSummary,
   parseAuditArgs,
   type AuditJobInfo,
@@ -134,6 +137,74 @@ describe('auditRunJobs', () => {
   });
 });
 
+describe('collectRunJobs（全ページ取得）', () => {
+  function fullPage(count: number, offset = 0): AuditJobInfo[] {
+    return Array.from({ length: count }, (_, i) =>
+      completed(`job-${offset + i}`, 'success'),
+    );
+  }
+
+  it('100 job を超える複数ページをすべて取得する', () => {
+    const pages = [fullPage(JOBS_PAGE_SIZE), fullPage(JOBS_PAGE_SIZE, 100), fullPage(5, 200)];
+    const fetched: number[] = [];
+    const jobs = collectRunJobs((page) => {
+      fetched.push(page);
+      return { jobs: pages[page - 1] ?? [] };
+    });
+    expect(jobs.length).toBe(205);
+    expect(fetched).toEqual([1, 2, 3]);
+    expect(jobs[204]?.name).toBe('job-204');
+  });
+
+  it('1 ページに収まる場合は次のページを取得しない', () => {
+    let calls = 0;
+    const jobs = collectRunJobs(() => {
+      calls += 1;
+      return { jobs: fullPage(3) };
+    });
+    expect(calls).toBe(1);
+    expect(jobs.length).toBe(3);
+  });
+
+  it('空ページは取得終了として扱う', () => {
+    let calls = 0;
+    const jobs = collectRunJobs((page) => {
+      calls += 1;
+      return page === 1 ? { jobs: fullPage(JOBS_PAGE_SIZE) } : { jobs: [] };
+    });
+    expect(calls).toBe(2);
+    expect(jobs.length).toBe(JOBS_PAGE_SIZE);
+  });
+
+  it('jobs フィールド欠落は空ページとして扱う', () => {
+    const jobs = collectRunJobs(() => ({}));
+    expect(jobs).toEqual([]);
+  });
+
+  it('API エラーは伝播する（黙って部分結果で合格にしない）', () => {
+    expect(() =>
+      collectRunJobs(() => {
+        throw new Error('API 500');
+      }),
+    ).toThrow(/API 500/);
+  });
+
+  it('ページ数ガード超過は安全側に失敗する（無限ループ・黙って打ち切り防止）', () => {
+    let calls = 0;
+    expect(() =>
+      collectRunJobs(
+        () => {
+          calls += 1;
+          return { jobs: fullPage(JOBS_PAGE_SIZE) };
+        },
+        3,
+      ),
+    ).toThrow(/ページ数ガード/);
+    expect(calls).toBe(3);
+    expect(MAX_JOBS_PAGES).toBeGreaterThan(1);
+  });
+});
+
 describe('parseAuditArgs', () => {
   it('run-id・repo・許容指定を読み取る', () => {
     const opts = parseAuditArgs(
@@ -186,7 +257,6 @@ describe('formatAuditSummary', () => {
   it('不合格時は検出した理由とジョブ別判定を表す', () => {
     const decision = auditRunJobs(jobs, { allowSkipped: false });
     const md = formatAuditSummary({
-      repo: 'owner/repo',
       runId: 50347961667,
       event: 'pull_request',
       headSha: 'db32197eb838165e08ba48c4091cdec3567a0d3f',
@@ -205,7 +275,6 @@ describe('formatAuditSummary', () => {
   it('許容時は理由と「許容」をサマリーに残す（skip の黙認を防ぐ）', () => {
     const decision = auditRunJobs(jobs, { allowSkipped: true });
     const md = formatAuditSummary({
-      repo: 'owner/repo',
       runId: 1,
       event: 'workflow_dispatch',
       headSha: 'abc1234',
@@ -221,7 +290,6 @@ describe('formatAuditSummary', () => {
   it('ジョブが未実行のときは not-found と表記する', () => {
     const decision = auditRunJobs([], { allowSkipped: false });
     const md = formatAuditSummary({
-      repo: 'owner/repo',
       runId: 2,
       event: null,
       headSha: null,

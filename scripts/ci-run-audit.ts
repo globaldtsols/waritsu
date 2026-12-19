@@ -139,7 +139,6 @@ export function auditRunJobs(
 }
 
 export interface AuditSummaryInput {
-  repo: string;
   runId: number;
   event: string | null;
   headSha: string | null;
@@ -230,13 +229,40 @@ function fetchRunMeta(repo: string, runId: number): RunMeta {
   }
 }
 
+/** ジョブ一覧取得の 1 ページサイズとページ数上限ガード（API 異常時の無限ループ防止）。 */
+export const JOBS_PAGE_SIZE = 100;
+export const MAX_JOBS_PAGES = 20;
+
+/**
+ * ラン内のジョブ一覧を全ページ取得する（ Jobs が 100 を超える実行での
+ * 取りこぼし防止）。上限ガード超過は安全側に失敗する（黙って打ち切らない）。
+ */
+export function collectRunJobs(
+  fetchPage: (page: number) => { jobs?: AuditJobInfo[] },
+  maxPages: number = MAX_JOBS_PAGES,
+): AuditJobInfo[] {
+  const all: AuditJobInfo[] = [];
+  for (let page = 1; ; page++) {
+    if (page > maxPages) {
+      throw new Error(
+        `ジョブ一覧の取得でページ数ガード（${maxPages} ページ）に達したため安全側に失敗します（API 応答が異常の可能性）。`,
+      );
+    }
+    const jobs = fetchPage(page).jobs ?? [];
+    all.push(...jobs);
+    // 満杯でないページ（= 最終ページまたは空ページ）で終了する。
+    if (jobs.length < JOBS_PAGE_SIZE) return all;
+  }
+}
+
 /** ラン内のジョブ状態。再実行済みジョブは最新の実行のみ取る（filter=latest）。 */
 function fetchRunJobs(repo: string, runId: number): AuditJobInfo[] {
-  const out = ghJson<{ jobs: AuditJobInfo[] }>([
-    'api',
-    `repos/${repo}/actions/runs/${runId}/jobs?per_page=100&filter=latest`,
-  ]);
-  return out.jobs;
+  return collectRunJobs((page) =>
+    ghJson<{ jobs: AuditJobInfo[] }>([
+      'api',
+      `repos/${repo}/actions/runs/${runId}/jobs?per_page=${JOBS_PAGE_SIZE}&page=${page}&filter=latest`,
+    ]),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -328,7 +354,6 @@ function runAudit(opts: AuditCliOptions): void {
   }
   appendSummary(
     formatAuditSummary({
-      repo: opts.repo,
       runId: opts.runId,
       event: meta.event,
       headSha: meta.headSha,
