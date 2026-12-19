@@ -40,6 +40,7 @@ import { ApiError, audit, hashPayload } from '../src/server/api';
 import { ensureDatabase, workerQuery, withWorkerTransaction, workerPool } from '../src/server/db';
 import { parseStoredSettings, requireStoredTimeoutMs, type StrataEnvSettings } from '../src/server/admin-settings';
 import { resolveStartupAccessClientSecret, resolveStartupApiKey, secretBackendFromEnv } from '../src/server/secret-backend';
+import { ensureAuthSecrets } from '../src/server/auth-secrets';
 import { assertTestHooksAllowed, enabledHookNames, hookMs, hookValue, testHooksEnabled } from '../src/server/test-hooks';
 import { killSwitchHalted } from '../src/server/kill-switch';
 import { enforceBudgetLimits, enforceUsageLimits, processOne } from './process';
@@ -911,6 +912,10 @@ export async function enforceTurnLimit(cfg: RuntimeConfig): Promise<number> {
 }
 
 async function main() {
+  // Issue #158: 認証4変数の Key Vault 解決（azure-keyvault モードのみ・fail-fast）。
+  // 解決値は auth.ts の同期 accessor が読むキャッシュに入る。
+  // db モードでは何もしない（従来どおり env 平文を使う）。
+  await ensureAuthSecrets();
   await ensureDatabase();
   // Issue #94: 起動時に DB 管理設定（admin_settings）を一度だけ読み、env を上書きする。
   // 読み書きの同期はしない（変更反映は driver 再起動時）。読み取り失敗は起動を止める。
