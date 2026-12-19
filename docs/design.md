@@ -727,8 +727,8 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 | ID | 論点 | PjM 推奨／判断 | 状態 |
 |---|---|---|---|
 | DR-IAC-01 | 要件の配置 | 既存 NFR06 を主分類＋一意ID（NFR01-IaC-01／02・NFR03-IaC-01・NFR05-IaC-01・NFR06-IaC-01〜03）。新規 NFR08 は立てない | **承認済み（2026-12-18・配置の選択肢のみ）**。依頼者の回答と範囲外事項の正本は集約 Issue [#154](https://github.com/globaldtsols/waritsu/issues/154) の承認記録コメント（`#issuecomment-7831966788`）。**要件ベースライン v1.4 全体の承認は別途・未受領** |
-| DR-IAC-02 | クラウド採用と IaC ツール | Azure は Bicep 推奨。state 運用不要・Azure 新 API 直接指定・少人数運用負荷が低い。非依存性は契約（`infra/contracts/`）で確保。Terraform／OpenTofu を再評価する条件（§5 の比較表に列挙: ①複数クラウドの同時運用が具体化する ②Azure 固有機能に依存しない移転要件が生じる ③NFR06-IaC-01 の Bicep 定期検査コストが Terraform の drift 検出を上回る）も併記し、いずれかが生じたら再評価する | **CTO 承認待ち（#155）** |
-| DR-IAC-03 | 入口構成 | Front Door 案は Q04 と不整合。安全側代替案（private-only Application Gateway WAF_v2＋internal ACA environment）を提示 | **人間承認待ち（#156）** |
+| DR-IAC-02 | クラウド採用と IaC ツール | Azure は Bicep 推奨。state 運用不要・Azure 新 API 直接指定・少人数運用負荷が低い。非依存性は契約（`infra/contracts/`）で確保。Terraform／OpenTofu を再評価する条件（§5 の比較表に列挙: ①複数クラウドの同時運用が具体化する ②Azure 固有機能に依存しない移転要件が生じる ③NFR06-IaC-01 の Bicep 定期検査コストが Terraform の drift 検出を上回る）も併記し、いずれかが生じたら再評価する | **承認済み（2026-12-19・Q2=A: クラウド=Microsoft Azure、IaC ツール=Bicep。承認記録は集約 Issue #154 のコメント）**。旧状態「CTO 承認待ち（#155）」から追随（判断内容列は原文のまま） |
+| DR-IAC-03 | 入口構成 | Front Door 案は Q04 と不整合。安全側代替案（private-only Application Gateway WAF_v2＋internal ACA environment）を提示 | **条件付き承認（2026-12-19・Q3=C: Front Door 案は不採用（Q04「公開配置不可」と矛盾）。安全側代替案＝private-only Application Gateway WAF_v2＋内部ロードバランサで差し替え）。承認記録は集約 Issue #154 のコメント**。旧状態「人間承認待ち（#156）」から追随（判断内容列は原文のまま） |
 | DR-IAC-04 | シークレット注入 | 環境別 Key Vault＋用途別 Managed Identity（app／worker／gateway／CI-CD 分離）。IaC には参照のみ | 提案（#158） |
 | DR-IAC-05 | 検証ゲート | 静的検証→PR CI（未信頼 PR にクラウド資格情報を渡さない）→What-If→人間承認→適用。What-If 詳細を公開経路に出さない | 提案（#157・実装待ち） |
 | DR-IAC-06 | #126 の整理とマイルストーン | #126 を IaC umbrella として残し、IaC 以外のスコープ（Registry・CD・リリース自動化）を #163 へ切り出し。新規マイルストーン「G4 前提: 環境構築（IaC）」を作成。#126 はクローズしない | **承認済み（2026-12-18・集約 Issue #154 の承認記録コメント）**。実施済み。**後続の整理でマイルストーン名は「2. G4 前提: 本番環境構築（IaC）」へ変更**（判断内容列は当時の名前の逐語のまま残す） |
