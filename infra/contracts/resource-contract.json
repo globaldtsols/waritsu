@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "_comment": "リソース命名・イメージ参照・公開境界の単一正本契約 (docs/design.md §5 / #157)。実シークレット値・接続文字列・Azure 資格情報を一切含めない。",
+  "naming": {
+    "pattern": "<product>-<env>-<resource>",
+    "product": "waritsu",
+    "environments": ["staging", "production"],
+    "rules": {
+      "allowedCharacters": "小文字英数字とハイフンのみ",
+      "maxGeneralLength": 63,
+      "keyVaultMaxLength": 24,
+      "enforcedBy": "infra/modules/naming.bicep（長さ・環境）と scripts/iac-check.ts（文字種・契約整合）"
+    }
+  },
+  "image": {
+    "promotion": "digest",
+    "_comment": "コンテナイメージは tag 参照ではなく digest 昇格方式。registry からの pull は @sha256 digest を必須とする（design.md §5 イメージ digest 昇格）。環境の main.json の containerImage は ghcr.io/globaldtsols/waritsu@sha256:<digest> 形式のプレースホルダ。",
+    "registry": "ghcr.io",
+    "repository": "globaldtsols/waritsu"
+  },
+  "noPublicResources": {
+    "_comment": "Q3=C (#154) / Q04「公開配置不可」準拠。以下のリソース型・設定を infra/ に存在させてはならない（scripts/iac-check.ts が静的検出する）。",
+    "forbidden": [
+      "Microsoft.Network/publicIPAddresses",
+      "Microsoft.Cdn",
+      "Microsoft.Network/frontDoors",
+      "App 環境の ingress external: true",
+      "PostgreSQL Flexible Server の publicNetworkAccess: Enabled",
+      "ACA environment の internal: false"
+    ],
+    "required": [
+      "Application Gateway は private-only frontend（publicIPaddress を参照しない）",
+      "ACA environment は internal: true",
+      "DB は private endpoint 経由のみ"
+    ]
+  },
+  "verification": {
+    "static": "npm run test:iac（scripts/iac-check.ts）。bicep build の構文・型検証 + 本契約との整合 + 平文シークレット検出 + 公開エンドポイント検出。",
+    "forbiddenWithoutApproval": [
+      "az deployment / az deployment what-if の実実行",
+      "Azure への実アクセス・リソース作成"
+    ],
+    "note": "What-If は #159（実環境検証）で人間の承認後に実施する。"
+  }
+}

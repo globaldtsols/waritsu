@@ -195,6 +195,12 @@ jobs:
       - name: Workflow check
         run: npm run test:workflow
 
+      # Issue #157: infra/ の静的検証（Bicep 構文・型検証 + 命名規約 + 契約整合 +
+      # 平文シークレット・公開エンドポイント検出）。DB 不要。
+      # bicep CLI がrunnerに無い場合はフォールバックモードで残りの静的チェックのみ実施する。
+      - name: IaC static check
+        run: npm run test:iac
+
       # .github/skills/ と共有スキル文書の整合チェック（DB 不要）。
       - name: Skills check
         run: npm run test:skills

@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "_comment": "アプリ側と IaC 側の単一正本契約 (docs/design.md §5 / #157)。環境変数名・シークレット名・イメージ参照方式・環境分離境界を定義する。実シークレット値は一切含めない（NFR05-IaC-01）。sourceOfTruth は apps 側の環境変数読込実装（src/ 配下）を指す。",
+  "secretBackend": {
+    "description": "秘密値の解決バックエンド。src/server/secret-backend.ts が解釈する。",
+    "variables": {
+      "AGENTSTACK_SECRET_BACKEND": {
+        "allowedValues": ["db", "azure-keyvault"],
+        "description": "db=既存の DB 内設定（現行運用）。azure-keyvault=#158 で追加予定の Key Vault 解決経路。"
+      },
+      "AGENTSTACK_KEY_VAULT_URL": {
+        "description": "azure-keyvault モード時の Key Vault URL。#94 で実装済み・実環境検証済み（#159 で staging 検証を継続）。"
+      }
+    }
+  },
+  "nonSecret": {
+    "_comment": "秘密でない環境変数。値の正本はデプロイ設定（ACA 環境変数）。apps 側の実装を sourceOfTruth とする。",
+    "variables": {
+      "NODE_ENV": { "sourceOfTruth": "Next.js ランタイム" },
+      "AGENTSTACK_STRATA_BASE_URL": { "sourceOfTruth": "src/server/admin-settings.ts" },
+      "AGENTSTACK_STRATA_MODEL": { "sourceOfTruth": "src/server/admin-settings.ts" },
+      "AGENTSTACK_STRATA_ACCESS_CLIENT_ID": { "sourceOfTruth": "src/server/admin-settings.ts" },
+      "AGENTSTACK_OIDC_ISSUER": { "sourceOfTruth": "src/server/oidc.ts" },
+      "AGENTSTACK_OIDC_CLIENT_ID": { "sourceOfTruth": "src/server/oidc.ts" },
+      "AGENTSTACK_TRUSTED_CLIENT_IP_HEADER": { "sourceOfTruth": "src/server/login-throttle.ts" },
+      "AGENTSTACK_HEALTH_BIND_ADDRESS": { "sourceOfTruth": "health ルート" },
+      "AGENTSTACK_KILL_SWITCH": { "sourceOfTruth": "src/server/kill-switch.ts" },
+      "AGENTSTACK_EMERGENCY_LOGIN_ENABLED": { "sourceOfTruth": "src/server/auth.ts" },
+      "AGENTSTACK_OIDC_GROUPS_CLAIM": { "sourceOfTruth": "src/server/oidc.ts" },
+      "AGENTSTACK_OIDC_REDIRECT_URI": { "sourceOfTruth": "src/server/oidc.ts" }
+    }
+  },
+  "secret": {
+    "_comment": "秘密値。実運用では Key Vault 参照（secretRef / Key Vault 経由）で注入する。平文の環境変数直接注入は本番で禁止（NFR01-IaC-02）。keyVaultSecretName は Key Vault 内のシークレット名の正本。*_SECRET_REF はアプリ側が secretRef 解決後に設定する変数名（#158 で導入予定の規約。infra/layers/app.bicep の DATABASE_URL_SECRET_REF と同じ命名方式）。",
+    "variables": {
+      "DATABASE_URL": {
+        "secretRefEnv": "DATABASE_URL_SECRET_REF",
+        "keyVaultSecretName": "database-url",
+        "sourceOfTruth": "src/server/db.ts",
+        "bicepWiring": "infra/layers/app.bicep configuration.secrets + env secretRef"
+      },
+      "AGENTSTACK_ADMIN_USERNAME": {
+        "secretRefEnv": "AGENTSTACK_ADMIN_USERNAME_SECRET_REF",
+        "keyVaultSecretName": "admin-username",
+        "sourceOfTruth": "src/server/auth.ts"
+      },
+      "AGENTSTACK_ADMIN_PASSWORD_HASH": {
+        "secretRefEnv": "AGENTSTACK_ADMIN_PASSWORD_HASH_SECRET_REF",
+        "keyVaultSecretName": "admin-password-hash",
+        "sourceOfTruth": "src/server/auth.ts"
+      },
+      "AGENTSTACK_SESSION_SECRET": {
+        "secretRefEnv": "AGENTSTACK_SESSION_SECRET_SECRET_REF",
+        "keyVaultSecretName": "session-secret",
+        "sourceOfTruth": "src/server/auth.ts"
+      },
+      "AGENTSTACK_ADMIN_TOTP_SECRET": {
+        "secretRefEnv": "AGENTSTACK_ADMIN_TOTP_SECRET_SECRET_REF",
+        "keyVaultSecretName": "admin-totp-secret",
+        "sourceOfTruth": "src/server/auth.ts"
+      },
+      "AGENTSTACK_STRATA_API_KEY": {
+        "secretRefEnv": "AGENTSTACK_STRATA_API_KEY_SECRET_REF",
+        "keyVaultSecretName": "strata-api-key",
+        "sourceOfTruth": "src/server/admin-settings.ts",
+        "bicepWiring": "既存実装（#94）で secretRef を解決済み"
+      },
+      "AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET": {
+        "secretRefEnv": "AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET_SECRET_REF",
+        "keyVaultSecretName": "strata-access-client-secret",
+        "sourceOfTruth": "src/server/admin-settings.ts",
+        "bicepWiring": "既存実装（#94）で secretRef を解決済み"
+      }
+    }
+  },
+  "environmentSeparation": {
+    "staging": {
+      "resourcePrefix": "waritsu-staging",
+      "keyVault": "waritsu-staging-kv",
+      "precondition": "DR-IAC-08: 本番前アプリ改修 (a)〜(d) の充足確認（実環境検証は未実施: #159）"
+    },
+    "production": {
+      "resourcePrefix": "waritsu-prod",
+      "keyVault": "waritsu-prod-kv",
+      "precondition": "DR-IAC-08: 本番前アプリ改修 (a)〜(f) の充足確認（実環境検証は未実施: #159）"
+    },
+    "isolation": "リソースグループ・VNet・Key Vault・ACA environment・DB サーバーを環境ごとに分離する（design.md §5 環境分離）。"
+  }
+}
