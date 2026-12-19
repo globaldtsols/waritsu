@@ -56,6 +56,7 @@ description: Waritsu の PR 作成、レビューゲート、CI green 確認、s
    - PR 番号・squash SHA・日付入りの詳細なマージ記録は進捗書に書かない。マージ記録の正本は PR 本文・Issue コメント・git 履歴（squash コミットと PR 一覧）で、進捗書は追わない
    - **更新トリガー（重要変更時のみ）**: 更新必須は、要件変更・技術判断／設計変更・フェーズ／ゲート状態変化・依頼人 TODO・残課題の状態変化・現在地を実質的に変える成果物マージ。措辞・リンク等の軽微修正は単独 PR を切らず、次の実質変更 PR に同梱する
    - 旧構造の逐語履歴（PH 節・第1〜29弾・残課題の所在（履歴）表）は `docs/development-progress-history.md` に凍結済み。ここには書き戻さない
+   - **凍結アーカイブの除外**: `docs/development-instructions-history.md`・`docs/development-progress-history.md`・`docs/development-phase-gates.md`・`docs/requirements.md` は PR の台帳更新対象に含めない（requirements・ゲート状態は別途人間の承認なしに変更しない）。進捗書の更新は原地更新のみを行い、アーカイブ側へ履歴を複製しない
 
 ## 注意点
 

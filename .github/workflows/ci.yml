@@ -195,6 +195,10 @@ jobs:
       - name: Workflow check
         run: npm run test:workflow
 
+      # .github/skills/ と共有スキル文書の整合チェック（DB 不要）。
+      - name: Skills check
+        run: npm run test:skills
+
       # Issue #85: セッション失効フロー（レジストリ・失効 UI API・監査）の DB ありチェック。
       - name: Session revocation check
         run: npm run test:sessions
@@ -237,6 +241,13 @@ jobs:
       # Issue #36 Tier0: lease/fencing ドリル（advisory lock / DB クロック / commit fence / reclaim 上限）。
       - name: Lease fencing check (Tier0)
         run: npm run test:lease
+
+      # Issue #159(c): DDL（migration）接続と runtime 接続の権限分離検証。
+      # 使い捨ての role / データベースを作成して検証するため、DATABASE_URL の role に
+      # superuser または CREATEDB+CREATEROLE が必要（CI の postgres サービスの
+      # POSTGRES_USER=workstack はコンテナ内の superuser）。
+      - name: DDL separation check
+        run: npm run test:ddl
 
       # E2E は CI 側で公式 Chromium をインストールして実行する（#7 の主目的）。
       # ローカル用の E2E_BROWSER_CHANNEL は一切設定せず、同梱 Chromium を使う。
