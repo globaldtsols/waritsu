@@ -871,4 +871,4 @@ if (invokedDirectly) {
     console.error('[ci-gate] 失敗:', err instanceof Error ? err.message : err);
     process.exitCode = 1;
   }
-}
+}// T12 検証用: AI レビュワー指名 PR でのゲート挙動実測（#153）。この行は検証後に削除される
