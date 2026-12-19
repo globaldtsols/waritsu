@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { base32Decode, verifyTotpCode } from './totp';
+import { authPlaintextAllowed, cachedAuthSecret } from './auth-secrets';
 
 export type LocalActor = {
   id: string;
@@ -25,17 +26,24 @@ const SCRYPT_PARALLELISM = 1;
 const SCRYPT_KEY_LENGTH = 32;
 
 export function adminUsername(): string {
-  return process.env.AGENTSTACK_ADMIN_USERNAME?.trim() || 'admin';
+  // Issue #158: azure-keyvault モードでは Key Vault 解決値（キャッシュ）のみを使う（fail-closed）。
+  return cachedAuthSecret('AGENTSTACK_ADMIN_USERNAME')?.trim()
+    || (authPlaintextAllowed() ? process.env.AGENTSTACK_ADMIN_USERNAME?.trim() : undefined)
+    || 'admin';
 }
 
 export function adminAccountConfigured(): boolean {
-  return Boolean(process.env.AGENTSTACK_ADMIN_PASSWORD_HASH?.trim());
+  return Boolean(
+    cachedAuthSecret('AGENTSTACK_ADMIN_PASSWORD_HASH')?.trim() ||
+    (authPlaintextAllowed() ? process.env.AGENTSTACK_ADMIN_PASSWORD_HASH?.trim() : undefined),
+  );
 }
 
 // #85（PO 決定④: MFA 必須）: カスタム認証の TOTP シークレット（base32）。
 // 未設定・不正なシークレットは「未設定」として扱い、緊急ログインを 503 で拒否する（fail-closed）。
 export function adminTotpSecret(): string | undefined {
-  const secret = process.env.AGENTSTACK_ADMIN_TOTP_SECRET?.trim();
+  const secret = cachedAuthSecret('AGENTSTACK_ADMIN_TOTP_SECRET')?.trim()
+    || (authPlaintextAllowed() ? process.env.AGENTSTACK_ADMIN_TOTP_SECRET?.trim() : undefined);
   return secret || undefined;
 }
 
@@ -85,7 +93,8 @@ export function hashAdminPassword(password: string, salt = randomBytes(16).toStr
 }
 
 export function verifyAdminPassword(password: string): boolean {
-  const stored = process.env.AGENTSTACK_ADMIN_PASSWORD_HASH?.trim();
+  const stored = cachedAuthSecret('AGENTSTACK_ADMIN_PASSWORD_HASH')?.trim()
+    || (authPlaintextAllowed() ? process.env.AGENTSTACK_ADMIN_PASSWORD_HASH?.trim() : undefined);
   if (!stored) return false;
   const parts = stored.split('$');
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
@@ -121,7 +130,8 @@ export function adminActor(username = adminUsername()): LocalActor {
 // ---- セッショントークン（署名付き Cookie・StateManager 不使用） ----
 
 function sessionSecret(): string | undefined {
-  const secret = process.env.AGENTSTACK_SESSION_SECRET?.trim();
+  const secret = cachedAuthSecret('AGENTSTACK_SESSION_SECRET')?.trim()
+    || (authPlaintextAllowed() ? process.env.AGENTSTACK_SESSION_SECRET?.trim() : undefined);
   return secret && secret.length >= 32 ? secret : undefined;
 }
 

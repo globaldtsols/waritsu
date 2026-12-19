@@ -6,10 +6,18 @@ AI レビュワー（GitHub Copilot / Devin 等）が指名された PR は、�
 
 docs のみの PR はゲートが CI をスキップするため「フル CI green」が成立しない。`workflow_dispatch` の `force=true` でフル CI を green にするか、依頼者の明示的な指示を得たうえでマージする。
 
-skip 監査ジョブ（`CI run audit (skip inspection)`・`scripts/ci-run-audit.ts`）は常時実行されるため、docs のみの PR では必須ジョブの skipped を検出して**check が red になる**。これは意図された挙動であり、「全 check が pass」という基準では成立しなくなる。マージ可否の判断基準は従来どおり「現在の head SHA でのフル CI green」なので、`force=true` のフル CI を取得してから進める。意図的にスキップする場合のみ `workflow_dispatch` の `allow_skipped=true`（`allow_skip_reason` で理由）で合格へ倒すが、この経路は例外的な運用であり、監査ジョブのチェックが green になることのみを根拠にマージしてはならない（許容した旨はログとジョブサマリーに残る）。
+skip 監査ジョブ（`CI run audit (skip inspection)`・`scripts/ci-run-audit.ts`）は常時実行されるため、docs のみの PR では必須ジョブの skipped を検出して**check が red になる**。これは意図された挙動であり、「全 check が pass」という基準では成立しなくなる。
+
+**docs-only PR の阻塞回避は未確定（実測済み・#170）**: 監査ジョブは現在必須ステータスチェックに設定済みのため、上記の red はマージを機械的に阻塞する。`workflow_dispatch` による回避策を実測したが、**阻塞は解消されなかった**:
+
+- 実測（PR #174・docs-only・head `171402c`）: pull_request ランでは audit fail・verify/image-build skipped で BLOCKED。その後 `gh workflow run ci.yml --ref <branch> -f allow_skipped=true -f allow_skip_reason="<理由>"`（`actions/checkout` に ref がないため **`--ref <branch>` は必須**）で dispatch ランがフル CI として成功し、REST の check-runs 上では必須 4 context すべてに最新の success が存在した。
+- しかし PR の `mergeStateStatus` は BLOCKED のまま不变（10 分以上待機しても同様）。GraphQL の `statusCheckRollup` には PR イベント run のチェックランのみが反映され、dispatch run のチェックランは rollup に含まれない。branch protection は PR に紐づくチェックランを評価するため、dispatch run の green では阻塞が解けない。
+- 運用結論: **docs のみの PR は阻塞を回避できないため作成せず、docs 変更はコード変更を伴う PR に同梱する**。恒久的な阻塞回避（必須 context の見直し・ci.yml の docs-only 判定変更など）は人間の承認事項として保留中（#170/#154）。
+
+意図的にスキップする場合のみ `workflow_dispatch` の `allow_skipped=true`（`allow_skip_reason` で理由）で合格へ倒すが、この経路は例外的な運用であり、監査ジョブのチェックが green になることのみを根拠にマージしてはならない（許容した旨はログとジョブサマリーに残る）。
 
 AI レビュワー指名でゲートが CI を延期したランでも必須ジョブはスキップされるため、監査は不合格になります。これは「まだ CI が走っていない」状態の正しい表示であり、レビュー解決後に dispatch されたランで合格します。延期中のランの赤をマージ可否の判断材料にしないでください（判断基準は head SHA のフル CI green のまま）。
 
-監査ジョブは必須ステータスチェックに未設定のため、失敗してもマージを機械的には阻塞しない。阻塞する場合は `required_status_checks` への追加が必要で、これは人間の承認事項（#170）。
+監査ジョブは必須ステータスチェックに設定済み（`required_status_checks` に追加済み・#170/#154 Q1=A）であり、失敗するとマージが機械的に阻塞される。
 
 CI 判定ロジックの正本は `scripts/ci-gate.ts`、ワークフロー定義は `.github/workflows/ci.yml` と `.github/workflows/ci-review-poll.yml`。
