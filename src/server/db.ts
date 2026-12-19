@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Client, Pool, type PoolClient, type QueryResult } from 'pg';
+import { ensureAuthSecrets } from './auth-secrets';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -103,6 +104,11 @@ export function ensureDatabase(): Promise<void> {
   initialization ??= initializeDatabase().catch((error: unknown) => {
     initialization = undefined;
     throw error;
+  });
+  // Issue #158: 認証4変数の Key Vault 解決（azure-keyvault モードのみ・初回1度）。
+  // DB 初期化とは独立して走らせ、解決失敗はリクエスト側で fail-closed になる。
+  void ensureAuthSecrets().catch(() => {
+    // 失敗はキャッシュ未設定のまま残す（auth.ts の accessor は「未設定」扱いで 503 等になる）。
   });
   return initialization;
 }
