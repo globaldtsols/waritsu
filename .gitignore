@@ -7,3 +7,11 @@ playwright-report/
 test-results/
 *.tsbuildinfo
 .DS_Store
+
+# Bicep コンパイル成果物（bicep build の既定出力。iac-check は一時ディレクトリへ --outfile する）
+infra/layers/*.json
+infra/modules/*.json
+infra/environments/*/*.json
+# 環境パラメータファイル（staging.main.json / production.main.json）は正本のため残す
+!infra/environments/staging/*.json
+!infra/environments/production/*.json

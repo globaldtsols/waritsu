@@ -27,6 +27,7 @@
     "test:lease": "node --env-file=.env.local --import tsx scripts/lease-fencing-check.ts",
     "test:e2e": "node --env-file=.env.local --import tsx scripts/e2e.ts",
     "test:skills": "node --import tsx scripts/skills-check.ts",
+    "test:iac": "node --import tsx scripts/iac-check.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },

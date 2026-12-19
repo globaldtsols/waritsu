@@ -1,0 +1,34 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_comment": "production 環境の deployment パラメータ（静的レビュー用ひな型）。シークレットの平文は禁止: 実値は Key Vault / デプロイ時シークレット入力で注入する（NFR05-IaC-01）。containerImage は tag ではなく digest 昇格方式（contracts/resource-contract.json image.promotion）。DR-IAC-08: production 適用前に本番前アプリ改修 (a)〜(f) の充足確認が前提（未検証: #159）。"
+  },
+  "parameters": {
+    "appName": { "value": "waritsu" },
+    "environment": { "value": "production" },
+    "location": { "value": "japaneast" },
+    "databaseServerName": { "value": "waritsu-prod-pg" },
+    "databaseAdministratorPassword": {
+      "reference": {
+        "keyVault": {
+          "id": "/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<RESOURCE_GROUP>/providers/Microsoft.KeyVault/vaults/waritsu-prod-kv"
+        },
+        "secretName": "postgres-admin-password"
+      }
+    },
+    "databaseUrl": {
+      "reference": {
+        "keyVault": {
+          "id": "/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<RESOURCE_GROUP>/providers/Microsoft.KeyVault/vaults/waritsu-prod-kv"
+        },
+        "secretName": "database-url"
+      }
+    },
+    "containerImage": {
+      "value": "ghcr.io/globaldtsols/waritsu@sha256:REPLACE_WITH_DIGEST"
+    },
+    "logAnalyticsWorkspaceName": { "value": "waritsu-prod-logs" },
+    "keyVaultName": { "value": "waritsu-prod-kv" }
+  }
+}

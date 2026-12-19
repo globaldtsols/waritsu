@@ -1,0 +1,15 @@
+{
+  "analyzers": {
+    "core": {
+      "enabled": true,
+      "rules": {
+        "no-unused-params": { "level": "error" },
+        "no-unused-vars": { "level": "error" },
+        "adminusername-should-not-be-hardcoded": { "level": "error" },
+        "no-hardcoded-credentials": { "level": "error" },
+        "public-minimum-tls": { "level": "warning" },
+        "secure-standards": { "level": "warning" }
+      }
+    }
+  }
+}
