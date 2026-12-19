@@ -384,7 +384,7 @@ infra/
 
 環境を IaC で構築しても、次のアプリ側の欠落が残ると Q04・HR14・NFR03 を満たさないため、**是正を前提条件とする（元は未実施・#159 で是正実装済み）**（詳細と該当コード位置は #159 に記録）。適用時期は DR-IAC-08 の段階導入に従い、**staging 適用前に (a)〜(d) を、本番適用前に (a)〜(f) を全て**完了する前提とする（staging で先行検証する項目の細分化は #159 で確定する）。
 
-**実装状況（2026-12-18）**: (a)〜(f) の是正は PR #165（Issue #159）で main へマージ済み。検証スクリプトは `npm run test:kill`（(b)）・`npm run test:ddl`（(c)）・`npm run test:throttle`（(d)）・`npm run test:runtime:strata`（(e)(f)）。**ただしマージは前提条件の充足を意味しない**: (a)〜(f) の実環境での検証と DR-IAC-08 の段階導入（staging 適用前に (a)〜(d)／本番適用前に (a)〜(f)）はいずれも未実施であり、**本番前ゲートの再評価は成立していない**。上記検証のうち `test:kill`・`test:throttle`・`test:runtime:strata` は CI 常設だが、`test:ddl` は CI に組み込まれていないため (c) の権限分離検証は手動実行が必要。
+**実装状況（2026-12-18・2026-12-19 追随）**: (a)〜(f) の是正は PR #165（Issue #159）で main へマージ済み。検証スクリプトは `npm run test:kill`（(b)）・`npm run test:ddl`（(c)）・`npm run test:throttle`（(d)）・`npm run test:runtime:strata`（(e)(f)）。**ただしマージは前提条件の充足を意味しない**: (a)〜(f) の実環境での検証と DR-IAC-08 の段階導入（staging 適用前に (a)〜(d)／本番適用前に (a)〜(f)）はいずれも未実施であり、**本番前ゲートの再評価は成立していない**。上記検証（`test:kill`・`test:ddl`・`test:throttle`・`test:runtime:strata`）はすべて CI（`ci.yml` の verify ジョブ）に常設組み込み済み（`test:ddl` は PR #173 で追加）。ただし CI の検証は DB サービス付きの自動実行であり、(c) の**実環境における権限分離の検証は未実施**（#159）である。
 
 - (a) Cloudflare `accessClientSecret` が DB に平文保存でき、DB 値が環境変数より優先される（`src/server/admin-settings.ts`・`src/app/api/v1/admin/settings/strata/route.ts`）。
 - (b) kill switch がプロセス環境変数で、revision 重複時に即時反映されず、`min=max=1` も単一実行保証にならない（`src/server/kill-switch.ts`）。
