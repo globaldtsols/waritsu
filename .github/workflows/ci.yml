@@ -21,6 +21,16 @@ on:
     # フル CI が走らない隙ができるため。
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
+  push:
+    # docs-only PR のマージ後に PR イベント系の CI を成立させるための恒久対策（#170）。
+    # branch protection は PR にひも付いたチェックのみで評価するため、pull_request
+    # イベントのチェックを待ついても docs-only PR（verify / image-build がスキップと
+    # 判定される PR）は green になり得ない。docs-only PR は main へ fast-forward
+    # 取り込みされるため、push 後の run で PR の head SHA に PR 系のチェックを生成し、
+    # BLOCKED を解消する。コード変更を伴う PR は squash 取り込みで head SHA が
+    # 存在しなくなればよく、フル CI は pull_request イベント側が正本（二重実行の
+    # 実害はないが、フル CI の正本は pull_request イベントとする）。
+    branches: [main]
   schedule:
     # main の毎夜フル CI。push main 削除後のセーフティネット。
     # GitHub 側スケジューラは遅延が起き得る点に留意。

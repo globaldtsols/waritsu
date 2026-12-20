@@ -207,9 +207,9 @@ E2E は PostgreSQL でテスト専用 DB を作成・削除できる権限と、
 
 ## CI による検証
 
-main 向けのすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/waritsu/actions/workflows/ci.yml) がまず `gate` ジョブで実行要否を判定し、その後 `verify` ジョブが typecheck → unit → integration → workflow → skills → IaC static check → AT29 acceptance → interaction → events → fault → Strata runtime drill → usage → contract → Strata probe → kill switch → lease fencing → DDL separation → Playwright E2E（Chromium）を順に実行します。IaC static check（`npm run test:iac`）は `infra/` 配下の Bicep を静的検証します（Azure への接続は行いません）。DDL separation（`npm run test:ddl`）は CI の PostgreSQL サービスの superuser（`POSTGRES_USER=workstack`）で使い捨ての role／データベースを作成して権限分離を検証します。E2E の失敗時は Playwright のトレースを artifact で確認できます。あわせて `image-build` ジョブがローカル実行環境のイメージ（`Dockerfile`・`docker-compose.yml`）のビルドを検証します（GHA レイヤーキャッシュ利用）。
+main 向けのすべての PR において、[GitHub Actions の CI](https://github.com/globaldtsols/waritsu/actions/workflows/ci.yml) がまず `gate` ジョブで実行要否を判定し、その後 `verify` ジョブが typecheck → unit → integration → workflow → skills → IaC static check → AT29 acceptance → interaction → events → fault → Strata runtime drill → usage → contract → Strata probe → kill switch → lease fencing → DDL separation → Playwright E2E（Chromium）を順に実行します。IaC static check（`npm run test:iac`）は `infra/` 配下の Bicep を静的検証します（Azure への接続は行いません。What-If・staging／production 適用などの実行手順は [docs/runbook-iac-execution.md](docs/runbook-iac-execution.md) を正本とします）。DDL separation（`npm run test:ddl`）は CI の PostgreSQL サービスの superuser（`POSTGRES_USER=workstack`）で使い捨ての role／データベースを作成して権限分離を検証します。E2E の失敗時は Playwright のトレースを artifact で確認できます。あわせて `image-build` ジョブがローカル実行環境のイメージ（`Dockerfile`・`docker-compose.yml`）のビルドを検証します（GHA レイヤーキャッシュ利用）。
 
-run の結論が success でも検証が走ったとは限りません。GitHub Actions は skipped のジョブを required status check として通過させ得るため、docs のみ変更の PR では `verify` / `image-build` がスキップされたまま run が success になります。これを塞ぐため `run-audit` ジョブ（`CI run audit (skip inspection)`・`scripts/ci-run-audit.ts`・単体テストあり）が常に実行され、対象 run の必須ジョブ（`typecheck / unit / integration / build / e2e (Chromium)`・`Docker image build (Dockerfile)`）の各結論を照合し、skipped／cancelled／未実行／失敗を検出したら失敗します。意図的にスキップする場合のみ、`workflow_dispatch` の `allow_skipped=true`（`allow_skip_reason` で理由）により合格へ倒し、許容した旨をログとジョブサマリーへ残します（`cancelled`・未実行・失敗は許容しません）。この監査ジョブは必須ステータスチェックに設定済み（#170・#154 Q1=A）のため、失敗するとマージが機械的に阻塞されます。判定はワークフロー定義を含まない API 照合のみで完結し、未信頼の PR にも機密や Azure 資格情報を渡しません。AI レビュワー指名によりゲートが CI を延期したランでも必須ジョブはスキップされるため、この監査は不合格になります（レビュー解決後に dispatch されたランで合格します）。
+run の結論が success でも検証が走ったとは限りません。GitHub Actions は skipped のジョブを required status check として通過させ得るため、docs のみ変更の PR では `verify` / `image-build` がスキップされたまま run が success になります。これを塞ぐため `run-audit` ジョブ（`CI run audit (skip inspection)`・`scripts/ci-run-audit.ts`・単体テストあり）が常に実行され、対象 run の必須ジョブ（`typecheck / unit / integration / build / e2e (Chromium)`・`Docker image build (Dockerfile)`）の各結論を照合し、skipped／cancelled／未実行／失敗を検出したら失敗します。意図的にスキップする場合のみ、`workflow_dispatch` の `allow_skipped=true`（`allow_skip_reason` で理由）により合格へ倒し、許容した旨をログとジョブサマリーへ残します（`cancelled`・未実行・失敗は許容しません）。この監査ジョブは必須ステータスチェックに設定済み（#170・#154 Q1=A）のため、失敗するとマージが機械的に阻塞されます。なお `workflow_dispatch` で生成したチェックは branch protection の評価対象にならないため（PR にひも付いたチェックのみが有効）、この opt-in は docs-only PR の阻塞を解除しません（2026-12-19 実測・#170）。docs-only PR の阻塞は `push` トリガー（main 反映後の PR 系チェック生成）で恒久対策済みです。判定はワークフロー定義を含まない API 照合のみで完結し、未信頼の PR にも機密や Azure 資格情報を渡しません。AI レビュワー指名によりゲートが CI を延期したランでも必須ジョブはスキップされるため、この監査は不合格になります（レビュー解決後に dispatch されたランで合格します）。
 
 ### AI レビュワーゲート
 
@@ -217,7 +217,7 @@ AI レビュワー（GitHub Copilot、Devin など）が指名された PR は�
 
 `gate` ジョブの判定スクリプトはデフォルトブランチ側から実行されます。初回導入期のようにデフォルトブランチに判定スクリプトが存在しない期間は、ゲートは評価せずフル CI 実行にフォールバックします（PR head のコードは実行しません）。ポーリングの dispatch も PR head のワークフロー定義で実行されるため、このゲートは**延期の仕組み**であり改ざん耐性のある強制ではありません。マージ側の機械的な強制は必須ステータスチェック（`required_status_checks`）で実施済み（`CI gate (AI review gate)` を含む 4 context を必須化済み）。ゲートを実質無効化するには `AI_REVIEWER_LOGINS` に存在しない login を設定します（どの PR も AI 未指名扱いで即時実行になります）。
 
-main への push トリガーは削除されているため、本 README 冒頭のバッジは main の毎夜スケジュール実行（18:30 UTC）を反映します。強制実行は Actions タブの `workflow_dispatch`（`pr_number` で PR 再判定、`force=true` でゲート無視）を使います。CLI（`gh workflow run`）で実行する場合、指定しない場合はリポジトリのデフォルトブランチ（main）に対して実行されるため、main 以外のブランチのワークフロー定義・コードで実行するには `--ref <branch>` の指定が必須です。
+main への push トリガー（`push: branches: [main]`）は docs-only PR の阻塞恒久対策として 2026-12-20 に追加しています（#170。fast-forward マージ後に PR head SHA 系チェックを生成し、required checks を充足させます。squash マージでは head SHA が残らないため通常 CI は pull_request トリガーが正本です）。本 README 冒頭のバッジは main の毎夜スケジュール実行（18:30 UTC）を反映します。強制実行は Actions タブの `workflow_dispatch`（`pr_number` で PR 再判定、`force=true` でゲート無視）を使います。CLI（`gh workflow run`）で実行する場合、指定しない場合はリポジトリのデフォルトブランチ（main）に対して実行されるため、main 以外のブランチのワークフロー定義・コードで実行するには `--ref <branch>` の指定が必須です。
 
 > [!TIP]
 > Strata 契約プローブは開発マシンで実行する場合と同じ環境変数を CI のシークレットとして与えると実行され、未設定の場合は SKIPPED になります。
@@ -236,6 +236,7 @@ main への push トリガーは削除されているため、本 README 冒頭�
 | `scripts` | 統合チェック、契約プローブ、E2E 起動、認証情報生成 |
 | `tests/e2e` | Playwright E2E 仕様 |
 | `docs` | 要件定義書・基本設計書・フェーズ計画・ゲート管理書・開発ガイドライン・開発進捗書ほか |
+| `infra` | IaC 基盤（Azure＋Bicep）。配置と不変条件は [infra/README.md](infra/README.md)、実行手順（What-If・staging／production 適用・実環境検証）は [docs/runbook-iac-execution.md](docs/runbook-iac-execution.md) が正本 |
 | `.github` | CI ワークフロー（`workflows`）、Copilot スキル（`skills`）、Issue テンプレート（`ISSUE_TEMPLATE`） |
 
 ## 制約と既知の問題

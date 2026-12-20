@@ -8,6 +8,7 @@ docs/design.md §5「IaC による環境構築」（提案B・提案C）の実�
 - このディレクトリの Bicep は「Azure にアクセスしない静的検証」が前提。`npm run test:iac` が CI の verify ジョブで実行する。
 - What-If は untrusted PR で実行しない。実行する場合も人間の承認後（design.md §5・#157 制約）。
 - **実 deploy（az deployment）は未実施**。staging への初回適用前に #159(c)/(d)/(f)、本番適用前には DR-IAC-08 の (a)〜(f) の実環境検証が前提（未検証）。
+- 実行手順（What-If・staging／production 適用・実環境検証・ロールバック）の正本は [docs/runbook-iac-execution.md](../docs/runbook-iac-execution.md)。
 
 ## ディレクトリ構成（design.md §5 提案B）
 
