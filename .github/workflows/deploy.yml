@@ -1,0 +1,290 @@
+# デプロイワークフロー（Issue #163 §3「staging 自動適用・本番は人間承認必須」/
+# docs/design-cd-pipeline.md §4）。
+#
+# ポリシー:
+# - workflow_dispatch（手動・任意環境）と workflow_run（image-release 完了 →
+#   staging 自動適用）の 2 経路。pull_request / pull_request_target を
+#   置かないため、未信頼 PR から Azure 資格情報へ到達できない（#163 §4）。
+# - workflow_run 経路は「トリガーした image-release が workflow_dispatch かつ
+#   main 由来」であることを再検証する（fail-closed。未成熟ブランチ由来の
+#   イメージを自動適用しない）。
+# - staging 自動適用はリポジトリ変数 STAGING_AUTO_DEPLOY=true がいるまで
+#   発火しない（デフォルト OFF = 実質不活性。design-cd-pipeline.md §4.1）。
+# - production は GitHub Environment の required reviewers（人間承認）を
+#   必須とする。未設定のまま実行すれば GitHub 側で承認待ちに滞留し、
+#   承認されない限りデプロイされない（#163 §3 の人承認ゲート）。
+# - デプロイ対象は常に immutable digest（sha256:<64-hex>）。tag 参照は
+#   scripts/cd-preflight.ts validate が機械的に拒否する（#163 §2）。
+# - デプロイ起点 SHA の必須 CI が actually green であることを cd-preflight が
+#   照合する（#163 §5）。
+# - Azure 認証は OIDC（azure/login@v2 + 環境スコープ変数）。変数未設定なら
+#   明示的に失敗する（fail-closed）。設定手順は design-cd-pipeline.md §4.3・§8。
+#
+# 実環境未設定のうちは検証・ゲート段階まで動作し、Azure 接続段階で明示停止する。
+
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'デプロイ先環境'
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      image_digest:
+        description: 'デプロイするイメージ digest（sha256:<64-hex>。tag 参照は不可）'
+        required: true
+        type: string
+      source_sha:
+        description: 'そのイメージのビルド元コミット SHA（40-hex。フル CI actually green 必須）'
+        required: true
+        type: string
+  workflow_run:
+    # image-release の push 完了をトリガーにする（staging 自動適用経路）。
+    # 有効化は STAGING_AUTO_DEPLOY 変数で制御する（デフォルト OFF）。
+    workflows: ["image-release"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read # トリガーラン検証・cd-preflight のラン照合
+  id-token: write # Azure OIDC federated token（deploy ジョブのみで使う）
+  packages: read # digest の存在検証（buildx imagetools inspect）
+
+# 環境ごとにデプロイを直列化（同一環境への二重デプロイ防止）。
+# cancel-in-progress: false — デプロイ実行中の取消しは状態不整合を生むため禁止。
+concurrency:
+  group: deploy-${{ github.event_name == 'workflow_run' && 'staging' || inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: デプロイ対象の解決（環境・digest・起点 SHA）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      environment: ${{ steps.resolve.outputs.environment }}
+      image_digest: ${{ steps.resolve.outputs.image_digest }}
+      source_sha: ${{ steps.resolve.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # デプロイ手順のスクリプト類はデフォルトブランチ側を正本とする
+          # （dispatch された ref 側のコードを信用しない。ci.yml gate と同じ方針）。
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+
+      - name: workflow_run 経路の由来を検証（fail-closed）
+        if: github.event_name == 'workflow_run'
+        env:
+          # workflow_run のメタデータも env 経由で渡す（インジェクション防止方針を統一）。
+          TRIGGER_EVENT: ${{ github.event.workflow_run.event }}
+          TRIGGER_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        shell: bash
+        run: |
+          # workflow_run はトリガー側ワークフローの完了を無条件に受けるため、
+          # 想定外のトリガー元（他ブランチの dispatch・予期ないイベント）を
+          # ここで拒否する。合格条件は「image-release が workflow_dispatch で
+          # 完了し、main ブランチ由来」の 2 点のみ。
+          if [ "$TRIGGER_EVENT" != "workflow_dispatch" ] || [ "$TRIGGER_BRANCH" != "main" ]; then
+            echo "::error::workflow_run 経路は workflow_dispatch かつ main 由来の image-release のみ受理（event=$TRIGGER_EVENT, branch=$TRIGGER_BRANCH）"
+            exit 1
+          fi
+
+      - name: GHCR にログイン（digest 存在検証用・読み取りのみ）
+        if: github.event_name == 'workflow_run'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: デプロイ対象を解決
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
+          INPUT_DIGEST: ${{ inputs.image_digest }}
+          INPUT_SHA: ${{ inputs.source_sha }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          IMAGE_NAME: ghcr.io/globaldtsols/waritsu
+        shell: bash
+        run: |
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            # 自動経路: 環境は staging 固定、SHA はトリガーランの head、
+            # digest は sha-<7桁> タグから RepoDigest を解決する（build-once）。
+            ENVIRONMENT="staging"
+            SHA="$RUN_HEAD_SHA"
+            TAG="$IMAGE_NAME:sha-${SHA:0:7}"
+            # imagetools inspect はレジストリのマニフェストを直接読むため、
+            # ローカル build を行わずに digest とその存在を同時に検証できる。
+            INSPECT="$(docker buildx imagetools inspect "$TAG")" || {
+              echo "::error::タグ $TAG の解決に失敗しました（digest を確認してください）"
+              exit 1
+            }
+            DIGEST="$(printf '%s\n' "$INSPECT" | sed -n 's/^Digest:[[:space:]]*//p' | head -n 1)"
+            if [ -z "$DIGEST" ]; then
+              echo "::error::タグ $TAG から digest を解決できません"
+              exit 1
+            fi
+          else
+            # 手動経路: 入力をそのまま使う。形式は cd-preflight validate が
+            # 機械検証する（tag 参照・短縮 SHA はここで拒否される）。
+            ENVIRONMENT="$INPUT_ENVIRONMENT"
+            SHA="$INPUT_SHA"
+            DIGEST="$INPUT_DIGEST"
+          fi
+          node --import tsx scripts/cd-preflight.ts validate --sha "$SHA" --digest "$DIGEST"
+          # 環境名の許可リスト（choice 入力以外の API 値を念のため拒否。fail-closed）。
+          if [ "$ENVIRONMENT" != "staging" ] && [ "$ENVIRONMENT" != "production" ]; then
+            echo "::error::デプロイ先環境は staging / production のみ: $ENVIRONMENT"
+            exit 1
+          fi
+          echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
+          echo "image_digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$SHA" >> "$GITHUB_OUTPUT"
+          {
+            echo "## deploy: 対象解決"
+            echo ""
+            echo "- 環境: \`$ENVIRONMENT\`"
+            echo "- イメージ: \`$IMAGE_NAME@$DIGEST\`"
+            echo "- 起点 SHA: \`$SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  preflight:
+    name: 必須 CI ゲート + digest 存在の検証
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+
+      - name: cd-preflight（起点 SHA の必須ジョブが actually green であることを照合）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ needs.resolve.outputs.source_sha }}
+        shell: bash
+        run: node --import tsx scripts/cd-preflight.ts check --sha "$TARGET_SHA"
+
+      - name: GHCR にログイン（digest inspect 用）
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: digest を inspect（存在検証）
+        env:
+          # build-once の整合確認: デプロイする digest が実際にレジストリへ
+          # push 済みであることを inspect する（存在しない digest では
+          # コンテナ起動時にだけ失敗するのを防ぐ）。
+          IMAGE_NAME: ghcr.io/globaldtsols/waritsu
+          IMAGE_DIGEST: ${{ needs.resolve.outputs.image_digest }}
+        shell: bash
+        run: |
+          docker buildx imagetools inspect "$IMAGE_NAME@$IMAGE_DIGEST" || {
+            echo "::error::digest $IMAGE_DIGEST がレジストリに見つかりません"
+            exit 1
+          }
+
+  deploy:
+    name: Azure へ適用（環境 = ${{ needs.resolve.outputs.environment }}）
+    needs: [resolve, preflight]
+    # staging 自動経路は STAGING_AUTO_DEPLOY=true がいるまで発火しない
+    # （デフォルト OFF。変数を設定する判断は design-cd-pipeline.md §4.1・§8）。
+    if: github.event_name != 'workflow_run' || vars.STAGING_AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # ジョブの environment: に名前を指定すると GitHub Environment の
+    # required reviewers が人間承認ゲートとして機能する
+    # （production 承認必須。#163 §3）。
+    # 環境名は resolve ジョブの検証済み出力のみを使う（staging / production）。
+    environment: ${{ needs.resolve.outputs.environment }}
+    env:
+      TARGET_ENV: ${{ needs.resolve.outputs.environment }}
+      IMAGE_DIGEST: ${{ needs.resolve.outputs.image_digest }}
+      # Azure 認証・対象リソース群はリポジトリ（環境）変数で環境ごとに分離する。
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+    steps:
+      - name: Azure OIDC 設定を検査（fail-closed）
+        shell: bash
+        run: |
+          # 未設定の環境変数を静かに素通りさせない。設定手順は
+          # design-cd-pipeline.md §4.3・§8（実環境セットアップ待ちの項目）。
+          MISSING=""
+          for v in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP; do
+            if [ -z "${!v}" ]; then MISSING="$MISSING $v"; fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error::Azure OIDC 設定が未設定です:$MISSING（セットアップ手順: docs/design-cd-pipeline.md §4.3・§8）"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          # テンプレート（infra/）もデフォルトブランチ側を正本とする。
+          # dispatch が非 main ブランチから行なっても infra/ の改変を持ち込まれないようにする。
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Azure にログイン（OIDC・長期鍵を保存しない）
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Bicep を digest 昇格で適用（runbook-iac-execution.md と同じ手順）
+        shell: bash
+        run: |
+          # パラメータファイルの containerImage はプレースホルダ
+          # （ghcr.io/globaldtsols/waritsu@sha256:REPLACE_WITH_DIGEST）のため、
+          # デプロイ時のみ実 digest で上書きする（build-once promote-digest）。
+          # ロールバックは「同一パラメータでの再適用」が基本
+          # （docs/design-cd-pipeline.md §6・runbook-rollback.md）。
+          DEPLOYMENT_NAME="waritsu-${TARGET_ENV}-$(date +%Y%m%d%H%M%S)"
+          az deployment group create \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$DEPLOYMENT_NAME" \
+            --template-file "infra/environments/${TARGET_ENV}/main.bicep" \
+            --parameters "infra/environments/${TARGET_ENV}/${TARGET_ENV}.main.json" \
+            --parameters containerImage="ghcr.io/globaldtsols/waritsu@${IMAGE_DIGEST}"
+
+      - name: 適用結果を Summary に記録
+        env:
+          SOURCE_SHA: ${{ needs.resolve.outputs.source_sha }}
+        shell: bash
+        run: |
+          {
+            echo "## deploy: 完了"
+            echo ""
+            echo "- 環境: \`$TARGET_ENV\`"
+            echo "- 適用 digest: \`ghcr.io/globaldtsols/waritsu@$IMAGE_DIGEST\`"
+            echo "- 起点 SHA: \`$SOURCE_SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
