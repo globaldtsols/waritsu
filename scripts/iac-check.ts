@@ -15,6 +15,7 @@
  *
  * bicep CLI が実行環境にない場合は項目 1 をスキップし（フォールバックモードとして明示出力）、
  * 項目 2〜7 は純 Node で実施する。CI（ubuntu-latest）では bicep を事前インストールして項目 1 も実行する。
+ * 本チェックは V1〜V6 事前チェック（docs/runbook-iac-execution.md §3.1）の静的検証側の正本。
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';

@@ -38,7 +38,7 @@ Q04 を満たす構成の必要条件を以下に固定する（この設計は�
 
 ## 3. TLS・証明書
 
-- **終端地点**: 公開配置しないため、TLS は **App Gateway（private FE・port 443）上で終端する**。`infra/layers/network.bicep` の appGateway は port-443 リスナー + tls12-policy を定義済み（証明書のリファレンスのみ未確定）。
+- **終端地点**: 公開配置しないため、TLS は **App Gateway（private FE・port 443）上で終端する**。`infra/layers/network.bicep` の appGateway は frontendPort 443＋`tls12-policy`（TLS 1.2 以上）のみ定義済みであり、**httpListeners・証明書参照は未定義**（2026-12-24 整合確認で是正: 従来の「port-443 リスナー定義済み」との記載は不正確）。ACA ingress 上での終端案は採用しない（終端地点は App Gateway のみ）。
 - **証明書発行経路**: 内部発行 / BYO / Gateway 管理（Key Vault 管理証明書）のいずれかは **未確認**。入口構成の決定で確定するまで断定しない。
   - 方向性としての推奨案（未承認）: Key Vault に証明書を保管し App Gateway が参照する構成（DR-IAC-04 の Key Vault 利用と整合・秘密値を IaC に置かない）。**これは提案であり決定ではない**。
 - 証明書は IaC に平文で含めない（NFR01-IaC-02・Key Vault 参照のみ）。
@@ -47,7 +47,7 @@ Q04 を満たす構成の必要条件を以下に固定する（この設計は�
 
 - **公開 DNS レコードは切らない**: `.waritsu` 等の公開 TLD に新規 A/CNAME を作成しない。
 - **内部 DNS 案（構成案・選定は未確定）**:
-  - Azure Private DNS zone を VNet にリンクし、内部名（例: `<app>.internal.<env>.example>` 相当）で解決する。
+  - Azure Private DNS zone を VNet にリンクし、内部名（例: `<app>.internal.<env>.example>` 相当）で解決する。**Private DNS zone リソースは `infra/` 未実装**（2026-12-24 整合確認: `infra/layers/network.bicep` に zone 定義なし）。V5 のローカル事前チェックは public IP 参照なしの静的確認に限られ、zone リンク自体の実測は未実施。
   - 社内 DNS（既存企業 DNS がある場合）への forward 登録経路は、企業 DNS の運用確認が必要（未確認）。
   - split-horizon（公開と内部で別名）は **不要**（公開エントリを持たないため）。
 - **許可端末からのみ解決**: Private DNS zone は VNet リンク先 VNet 内（= VPN 経由の許可端末）でのみ名前解決が成立する。staging で「許可 VNet 外から解決不能」の検証実施を証跡化する（未実施）。

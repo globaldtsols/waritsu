@@ -68,6 +68,10 @@
 - `[手動]` 同一原因で 3 回失敗した場合は演習を中断し、#154 に Decision 記録（判断内容・代替案・人間承認要否）を残す。
 - `[自動化]` migration 自動実行の失敗はアプリ起動を止める（`ensureDatabase()` の例外伝播）ため、部分適用 state でworker を起動しない。復旧は §2 の手順に戻る。
 
+## 7.1 ローカル復旧演習の試行記録（2026-12-24）
+
+Postgres コンテナによるバックアップ／リストアと migration 復旧の実測を試みたが、**blocked（未実施）**。原因: 本環境に Docker CLI・`psql`／`postgres` バイナリが無く、`.env.local`（`DATABASE_URL`）も存在しない。`npm run test:ddl`／`npm run test:integration` は `.env.local: not found` で即時終了する（`scripts/ddl-separation-check.ts` は `DATABASE_URL` 未設定で throw する設計）。バックアップ／リストアの実測値（手順・所要時間・整合性確認結果）は得られていないため、§5 の照合表は「未確定」のまま変更しない。実測条件: ローカル Postgres（または Docker）＋`DATABASE_URL`（superuser/CREATEDB+CREATEROLE 権限の role）がある環境での再試行。
+
 ## 7. 未実施・未検証事項（残留）
 
 | # | 事項 | 扱い |
