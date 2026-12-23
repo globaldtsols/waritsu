@@ -1,3 +1,4 @@
+// AI レビュワー指名ゲートの実測用検証 PR（#153）で用いた非 docs 変更の確認用コメント。
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
