@@ -1,0 +1,125 @@
+# イメージリリース（Issue #163 §2「build は一度だけ」/ docs/design-cd-pipeline.md §3・§4.5）。
+#
+# ポリシー:
+# - workflow_dispatch 専用。pull_request / pull_request_target を置かないことで、
+#   未信頼 PR のコードがレジストリ資格情報を取得する経路を作らない（#163 §4）。
+# - dispatch は main ブランチのみ受理（他ブランチは明示的に失敗）。
+# - ビルド起点の必須 CI が「実際に success」することを確認してから push する
+#   （scripts/cd-preflight.ts。skipped は不可。#163 §5 / ci-run-audit の知見）。
+# - push した digest（RepoDigest）を Job Summary に記録する。deploy.yml は
+#   この digest を deploy する（tag による昇格は行わない。#163 §2）。
+# - Dockerfile はダミー値の build-arg 既定だけで完結するため、build-arg への
+#   シークレット注入は行わない（image-build ジョブと同じ前提。#141）。
+#
+# 実環境（GHCR の package 権限・Azure 側 OIDC federation）のセットアップ手順と
+# 未確定項目は docs/design-cd-pipeline.md §8 を参照。本ワークフローは未設定環境では
+# 明示的に失敗する（fail-closed）。沈黙しない。
+
+name: image-release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read # 同一リポジトリの必須 CI ラン状態の読み取り（cd-preflight）
+  # packages: write は build ジョブのみが持つ（最小権限。ci.yml の image-build と同じ方針）。
+
+concurrency:
+  group: image-release
+  cancel-in-progress: false
+
+env:
+  # レジストリは契約の正本（infra/contracts/resource-contract.json の image 節）
+  # と一致させる。iac-check の検証項目 7 がこの整合を静的に検査する。
+  IMAGE_NAME: ghcr.io/globaldtsols/waritsu
+
+jobs:
+  preflight:
+    name: 必須 CI ゲート検証（main HEAD のフル CI が actually green）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: main ブランチ以外を拒否
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          # dispatch は選択 ref で走るため、main 以外での実行を明示的に拒否する
+          # （未成熟コードのイメージを昇格対象にしない。design-cd-pipeline.md §4.5）。
+          if [ "$REF_NAME" != "main" ]; then
+            echo "::error::image-release は main ブランチからだけ dispatch できます（現在: $REF_NAME）"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+
+      - name: cd-preflight（必須ジョブが skipped ではなく success であることを照合）
+        env:
+          # gh CLI は同一リポジトリのラン／ジョブ読み取りに github.token を使う。
+          GH_TOKEN: ${{ github.token }}
+          # SHA は env 経由で渡す（インジェクション防止。ci-gate の decide と同じ方針）。
+          TARGET_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          if [ -z "$TARGET_SHA" ]; then
+            echo "::error::github.sha を解決できません"
+            exit 1
+          fi
+          node --import tsx scripts/cd-preflight.ts check --sha "$TARGET_SHA"
+
+  build:
+    name: GHCR に build & push（digest 記録）
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # GHCR への push のみ
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: GHCR にログイン
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build（sha-<7桁> タグ。tag は追跡用。正本は push 後の digest）
+        id: build
+        shell: bash
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          docker build -t "$IMAGE_NAME:sha-$SHORT_SHA" .
+          echo "tag=$IMAGE_NAME:sha-$SHORT_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Push
+        shell: bash
+        run: docker push "${{ steps.build.outputs.tag }}"
+
+      - name: digest を記録（deploy.yml への引き継ぎ）
+        shell: bash
+        run: |
+          # push 後に RepoDigest が解決される。同一イメージの immutable 参照が
+          # デプロイの正本（#163 §2: tag の再ビルドを許さない）。
+          REPO_DIGEST="$(docker inspect --format '{{index .RepoDigests 0}}' "${{ steps.build.outputs.tag }}")"
+          DIGEST="${REPO_DIGEST#*@}"
+          echo "image_ref=${IMAGE_NAME}@${DIGEST}" >> "$GITHUB_OUTPUT"
+          {
+            echo "## image-release: push 完了"
+            echo ""
+            echo "- イメージ: \`$IMAGE_NAME@$DIGEST\`"
+            echo "- ソース SHA: \`$GITHUB_SHA\`"
+            echo "- デプロイ時は deploy.yml の image_digest に \`$DIGEST\` を指定する（tag 指定は不可）"
+          } >> "$GITHUB_STEP_SUMMARY"

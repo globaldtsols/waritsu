@@ -8,9 +8,13 @@
  * 3. 契約整合: contracts/environment-contract.json のシークレット名が Bicep の @secure()/secretRef と整合
  * 4. 平文シークレット検出: infra/ 内の JSON/YAML に秘密値の平文リテラルがないこと（Key Vault reference は許容）
  * 5. 公開エンドポイント検出: publicIPAddresses / Front Door / CDN / ingress external: true / publicNetworkAccess: Enabled
+ * 6. 環境パラメータファイルの妥当性: 環境ごとの main.bicep とパラメータ JSON の存在・パース
+ * 7. イメージ昇格形式（#163 §2）: 契約 image 節（promotion=digest）に従い、環境 main.json の
+ *    containerImage が <registry>/<repository>@sha256:<64-hex>（またはプレースホルダ）形式であること。
+ *    tag 参照は禁止。
  *
  * bicep CLI が実行環境にない場合は項目 1 をスキップし（フォールバックモードとして明示出力）、
- * 項目 2〜5 は純 Node で実施する。CI（ubuntu-latest）では bicep を事前インストールして項目 1 も実行する。
+ * 項目 2〜7 は純 Node で実施する。CI（ubuntu-latest）では bicep を事前インストールして項目 1 も実行する。
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -229,6 +233,54 @@ for (const env of ['staging', 'production']) {
   }
   for (const pf of paramFiles) {
     readJson(join(dir, pf));
+  }
+}
+
+// --- 7. イメージ昇格形式の検証（Issue #163 §2 / resource-contract.json image 節） ---
+// 環境 main.json の containerImage は <registry>/<repository>@sha256:<64-hex> の
+// digest 昇格形式（または REPLACE_WITH_DIGEST プレースホルダ）でなければならない。
+// tag 参照（例: ghcr.io/owner/repo:latest）は「build-once・immutable digest 昇格」
+// （deploy.yml / image-release.yml と同じポリシー）に反するため禁止する。
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const imageContract = (resourceContract.image ?? {}) as {
+  promotion?: string;
+  registry?: string;
+  repository?: string;
+};
+if (imageContract.promotion !== 'digest') {
+  fail(
+    `resource-contract.json: image.promotion が "digest" ではありません: ${String(imageContract.promotion)}（昇格方式の変更は設計判断が必要。docs/design-cd-pipeline.md §3）`,
+  );
+}
+if (!imageContract.registry || !imageContract.repository) {
+  fail('resource-contract.json: image.registry / image.repository がありません');
+} else {
+  const expectedPrefix = `${imageContract.registry}/${imageContract.repository}@sha256:`;
+  const containerImagePattern = new RegExp(
+    `^${escapeRegExp(expectedPrefix)}(REPLACE_WITH_DIGEST|[a-f0-9]{64})$`,
+  );
+  for (const env of ['staging', 'production']) {
+    const paramPath = join(infraRoot, 'environments', env, `${env}.main.json`);
+    if (!existsSync(paramPath)) {
+      // main.bicep / パラメータ JSON の欠落は項目 6 が報告済み。ここでは二重報告しない。
+      continue;
+    }
+    const params = readJson(paramPath);
+    const entries = (params.parameters ?? {}) as Record<string, { value?: unknown }>;
+    const containerImage = entries.containerImage;
+    if (!containerImage) {
+      fail(`${relative(root, paramPath)}: parameters.containerImage がありません（main.bicep が必須パラメータ）`);
+      continue;
+    }
+    const value = typeof containerImage.value === 'string' ? containerImage.value : '';
+    if (!containerImagePattern.test(value)) {
+      fail(
+        `${relative(root, paramPath)}: containerImage が digest 昇格形式（${expectedPrefix}<64-hex> またはプレースホルダ）ではありません: ${value}`,
+      );
+    }
   }
 }
 
