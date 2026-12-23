@@ -71,6 +71,21 @@ CI の自動検証（DB サービス付き）では補えない実環境の項�
 | V5 | private DNS／名前解決（#160・waritsu.dev） | Private DNS zone リンク後、許可 VNet 内でのみ解決し、VNet 外から解決不能なことを確認 |
 | V6 | TLS 終端（#160） | App Gateway private FE 443 の TLS 接続（証明書は Key Vault 参照方式の検証。N3 決定後に実施） |
 
+### 3.1 事前チェック（ローカル完結・実環境検証の前段）
+
+以下は Azure アクセスなしで実行できる前段チェック。**事前チェックが通っても実環境検証（V1〜V6 本体）は未実施**であり、本表の「済」は前段のみを指す。実環境検証の実施は §0 の前提（人間承認・staging 適用後）に限る。
+
+| # | 事前チェック（済・ローカル） | 実環境のみ（未） |
+|---|---|---|
+| V1 | `npm run test:ddl`（DB 必須・ローカル Postgres。runtime role の DDL 42501 拒否・DML 成功・`DATABASE_URL_DDL` フォールバックを子プロセス検証）＋ `npm run test:iac`（静的検証） | staging DB への実接続での権限分離確認 |
+| V2 | `src/server/db.ts` の advisory lock（`pg_advisory_lock(74820161001)`・二重起動拒否）のコード静的確認＋ `npm run test:throttle` | migration 016 台帳を staging DB で使用した二重起動拒否の実測 |
+| V3 | `npm test` の `secret-backend.test.ts` / `auth-secrets.test.ts`（`AGENTSTACK_KEY_VAULT_URL` 未設定時 fail-closed 含む）＋ `npm run test:iac` | staging Key Vault への4変数投入と実解決・未設定時 503 の実測 |
+| V4 | 上記単体テスト（解決失敗例外の fail-closed）＋ `npm run test:kill` | 誤 URL／権限剥奪時の実環境 fail-closed |
+| V5 | `infra/layers/network.bicep` の静的確認: public IP 参照なし・private frontend のみ（`npm run test:iac`）。**Private DNS zone リソースは IaC 未実装**（§3.1 末尾注記・#160 N4） | zone リンク後の許可 VNet 内のみ解決の実測 |
+| V6 | `infra/layers/network.bicep` の静的確認: frontendPort 443＋`tls12-policy`（TLS 1.2 以上）のみ。**httpListeners・証明書参照は IaC 未定義**（#160 N3） | 証明書参照追加後の 443 TLS 接続実測 |
+
+注記（V5/V6）: `docs/design-monitoring-dns.md` §3〜§4 に現状（zone 未実装・listener/証明書未定義）を明記済み。IaC へ Private DNS zone・listener・証明書参照を追加するのは、N3/N4 の決定と人間の承認後の作業であり、本節の事前チェックでは実装しない。
+
 ## 4. production 適用（別承認必須・DR-IAC-08）
 
 **staging での検証完了と、人間の明示的な本番適用承認なしには実行しない。**
