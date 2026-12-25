@@ -42,6 +42,25 @@
 **数値を出さない理由**: リージョン・SKU・スケールが未確定で、確定値の捏造は受け入れ基準
 （「根拠が記録される」「推測と区別される」）に反する。SKU 確定時に本表的項を価格計算で埋める。
 
+### 2.1 推定式（SKU 候補・推測のみ）
+
+リージョン未確定のため、以下はすべて **推測** ラベル付きの骨子である。数値は確定値として書かない。
+推定式は `SKU 候補 × 単価 × 数量` の形で表す（単価は月額・リージョン依存）。
+
+| # | リソース種別 | SKU 候補（未確定） | 推定式（月額・推測） |
+|---|---|---|---|
+| C1 | `Microsoft.Network`（Application Gateway） | `WAF_v2`（Standard_v2 / Standard_v2 SKU 候補） | WAF_v2 SKU 候補 × 単価（推測: $100〜$200/時間帯換算の月額 $72〜$144） × 数量 1 |
+| C2 | `Microsoft.DBforPostgreSQL`（Flexible Server） | `Standard_D2ds_v5`（General_Purpose・2 vCore、推測） | Standard_D2ds_v5 SKU 候補 × 単価（推測: $40〜$80/月） × 数量 1 + ストレージ（推測: $0.12/GB/月） × 容量（推測: 32 GB） + バックアップ（推測: ストレージ量の約10%） |
+| C3 | `Microsoft.OperationalInsights`（Log Analytics） | `PerGB2018`（推測） | PerGB2018 SKU 候補 × 単価（推測: $2.30/GB/月） × 取り込み量（推測: 1〜5 GB/日 × 30日） |
+| C4 | `Microsoft.Network`（内部ロードバランサ） | `Standard`（推測） | Standard SKU 候補 × 単価（推測: $18/月） × 数量 1 + ルール単価（推測: $4/月/ルール） × ルール数（推測: 1） |
+| C5 | `Microsoft.App`（ACA web / worker） | `Consumption`（推測） | Consumption SKU 候補 × vCPU・メモリ消費時間単価（推測: vCPU $0.000014/s・メモリ $0.000005/GBs） × 消費量（推測: min replicas 1 × 利用率） |
+| C6 | `Microsoft.Network`（VNet / PE） | `Standard`（推測・VNet は無料） | Standard SKU 候補 × 単価（推測: $3.25/月/PE） × Private Endpoint 数量（推測: 3〜5） |
+| C7 | `Microsoft.KeyVault`（Key Vault・契約: `infra/contracts/environment-contract.json` の `keyVault`） | `Standard`（推測） | Standard SKU 候補 × 操作単価（推測: $0.025/1,000 操作） × 操作数（推測: 1,000〜10,000/月） + シークレット保持単価（推測: $0.03/シークレット/月） × 保持数（推測: 4〜8） |
+
+`scripts/iac-check.ts` の網羅性チェック（項目 8）が、`infra/layers/*.bicep` のリソース種別
+（`Microsoft.App` / `Microsoft.DBforPostgreSQL` / `Microsoft.Network` / `Microsoft.OperationalInsights`）と
+Key Vault 契約（`Microsoft.KeyVault` / `keyVault`）が本表に記載されていることを静的に照合する。
+
 ## 3. Azure Budgets 設定案（作成は行っていない）
 
 リージョン/SKU 確定後に作成する。構成の正は以下（実行は人間承認後）。

@@ -728,7 +728,7 @@ interface AgentAdapter {
 | AT23 | 定義版・設定有効化・復元 | 起動時の定義/入力/モデルを固定。版更新・rollbackで稼働中実行を上書きしない |
 | AT24 | Knowledge/Memory境界と保持 | 別利用者/プロジェクトの情報を取得しない。出典を追跡。長期記憶を採用する場合は保持・削除と復旧後の扱いも検証 |
 | AT25 | Tool/Skill・注入・隔離 | 未許可Tool、不正入出力、sandbox外ファイル/通信を拒否。操作引数変更で承認無効。Skillで権限を増やさない |
-| AT26 | 反復/時間/予算上限と観測 | 承認された上限と測定条件で拒否/停止/介入を試験。強制不能な上限を保証せず、起動可否を事前決定。実行と利用量を関連付ける |
+| AT26 | 反復/時間/予算上限と観測 | 承認された上限と測定条件で拒否/停止/介入を試験。強制不能な上限を保証せず、起動可否を事前決定。実行と利用量を関連付ける。Tool 呼出し回数上限は Agent 定義版の `max_tool_calls` で強制し、正本は定義版 v2（engineer 5 回）。定義版 v1 の 3 回は旧値で履歴として扱う（#68 表記統一） |
 | AT27 | 開発/業務フロー評価 | UC01/02の正常・拒否・期限切れ・版変更・結果不明・復旧を検証し、要件/成果物版/入力/期待値/証跡/人間判断を保存 |
 | AT28 | Human Approval Governance | AI自己承認、actorId偽装、無権限／別Project、stale／expired／consumed、actionDigest／引数／版変更、Channel側だけのApproveを拒否し、副作用成立0件 |
 | AT29 | Standard UI Independence | Optional IntegrationなしでStandard UI／APIからUC01／UC02を実行し、API直呼びにも同一Governanceを適用 |

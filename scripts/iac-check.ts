@@ -12,6 +12,9 @@
  * 7. イメージ昇格形式（#163 §2）: 契約 image 節（promotion=digest）に従い、環境 main.json の
  *    containerImage が <registry>/<repository>@sha256:<64-hex>（またはプレースホルダ）形式であること。
  *    tag 参照は禁止。
+ * 8. 費用推定の網羅性（#161 §2.1）: docs/runbook-cost-estimate.md の推定式表が
+ *    infra/layers/*.bicep のリソース種別（Microsoft.*）と Key Vault 契約（Microsoft.KeyVault）を網羅すること。
+ *    C1〜C7 各項目に推定式（SKU 候補 × 単価 × 数量）があること。
  *
  * bicep CLI が実行環境にない場合は項目 1 をスキップし（フォールバックモードとして明示出力）、
  * 項目 2〜7 は純 Node で実施する。CI（ubuntu-latest）では bicep を事前インストールして項目 1 も実行する。
@@ -281,6 +284,44 @@ if (!imageContract.registry || !imageContract.repository) {
       fail(
         `${relative(root, paramPath)}: containerImage が digest 昇格形式（${expectedPrefix}<64-hex> またはプレースホルダ）ではありません: ${value}`,
       );
+    }
+  }
+}
+
+// --- 8. 費用推定の網羅性チェック（#161 §2.1） ---
+// docs/runbook-cost-estimate.md の推定式表が、infra/layers/*.bicep のリソース種別
+// （Microsoft.* プレフィックス）と Key Vault 契約（Microsoft.KeyVault）を網羅すること。
+// C1〜C7 各項目に推定式（SKU 候補 × 単価 × 数量）があること。
+const layerBicepFiles = bicepFiles.filter((f) => relative(root, f).replace(/\\/g, '/').startsWith('infra/layers/'));
+const layerResourcePrefixes = new Set<string>();
+for (const file of layerBicepFiles) {
+  for (const match of readFileSync(file, 'utf8').matchAll(/'(Microsoft\.[^'/]+)/g)) {
+    layerResourcePrefixes.add(match[1]);
+  }
+}
+const costEstimatePath = join(root, 'docs', 'runbook-cost-estimate.md');
+if (!existsSync(costEstimatePath)) {
+  fail('docs/runbook-cost-estimate.md がありません（費用推定の網羅性チェック対象）');
+} else {
+  const costDoc = readFileSync(costEstimatePath, 'utf8');
+  const section21 = costDoc.split(/^### 2\.1 /m)[1]?.split(/^## /m)[0] ?? '';
+  if (!section21) {
+    fail('docs/runbook-cost-estimate.md に §2.1 推定式の節がありません');
+  }
+  for (const prefix of layerResourcePrefixes) {
+    if (!section21.includes(prefix)) {
+      fail(`docs/runbook-cost-estimate.md §2.1: リソース種別 ${prefix}（infra/layers/*.bicep）の推定式がありません`);
+    }
+  }
+  if (!/Microsoft\.KeyVault/.test(section21) && !/keyVault/.test(section21)) {
+    fail('docs/runbook-cost-estimate.md §2.1: Key Vault 契約（Microsoft.KeyVault / keyVault）の推定式がありません');
+  }
+  for (const id of ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7']) {
+    const row = section21.split('\n').find((line) => line.includes(`| ${id} `) || line.includes(`| ${id} |`));
+    if (!row) {
+      fail(`docs/runbook-cost-estimate.md §2.1: ${id} の行がありません`);
+    } else if (!row.includes('×') || !/推測/.test(row)) {
+      fail(`docs/runbook-cost-estimate.md §2.1: ${id} に推定式（SKU 候補 × 単価 × 数量）または推測ラベルがありません: ${row.trim()}`);
     }
   }
 }
