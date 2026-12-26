@@ -1,4 +1,4 @@
-// CI ゲート判定（tinaba-ci-workflow-review）。
+// CI ゲート判定（tinaba-ci-workflow-review）。T2 #170 fast-forward 実測用。
 //
 // 設計（docs/development-guidelines.md の強制機構拡張および ci.yml 参照）:
 // - AI レビュワー（Copilot / Devin 等）が指名された PR は、全レビュースレッドが
