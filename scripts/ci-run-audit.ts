@@ -1,4 +1,5 @@
 // CI ラン監査（skip 検査）— Issue #157 §4。
+// 朝間バッチ T1 PR-A（#153 実測）: 人間レビュワー（tinaba）のみ指名・AI 未指名。
 //
 // 背景:
 // ci.yml の verify / image-build ジョブは、gate ジョブが「フル CI 不要」と判定すると
