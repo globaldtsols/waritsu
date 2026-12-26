@@ -99,7 +99,7 @@ export type PreflightCliOptions = PreflightCheckOptions | PreflightValidateOptio
 export type PreflightEnv = Record<string, string | undefined>;
 
 // 朝間バッチ T1 PR-B（#153 実測）: AI レビュワー指名で defer を観測する。
-export function parsePreflightArgs(argv: string[], env: PreflightEnv = {}): PreflightCliOptions {
+export function parsePreflightArgs(argv: string[], env: PreflightEnv = process.env): PreflightCliOptions {
   const mode = argv[0];
   if (mode === 'validate') {
     const opts: { mode: 'validate'; sha: string; digest: string } = {
