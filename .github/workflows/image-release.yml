@@ -68,6 +68,8 @@ jobs:
         env:
           # gh CLI は同一リポジトリのラン／ジョブ読み取りに github.token を使う。
           GH_TOKEN: ${{ github.token }}
+          # cd-preflight のリポジトリ解決に必須（--repo 未指定時は GITHUB_REPOSITORY）。
+          GITHUB_REPOSITORY: ${{ github.repository }}
           # SHA は env 経由で渡す（インジェクション防止。ci-gate の decide と同じ方針）。
           TARGET_SHA: ${{ github.sha }}
         shell: bash
