@@ -91,7 +91,7 @@ IdP 連携本体（Issue #48・Phase 1＝単一最上位ロール）の設計は
 | DB | PostgreSQL + pg + 明示SQL。競合制御はDB制約とトランザクションで実装 |
 | バックグラウンド処理 | 同一リポジトリのNode.js常駐ワーカー。外部SDK・ポーリング・outboxを担当 |
 | 画面通知 | SSE。再接続時はイベントIDとDBスナップショットで復元 |
-| 認証 | 初期モック認証はローカル開発限定。production は IdP 連携までの間、環境変数で注入した管理者アカウントのみ許可。実認証は接続先/配置からQ04で選定し、Microsoft環境ではEntra IDを候補にする |
+| 認証 | 初期モック認証はローカル開発限定。production は IdP 連携までの間、環境変数で注入した管理者アカウントのみ許可。実認証は接続先/配置からQ04で選定し、Microsoft環境ではEntra IDを候補にする（開発環境では Entra ID は使用しない＝モック認証のみ・2026-12-27 変更） |
 | テスト | Vitest、PostgreSQLを使用する統合テスト、Playwright |
 | 実行環境 | ローカルは Docker Compose（app／worker／postgres・同一コンテナイメージ・ループバック限定公開）。クラウドは DR-DEPLOY-01（本番パイプラインは #126 で追跡） |
 
@@ -388,7 +388,7 @@ infra/
 
 **実装状況（2026-12-18・2026-12-19 追随）**: (a)〜(f) の是正は PR #165（Issue #159）で main へマージ済み。検証スクリプトは `npm run test:kill`（(b)）・`npm run test:ddl`（(c)）・`npm run test:throttle`（(d)）・`npm run test:runtime:strata`（(e)(f)）。**ただしマージは前提条件の充足を意味しない**: (a)〜(f) の実環境での検証と DR-IAC-08 の段階導入（staging 適用前に (a)〜(d)／本番適用前に (a)〜(f)）はいずれも未実施であり、**本番前ゲートの再評価は成立していない**。上記検証（`test:kill`・`test:ddl`・`test:throttle`・`test:runtime:strata`）はすべて CI（`ci.yml` の verify ジョブ）に常設組み込み済み（`test:ddl` は PR #173 で追加）。ただし CI の検証は DB サービス付きの自動実行であり、(c) の**実環境における権限分離の検証は未実施**（#159）である。
 
-- (a) Cloudflare `accessClientSecret` が DB に平文保存でき、DB 値が環境変数より優先される（`src/server/admin-settings.ts`・`src/app/api/v1/admin/settings/strata/route.ts`）。
+- (a) Cloudflare `accessClientSecret` が DB に平文保存でき、DB 値が環境変数より優先される（`src/server/admin-settings.ts`・`src/app/api/v1/admin/settings/strata/route.ts`）。（2026-12-27 追随: Cloudflare Access は撤去済み。本項は歴史的記録として残す。）
 - (b) kill switch がプロセス環境変数で、revision 重複時に即時反映されず、`min=max=1` も単一実行保証にならない（`src/server/kill-switch.ts`）。
 - (c) migration の DDL 権限と runtime 権限が同一 `DATABASE_URL`（`src/server/db.ts`）。
 - (d) ログイン失敗回数がプロセス内 `Map` で replica／再起動を跨がず、`X-Forwarded-For` 先頭値の偽装リスク（`src/server/auth.ts`・`src/app/api/v1/auth/login/route.ts`）。
@@ -655,7 +655,7 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 - クライアントは 2 ヘッダーが両方設定された場合のみ送信する。片方のみの設定はリクエスト送信前に拒否する（fail-closed・ワーカー起動時検証と送信前検証の二箇所）。シークレットは例外・ログにも出さない。
 - トークン失効は `provider_network_error` として分類される（ネットワーク障害との判別不能）。失効の切り分け手順とローテーションの operator 手順（5 段階）は [runbook-rollback.md](runbook-rollback.md) に記載。
 
-**残る人間・環境作業（エージェントは代行しない）。** Cloudflare サービス トークンの発行、`.env.local` への `AGENTSTACK_STRATA_ACCESS_CLIENT_ID`／`_SECRET` 設定、Azure エンドポイントの疎通確認と `npm run test:contract:strata` の Azure 向け実施・記録（g3-evidence）は PO 側作業として未了。（→ 2026-12-05 注記: エンドポイント設定は管理画面方式へ移行。次項の #94 実装を参照。）
+**残る人間・環境作業（エージェントは代行しない）。** Cloudflare サービス トークンの発行、`.env.local` への `AGENTSTACK_STRATA_ACCESS_CLIENT_ID`／`_SECRET` 設定、Azure エンドポイントの疎通確認と `npm run test:contract:strata` の Azure 向け実施・記録（g3-evidence）は PO 側作業として未了。（→ 2026-12-27 更新: Cloudflare Access サービス トークン対応は撤去済み。本項は歴史的記録として残す。公開エンドポイントは API キーのみで認証する。）（→ 2026-12-05 注記: エンドポイント設定は管理画面方式へ移行。次項の #94 実装を参照。）
 
 ### 2026-12-05: 管理画面からの Strata エンドポイント設定（DB 設定・Issue #94）
 
@@ -696,7 +696,7 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 - MFA: **採用**（カスタム認証のユーザーは MFA 必須）。
 - 導入項目の PH・ゲート割当は未定。設計・実装計画で提案のうえ CTO 承認制で確定する。実装完了まで各項目は残存リスクとして #40 の実施後残存リスク承認（CEO）一覧に残る。
 
-**秘密値の保管先（#94・Strata endpoint / Access サービス トークン等の秘密値）。**
+**秘密値の保管先（#94・Strata endpoint の秘密値）。**
 - 現行実装（`admin_settings` への DB 平文保持・migration 013・2026-11-28 技術判断の射程）は**見直し対象**。PO 判断により秘密値は DB ではなく機微情報を取り扱うシークレット管理 PaaS（Azure Key Vault / AWS Secrets Manager 等）へ保管する。ローカル開発環境（Compose）では DB 格納でもよい。
 - 採用 PaaS はデプロイ先（DR-DEPLOY-01・Azure 想定）を踏まえて設計で確定する（CTO 承認制）。移行完了まで本番投入の秘密値を DB に平文保存しない方針を設計上の前提とする。
 - タイムアウト制約（§8-4）と秘密値の保存後非再表示仕様は PO 承認済み（変更不要）。
@@ -712,7 +712,7 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 - **fail-closed 方針**: `azure-keyvault` モードでは (1) 平文 API キー（`strata.api_key` の保存・`AGENTSTACK_STRATA_API_KEY`）を保存時 422・起動時例外で拒否、(2) シークレット名未設定は起動拒否、(3) Key Vault 取得失敗（認証含む）は起動拒否（平文へのフォールバックなし）。
 - 認証は `@azure/identity` の DefaultAzureCredential（マネージド ID を優先・2026-11-28 決定「本番 = Azure Key Vault + マネージド ID」に整合）。Key Vault URL は `AGENTSTACK_KEY_VAULT_URL`（https のみ・azure-keyvault モードで必須）。Azure SDK は動的 import し、`db` モードでは読み込まない。
 - 依存追加: `@azure/keyvault-secrets` 4.12.0・`@azure/identity` 4.14.1（固定版）。
-- 管理画面はシークレット名フィールドを追加（秘密値は従来どおり非再表示）。Cloudflare Access のコードは PO 決定（2026-12-06・エンドポイントは Access 不使用。記録は Issue #94 のコメント 7458263201・7458451238）により未使用のまま温存し、撤去は後続判断（本変更では撤去しない）。
+- 管理画面はシークレット名フィールドを追加（秘密値は従来どおり非再表示）。Cloudflare Access のコードは PO 決定（2026-12-06・エンドポイントは Access 不使用。記録は Issue #94 のコメント 7458263201・7458451238）により未使用のまま温存し、撤去は後続判断（本変更では撤去しない）。（2026-12-27 撤去済み・本変更で Access 関連コードを削除）
 - ロールバック: `AGENTSTACK_SECRET_BACKEND` を未設定（`db`）へ戻すだけで従来動作復帰可。DB スキーマ変更なし（新キーの追加のみ・migration 不要）。ただし移行時に平文 `strata.api_key` 行を削除した後は、`db` モードへ戻す際にキーの再投入（env か管理画面）が必要。
 - 投入前の手動検証（実 Key Vault を伴うため単体テストでは代替不可）: (1) マネージド ID に Key Vault の RBAC「Key Vault Secrets User」付与、(2) `AGENTSTACK_KEY_VAULT_URL` 設定、(3) シークレット名誤り・認証失敗・平文 env 設定の各ケースでワーカーが起動拒否すること（秘密値をログ・画面に出さないこと）をドライバー初回投入前に確認する。
 
@@ -748,6 +748,18 @@ Limited preview の入口は、Tier1 の全緑、runbook 反映、ops コマン�
 
 **実施済み**: 要件定義書 v1.4（§1.6 新設・AT35〜AT38・R27〜R34）、本書 §5・§7 の改訂、進捗書の追随、集約 Issue #154 と子 Issue #155〜#162 の起票、#126 の本文訂正と milestones 再編。CD 側（イメージ Registry・デプロイワークフロー・リリース自動化）は #126 から切り出して #163 として管理し、マイルストーンは「3. G4 準備（Production・go/no-go 判定材料）」（IaC 側は「2. G4 前提: 本番環境構築（IaC）」）。
 **未実施（承認待ち）**: 技術選定、入口構成の決定、Azure 実環境の構築、シークレット注入の実装、CD の整備、復旧演習。
+
+### 2026-12-27: Strata 公開エンドポイントの Cloudflare Access クライアント認証撤去と開発環境の完全ローカル化（PO 指示・Change Plan v1.0）
+
+状態：**PO 指示済み（2026-12-27・Change Plan v1.0・Q1–Q3 承認済み）**。
+
+背景：2026-12-05 決定①の Cloudflare Access サービス トークン方式は、2026-12-06 に「エンドポイントは Access 不使用」とされコードは温存されていた。本変更で温存コードを撤去し、公開エンドポイントは API キーのみで認証する。
+
+変更内容：`CF-Access-Client-Id`／`CF-Access-Client-Secret` ヘッダー送信と関連設定（`accessClient*`／`AGENTSTACK_STRATA_ACCESS_*`／`strata-access-client-secret` Key Vault シークレット参照）を全削除。開発環境は `AGENTSTACK_SECRET_BACKEND=db` 既定のまま（Entra ID／Azure Key Vault 非依存・モック認証のみ）。
+
+影響範囲：Strata クライアント、管理画面の Strata 設定、worker 起動時解決、`.env.example`、環境契約。DB スキーマ変更なし（migration 不要）。本番の OIDC／Entra ID 認証・`azure-keyvault` モード本体には影響しない。
+
+関連 Issue：#40・#94・#48・#159。
 
 ## 8. 仮実装・判断待ち（P01–P20）・未実装事項
 

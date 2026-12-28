@@ -19,7 +19,6 @@
       "NODE_ENV": { "sourceOfTruth": "Next.js ランタイム" },
       "AGENTSTACK_STRATA_BASE_URL": { "sourceOfTruth": "src/server/admin-settings.ts" },
       "AGENTSTACK_STRATA_MODEL": { "sourceOfTruth": "src/server/admin-settings.ts" },
-      "AGENTSTACK_STRATA_ACCESS_CLIENT_ID": { "sourceOfTruth": "src/server/admin-settings.ts" },
       "AGENTSTACK_OIDC_ISSUER": { "sourceOfTruth": "src/server/oidc.ts" },
       "AGENTSTACK_OIDC_CLIENT_ID": { "sourceOfTruth": "src/server/oidc.ts" },
       "AGENTSTACK_TRUSTED_CLIENT_IP_HEADER": { "sourceOfTruth": "src/server/login-throttle.ts" },
@@ -62,12 +61,6 @@
       "AGENTSTACK_STRATA_API_KEY": {
         "secretRefEnv": "AGENTSTACK_STRATA_API_KEY_SECRET_REF",
         "keyVaultSecretName": "strata-api-key",
-        "sourceOfTruth": "src/server/admin-settings.ts",
-        "bicepWiring": "既存実装（#94）で secretRef を解決済み"
-      },
-      "AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET": {
-        "secretRefEnv": "AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET_SECRET_REF",
-        "keyVaultSecretName": "strata-access-client-secret",
         "sourceOfTruth": "src/server/admin-settings.ts",
         "bicepWiring": "既存実装（#94）で secretRef を解決済み"
       }

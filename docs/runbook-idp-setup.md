@@ -1,5 +1,7 @@
 # Runbook: IdP（Entra ID）設定手順（Issue #48 Phase 1）
 
+開発環境（ローカル PC）では Entra ID を使用しない。OIDC は本番・Azure 環境のみ。
+
 作成日: 2026-12-06。根拠: 承認済み設計（[design.md](design.md) §7 の 2026-12-06 項・Issue #48 承認記録コメント 7453051866）。
 対象: Phase 1（単一最上位ロール・Entra ID を OIDC ゲートウェイとする方式 (a)）。
 

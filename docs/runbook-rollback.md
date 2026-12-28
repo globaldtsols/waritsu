@@ -90,6 +90,8 @@ Azure CD デプロイ（staging／production）のロールバックは、deploy
 
 ## 6. Strata live ランタイム driver の運用（#40・2026-12-01 追加）
 
+2026-12-27 追随: Access トークン失効・ローテーション手順は廃止。Azure エンドポイントは未公開化（公開経路なし）。手順本文は歴史的記録として残す。
+
 `worker/strata-runtime.ts` は Strata（live 枠）Session の turn を進行する driver。
 **モックのワーカー（worker/index.ts）とは独立起動**で、live 枠（`agent_slots.mode='live' AND provider='strata_onprem'`）のみを対象にする。
 

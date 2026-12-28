@@ -39,7 +39,7 @@ import { proposeToolCallLocked, type ProposalResult } from '../src/domain/tool-p
 import { ApiError, audit, hashPayload } from '../src/server/api';
 import { ensureDatabase, workerQuery, withWorkerTransaction, workerPool } from '../src/server/db';
 import { parseStoredSettings, requireStoredTimeoutMs, type StrataEnvSettings } from '../src/server/admin-settings';
-import { resolveStartupAccessClientSecret, resolveStartupApiKey, secretBackendFromEnv } from '../src/server/secret-backend';
+import { resolveStartupApiKey, secretBackendFromEnv } from '../src/server/secret-backend';
 import { ensureAuthSecrets } from '../src/server/auth-secrets';
 import { assertTestHooksAllowed, enabledHookNames, hookMs, hookValue, testHooksEnabled } from '../src/server/test-hooks';
 import { killSwitchHalted } from '../src/server/kill-switch';
@@ -54,9 +54,6 @@ export type RuntimeConfig = {
   baseUrl: string;
   apiKey: string;
   model: string;
-  // Cloudflare Access サービス トークン（Issue #40 決定①）。未設定時は空文字（従来動作）。
-  accessClientId: string;
-  accessClientSecret: string;
   timeoutMs: number;
   maxTurns: number;
   // lease 幅（拡張単位）。Tier0 は heartbeat なしなので claim 時点で確定（fail-closed）。
@@ -76,12 +73,6 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env, dbSettings: 
   if (!baseUrl || !apiKey || !model) {
     throw new Error('AGENTSTACK_STRATA_BASE_URL, AGENTSTACK_STRATA_API_KEY and AGENTSTACK_STRATA_MODEL are required for the Strata runtime driver');
   }
-  // Issue #40 決定①: サービス トークンは両方設定か両方未設定のみ許可（片方のみは fail-closed）。
-  const accessClientId = (dbSettings.accessClientId ?? env.AGENTSTACK_STRATA_ACCESS_CLIENT_ID ?? '').trim();
-  const accessClientSecret = (dbSettings.accessClientSecret ?? env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET ?? '').trim();
-  if (Boolean(accessClientId) !== Boolean(accessClientSecret)) {
-    throw new Error('AGENTSTACK_STRATA_ACCESS_CLIENT_ID and AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET must be set together');
-  }
   const int = (name: string, fallback: number) => {
     const raw = env[name];
     if (raw === undefined || raw === '') return fallback;
@@ -98,8 +89,6 @@ export function runtimeConfig(env: NodeJS.ProcessEnv = process.env, dbSettings: 
     baseUrl,
     apiKey,
     model,
-    accessClientId,
-    accessClientSecret,
     // Issue #94: タイムアウトも DB 値が env を上書き（env は従来どおり整数検証を通す）。
     timeoutMs: dbSettings.timeoutMs ?? int('AGENTSTACK_STRATA_TIMEOUT_MS', 30_000),
     maxTurns: int('AGENTSTACK_STRATA_MAX_TURNS', 8),
@@ -931,25 +920,12 @@ async function main() {
     envSecretRef: process.env.AGENTSTACK_STRATA_API_KEY_SECRET_REF,
     env: process.env,
   });
-  // Issue #159(a): Access クライアント シークレットも同じ秘密値バックエンド規則に従う
-  // （azure-keyvault では平文拒否・シークレット名を Key Vault から解決）。
-  const resolvedAccessClientSecret = await resolveStartupAccessClientSecret({
-    backend: secretBackendFromEnv(process.env),
-    storedSecret: stored.accessClientSecret,
-    storedSecretRef: stored.accessClientSecretRef,
-    envSecret: process.env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET,
-    envSecretRef: process.env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET_REF,
-    env: process.env,
-  });
   const dbSettings: StrataEnvSettings = {
     baseUrl: stored.baseUrl,
     apiKey: resolvedApiKey,
     apiKeySecretRef: stored.apiKeySecretRef,
     model: stored.model,
     timeoutMs: stored.timeoutMs !== undefined ? requireStoredTimeoutMs(stored.timeoutMs) : undefined,
-    accessClientId: stored.accessClientId,
-    accessClientSecret: resolvedAccessClientSecret,
-    accessClientSecretRef: stored.accessClientSecretRef,
   };
   const cfg = runtimeConfig(process.env, dbSettings); // 内部で §8 数式 + §9 フック・ゲート検証（fail-fast）
   if (testHooksEnabled(process.env)) {

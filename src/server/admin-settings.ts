@@ -17,12 +17,6 @@ export const STRATA_SETTING_KEYS = {
   apiKeySecretRef: 'strata.api_key_secret_ref',
   model: 'strata.model',
   timeoutMs: 'strata.timeout_ms',
-  accessClientId: 'strata.access_client_id',
-  accessClientSecret: 'strata.access_client_secret',
-  // Issue #159(a): Key Vault シークレット名（参照）。apiKeySecretRef と同じ規則で、
-  // azure-keyvault モードでは Access クライアント シークレットの秘密値本体を
-  // DB に保存せず、このシークレット名を Key Vault から解決する。
-  accessClientSecretRef: 'strata.access_client_secret_ref',
 } as const;
 
 export type StrataSettingKey = (typeof STRATA_SETTING_KEYS)[keyof typeof STRATA_SETTING_KEYS];
@@ -39,10 +33,6 @@ export const strataSettingsPatchSchema = z.object({
   apiKeySecretRef: z.string().trim().min(1).max(127).regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/).nullish(),
   model: z.string().trim().min(1).max(256).nullish(),
   timeoutMs: z.number().int().positive().max(600_000).nullish(),
-  accessClientId: z.string().trim().min(1).max(1024).nullish(),
-  accessClientSecret: z.string().trim().min(1).max(4096).nullish(),
-  // Key Vault シークレット名の命名規則は apiKeySecretRef と同一（保存時ゲート）。
-  accessClientSecretRef: z.string().trim().min(1).max(127).regex(/^[A-Za-z0-9][A-Za-z0-9-]*$/).nullish(),
 });
 export type StrataSettingsPatch = z.infer<typeof strataSettingsPatchSchema>;
 
@@ -71,9 +61,6 @@ export type StrataEnvSettings = {
   apiKeySecretRef?: string;
   model?: string;
   timeoutMs?: number;
-  accessClientId?: string;
-  accessClientSecret?: string;
-  accessClientSecretRef?: string;
 };
 
 // DB の timeout 値の厳格検証（DB 直編集などの破損行は worker 起動時に fail-fast する）。
@@ -107,9 +94,6 @@ export function mergeStrataSettings(stored: StoredStrataSettings, env: StrataEnv
       storedTimeout !== undefined && Number.isInteger(storedTimeout) && storedTimeout > 0
         ? storedTimeout
         : env.timeoutMs,
-    accessClientId: stored.accessClientId ?? env.accessClientId,
-    accessClientSecret: stored.accessClientSecret ?? env.accessClientSecret,
-    accessClientSecretRef: stored.accessClientSecretRef ?? env.accessClientSecretRef,
   };
 }
 
@@ -128,9 +112,6 @@ export function strataEnvFromProcessEnv(env: Record<string, string | undefined>)
     apiKeySecretRef: trim(env.AGENTSTACK_STRATA_API_KEY_SECRET_REF),
     model: trim(env.AGENTSTACK_STRATA_MODEL),
     timeoutMs,
-    accessClientId: trim(env.AGENTSTACK_STRATA_ACCESS_CLIENT_ID),
-    accessClientSecret: trim(env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET),
-    accessClientSecretRef: trim(env.AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET_REF),
   };
 }
 
@@ -138,7 +119,6 @@ export function strataEnvFromProcessEnv(env: Record<string, string | undefined>)
 // - upserts: DB に保存するキーと値（null 値のキーは保存しない）
 // - removals: DB から削除するキー（null パッチ）
 // - next: 反映後の DB 設定（画面の「次状態」表示用）
-// Cloudflare Access の ID/シークレットは両方または両なしのみ許可（片方のみは fail-closed）。
 export function applyStrataSettingsPatch(
   current: StoredStrataSettings,
   patch: StrataSettingsPatch,
@@ -174,17 +154,7 @@ export function applyStrataSettingsPatch(
     }
   }
 
-  // fail-closed: マージ後の Access トークンが片方のみなら拒否（DB 値と env 値を合わせて判定）。
-  // azure-keyvault モードではシークレット名（参照）も秘密値の所在とみなす
-  // （平文は残せないため、実体は参照または Key Vault 解決値になる）。
   const backend = secretBackendFromEnv(runtimeEnv);
-  const merged = mergeStrataSettings(next as StoredStrataSettings, env);
-  const accessSecretPresent = Boolean(merged.accessClientSecret)
-    || (backend === 'azure-keyvault' && Boolean(merged.accessClientSecretRef));
-  if (Boolean(merged.accessClientId) !== accessSecretPresent) {
-    throw new ApiError(422, 'strata.access_client_id and strata.access_client_secret must be set together');
-  }
-
   // fail-closed（PO 決定 2026-12-06 / Issue #159(a)）: azure-keyvault バックエンドでは
   // 平文の秘密値を DB に残せない（秘密値は PaaS 側で管理。DB にはシークレット名のみ）。
   // 新規 upsert だけでなく、既存の平文行を残したまま他フィールドだけ更新する
@@ -193,12 +163,6 @@ export function applyStrataSettingsPatch(
     throw new ApiError(
       422,
       'AGENTSTACK_SECRET_BACKEND=azure-keyvault: plaintext strata.api_key cannot remain in the database; remove it (set apiKey to null or DELETE) and set apiKeySecretRef (Key Vault secret name) instead',
-    );
-  }
-  if (backend === 'azure-keyvault' && next.accessClientSecret !== undefined) {
-    throw new ApiError(
-      422,
-      'AGENTSTACK_SECRET_BACKEND=azure-keyvault: plaintext strata.access_client_secret cannot remain in the database; remove it (set accessClientSecret to null or DELETE) and set accessClientSecretRef (Key Vault secret name) instead',
     );
   }
   return { upserts, removals, next: next as StoredStrataSettings };
@@ -213,15 +177,11 @@ export type StrataSettingsStatus = {
   model: string | null;
   baseUrl: string | null;
   apiKeySecretRef: string | null;
-  accessClientSecretRef: string | null;
   secretBackend: 'db' | 'azure-keyvault';
-  accessClientConfigured: boolean;
-  accessClientPartial: boolean;
 };
 
-// 管理画面向けの状態。秘密値（apiKey / accessClientSecret）は値を返さずフラグのみ。
-// apiKeySecretRef / accessClientSecretRef はシークレット名（参照）であり秘密値では
-// ないため実値を返す。
+// 管理画面向けの状態。秘密値（apiKey）は値を返さずフラグのみ。
+// apiKeySecretRef はシークレット名（参照）であり秘密値ではないため実値を返す。
 export function describeStrataSettings(
   stored: StoredStrataSettings,
   env: StrataEnvSettings,
@@ -234,8 +194,6 @@ export function describeStrataSettings(
   };
   const backend = secretBackendFromEnv(runtimeEnv);
   const merged = mergeStrataSettings(stored, env);
-  const accessSecretPresent = Boolean(merged.accessClientSecret)
-    || (backend === 'azure-keyvault' && Boolean(merged.accessClientSecretRef));
   return {
     fields: {
       baseUrl: field('baseUrl'),
@@ -243,17 +201,11 @@ export function describeStrataSettings(
       apiKeySecretRef: field('apiKeySecretRef'),
       model: field('model'),
       timeoutMs: field('timeoutMs'),
-      accessClientId: field('accessClientId'),
-      accessClientSecret: field('accessClientSecret'),
-      accessClientSecretRef: field('accessClientSecretRef'),
     },
     timeoutMs: merged.timeoutMs ?? null,
     model: merged.model ?? null,
     baseUrl: merged.baseUrl ?? null,
     apiKeySecretRef: merged.apiKeySecretRef ?? null,
-    accessClientSecretRef: merged.accessClientSecretRef ?? null,
     secretBackend: backend,
-    accessClientConfigured: Boolean(merged.accessClientId) && accessSecretPresent,
-    accessClientPartial: Boolean(merged.accessClientId) !== accessSecretPresent,
   };
 }
