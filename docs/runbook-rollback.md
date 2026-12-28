@@ -263,7 +263,9 @@ VALUES ('<operator ID>', 'operator', 'strata_interaction_reissued', '<interactio
 `delivered_observed`）が満たされる。question を増やさず期限だけ延ばすため、エスカレーションの
 重複は発生しない。
 
-### Cloudflare Access サービス トークンの失効・ローテーション（operator 手順・#40 決定①）
+### Cloudflare Access サービス トークンの失効・ローテーション（operator 手順・#40 決定①・**廃止・歴史的記録**）
+
+> 2026-12-27 追随（PR #190・Change Plan v1.0）: 公開エンドポイントの Cloudflare Access クライアント認証は撤去され、API キーのみで認証する。以下は当時の手順の歴史的記録であり、現行の運用手順ではない。Access トークンの失効・ローテーションは発生しない。
 
 Azure 展開エンドポイント（https://llm-harumi-01l.globaldtsols.com/）は Cloudflare Access 配下。
 `AGENTSTACK_STRATA_ACCESS_CLIENT_ID` / `AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET`（両方同時設定が
@@ -291,5 +293,5 @@ Azure 展開エンドポイント（https://llm-harumi-01l.globaldtsols.com/）�
 5. 動作確認後に Cloudflare 側で旧トークンを無効化する。
 
 注: ローカル エンドポイント（http://tinaba3:8080/v1）は Bearer API キー認証で Access を通らない。
-baseUrl をオンプレに向ける構成では Access トークン変数を空に戻すこと（設定されると平文 HTTP 経由で
-オンプレ側へヘッダー送信される）。
+（2026-12-27 撤去追随: Access 撤去後は公開エンドポイントにも Access トークン変数は設定せず、平文 HTTP 経由で
+オンプレ側へヘッダーを送信しない。）
