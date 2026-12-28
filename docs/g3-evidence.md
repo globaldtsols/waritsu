@@ -56,7 +56,7 @@
 
 ### 4. rollback／kill switch
 
-- 発動／効果確認／解除は [runbook-rollback.md](runbook-rollback.md) §1。失効 question からの復帰と Cloudflare Access トークンの失効・ローテーションは同 §6 の operator 手順。
+- 発動／効果確認／解除は [runbook-rollback.md](runbook-rollback.md) §1。失効 question からの復帰と Cloudflare Access トークンの失効・ローテーションは同 §6 の operator 手順。（2026-12-27 追随: Access トークン失効・ローテーション手順は廃止）
 - 記録: 上表「rollback／kill switch」行の実環境欄（日付・発動／解除結果・§5 の検証チェックリスト実施状況）。
 
 ### 5. Limited preview

@@ -11,10 +11,7 @@ type SettingsStatus = {
   model: string | null;
   baseUrl: string | null;
   apiKeySecretRef: string | null;
-  accessClientSecretRef: string | null;
   secretBackend: 'db' | 'azure-keyvault';
-  accessClientConfigured: boolean;
-  accessClientPartial: boolean;
 };
 
 const sourceLabels: Record<string, string> = {
@@ -34,9 +31,6 @@ export function AdminSettingsPanel() {
   const [timeoutMs, setTimeoutMs] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [apiKeySecretRef, setApiKeySecretRef] = useState('');
-  const [accessClientId, setAccessClientId] = useState('');
-  const [accessClientSecret, setAccessClientSecret] = useState('');
-  const [accessClientSecretRef, setAccessClientSecretRef] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -67,11 +61,9 @@ export function AdminSettingsPanel() {
       if (payload) {
         setStatus(body.settings as SettingsStatus);
         setBaseUrl(''); setModel(''); setTimeoutMs(''); setApiKey(''); setApiKeySecretRef('');
-        setAccessClientId(''); setAccessClientSecret(''); setAccessClientSecretRef('');
         setMessage('設定を保存しました。Strata ランタイムの driver には再起動後に反映されます。');
       } else {
         setBaseUrl(''); setModel(''); setTimeoutMs(''); setApiKey(''); setApiKeySecretRef('');
-        setAccessClientId(''); setAccessClientSecret(''); setAccessClientSecretRef('');
         setMessage('DB 保存設定をすべて削除しました。driver 起動時は環境変数が使われます。');
         await load();
       }
@@ -92,33 +84,12 @@ export function AdminSettingsPanel() {
       setError('タイムアウトは 1〜600000 の整数で指定してください。');
       return;
     }
-    // Issue #159(a): Access のシークレットは db モードでは平文、azure-keyvault モードでは
-    // シークレット名（参照）を使う。クライアント ID はどちらでも必須（両方または両なし）。
-    const accessId = accessClientId.trim();
-    const accessSecret = accessClientSecret.trim();
-    const accessRef = accessClientSecretRef.trim();
-    if ((accessId !== '') !== (accessSecret !== '' || accessRef !== '')) {
-      setError('Cloudflare Access のクライアント ID は、シークレット（db モード）またはシークレット名（Key Vault モード）と両方入力してください。');
-      return;
-    }
-    if (accessSecret !== '' && accessRef !== '') {
-      setError('Cloudflare Access のシークレットとシークレット名は同時に入力できません。');
-      return;
-    }
     const patch: Record<string, unknown> = {};
     if (baseUrl.trim()) patch.baseUrl = baseUrl.trim();
     if (model.trim()) patch.model = model.trim();
     if (timeout !== '') patch.timeoutMs = Number(timeout);
     if (apiKey.trim()) patch.apiKey = apiKey.trim();
     if (apiKeySecretRef.trim()) patch.apiKeySecretRef = apiKeySecretRef.trim();
-    if (accessId !== '' && accessSecret !== '') {
-      patch.accessClientId = accessId;
-      patch.accessClientSecret = accessSecret;
-    }
-    if (accessRef !== '') {
-      patch.accessClientId = accessId;
-      patch.accessClientSecretRef = accessRef;
-    }
     if (!Object.keys(patch).length) {
       setMessage('変更のある項目がありません。');
       return;
@@ -152,9 +123,6 @@ export function AdminSettingsPanel() {
       </div>
       {error && <div className="error-banner" role="alert">{error}</div>}
       {message && <div className="empty-state" role="status">{message}</div>}
-      {status?.accessClientPartial && (
-        <div className="error-banner" role="alert">Cloudflare Access のクライアント ID / シークレットが片方のみ設定されています。driver 起動時に拒否されます。</div>
-      )}
       <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
         <div>
           <label className="field-label" htmlFor="admin-base-url">Strata Base URL（現在: {fieldState('baseUrl')}）</label>
@@ -177,21 +145,6 @@ export function AdminSettingsPanel() {
           <input id="admin-api-key-secret-ref" className="textarea" value={apiKeySecretRef} onChange={(event) => setApiKeySecretRef(event.target.value)} placeholder={status?.fields.apiKeySecretRef?.configured ? '設定済み（変更する場合のみ入力）' : 'Key Vault のシークレット名（例: strata-api-key）'} autoComplete="off" />
           <p className="section-subtitle" style={{ margin: '4px 0 0' }}>
             AGENTSTACK_SECRET_BACKEND=azure-keyvault の場合、driver 起動時にこのシークレット名で Key Vault から API キーを取得します（シークレット名は英数字とハイフンのみ・英字または数字で始まり最大 127 文字）。秘密値本体は DB に保存されません。
-          </p>
-        </div>
-        <div>
-          <label className="field-label" htmlFor="admin-access-client-id">Cloudflare Access クライアント ID（現在: {fieldState('accessClientId')}）</label>
-          <input id="admin-access-client-id" className="textarea" value={accessClientId} onChange={(event) => setAccessClientId(event.target.value)} placeholder={status?.fields.accessClientId?.configured ? '設定済み（変更する場合・両方同時に入力）' : 'クライアント ID（シークレットと両方入力）'} autoComplete="off" />
-        </div>
-        <div>
-          <label className="field-label" htmlFor="admin-access-client-secret">Cloudflare Access クライアント シークレット（現在: {fieldState('accessClientSecret')}{status?.secretBackend === 'azure-keyvault' ? ' · azure-keyvault バックエンドでは保存不可' : ''}）</label>
-          <input id="admin-access-client-secret" type="password" className="textarea" value={accessClientSecret} onChange={(event) => setAccessClientSecret(event.target.value)} placeholder={status?.fields.accessClientSecret?.configured ? '設定済み（変更する場合・クライアント ID と両方入力）' : 'シークレット（クライアント ID と両方入力）'} autoComplete="off" />
-        </div>
-        <div>
-          <label className="field-label" htmlFor="admin-access-client-secret-ref">Access シークレット名（Key Vault・現在: {fieldState('accessClientSecretRef')}{status?.accessClientSecretRef ? ` · ${status.accessClientSecretRef}` : ''}）</label>
-          <input id="admin-access-client-secret-ref" className="textarea" value={accessClientSecretRef} onChange={(event) => setAccessClientSecretRef(event.target.value)} placeholder={status?.fields.accessClientSecretRef?.configured ? '設定済み（変更する場合のみ入力）' : 'Key Vault のシークレット名（例: strata-access-client-secret）'} autoComplete="off" />
-          <p className="section-subtitle" style={{ margin: '4px 0 0' }}>
-            AGENTSTACK_SECRET_BACKEND=azure-keyvault の場合、driver 起動時にこのシークレット名で Key Vault から Access クライアント シークレットを取得します（秘密値本体は DB に保存されません）。
           </p>
         </div>
         <div className="manual-actions">

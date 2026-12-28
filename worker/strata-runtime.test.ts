@@ -175,32 +175,6 @@ describe('test-hook env gate (§9, B5)', () => {
   });
 });
 
-describe('CF-Access service token config (Issue #40 決定①)', () => {
-  it('defaults to empty service token fields when unset', () => {
-    const c = cfg();
-    expect(c.accessClientId).toBe('');
-    expect(c.accessClientSecret).toBe('');
-  });
-
-  it('accepts both fields set together', () => {
-    const c = cfg({
-      AGENTSTACK_STRATA_ACCESS_CLIENT_ID: 'client-id',
-      AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET: 'client-secret',
-    });
-    expect(c.accessClientId).toBe('client-id');
-    expect(c.accessClientSecret).toBe('client-secret');
-  });
-
-  it('rejects partial configuration fail-closed (id only / secret only / whitespace-only pair is unset)', () => {
-    expect(() => cfg({ AGENTSTACK_STRATA_ACCESS_CLIENT_ID: 'client-id' })).toThrow(/must be set together/);
-    expect(() => cfg({ AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET: 'client-secret' })).toThrow(/must be set together/);
-    expect(() => cfg({
-      AGENTSTACK_STRATA_ACCESS_CLIENT_ID: '   ',
-      AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET: '  x  ',
-    })).toThrow(/must be set together/);
-  });
-});
-
 describe('runtimeConfig DB overrides (Issue #94 管理画面設定)', () => {
   function cfgWithDb(dbSettings: Parameters<typeof mod.runtimeConfig>[1] = {}) {
     return mod.runtimeConfig(BASE_ENV as NodeJS.ProcessEnv, dbSettings);
@@ -226,22 +200,10 @@ describe('runtimeConfig DB overrides (Issue #94 管理画面設定)', () => {
     expect(c.model).toBe('db-model');
   });
 
-  it('DB-provided Access token pair also passes the together check', () => {
-    const c = cfgWithDb({ accessClientId: 'db-id', accessClientSecret: 'db-secret' });
-    expect(c.accessClientId).toBe('db-id');
-    expect(c.accessClientSecret).toBe('db-secret');
-  });
-
-  it('still fails closed when the merged Access pair is partial (DB id + env secret is fine, DB id alone fails)', () => {
-    // env 側に secret があり DB で id を上書きする場合：合成は両方ありなので通る。
-    expect(() => cfgWithDb({ accessClientId: 'db-id' })).toThrow();
-    const envWithSecret: Record<string, string> = {
-      ...BASE_ENV,
-      AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET: 'env-secret',
-    };
-    const withEnvSecret = mod.runtimeConfig(envWithSecret as NodeJS.ProcessEnv, { accessClientId: 'db-id' });
-    expect(withEnvSecret.accessClientId).toBe('db-id');
-    expect(withEnvSecret.accessClientSecret).toBe('env-secret');
+  it('DB-provided apiKeySecretRef passes through without affecting other keys', () => {
+    const c = cfgWithDb({ apiKeySecretRef: 'db-ref' });
+    expect(c.apiKey).toBe(BASE_ENV.AGENTSTACK_STRATA_API_KEY);
+    expect(c.model).toBe(BASE_ENV.AGENTSTACK_STRATA_MODEL);
   });
 
   it('empty dbSettings keeps the legacy env-only behavior', () => {
