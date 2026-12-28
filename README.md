@@ -141,8 +141,6 @@ npm run worker   # モックワーカー（Command / Outbox 処理・セッシ�
 | `AGENTSTACK_STRATA_API_KEY` | なし | 同上の API キー。ログには出力しません |
 | `AGENTSTACK_STRATA_MODEL` | `default` | 同上のモデル名 |
 | `AGENTSTACK_STRATA_TIMEOUT_MS` | `30000` | 同上のタイムアウト |
-| `AGENTSTACK_STRATA_ACCESS_CLIENT_ID` | なし | Cloudflare Access サービス トークンのクライアント ID（Azure エンドポイント経由時）。`AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET` と両方必須（片方のみは拒否） |
-| `AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET` | なし | 同上のクライアント シークレット。ログには出力しません |
 | `AGENTSTACK_SECRET_BACKEND` | `db` | API キーなど秘密値の保管先（Issue #94）。`db`=admin_settings 平文（ローカル開発向け）／`azure-keyvault`=秘密値は Key Vault 管理・DB にはシークレット名のみ。未知の値はワーカー起動拒否・設定操作時に fail-fast |
 | `AGENTSTACK_KEY_VAULT_URL` | なし | `AGENTSTACK_SECRET_BACKEND=azure-keyvault` 時に必須の Key Vault URL（認証は DefaultAzureCredential = マネージド ID 優先） |
 | `AGENTSTACK_STRATA_API_KEY_SECRET_REF` | なし | API キーの Key Vault シークレット名（`azure-keyvault` モードでは管理画面の `strata.api_key_secret_ref` または本 env が必須） |
