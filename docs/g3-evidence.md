@@ -29,8 +29,8 @@
 ### 0. 前提（エンドポイント設定・進捗書の依頼人 TODO #1）
 
 1. Cloudflare Zero Trust でサービス トークンを発行する（2026-12-06 PO 決定の更新: Cloudflare Zero Trust 不使用のため Cloudflare Access サービス トークンの発行は不要——Issue #94 コメント 7458263201・7458451238 参照。本手順の記述は決定時点より前のものがあり、矛盾する場合は決定を優先のこと）。
-2. Strata エンドポイント（base URL `https://llm-harumi-01l.globaldtsols.com/` と上記トークン）を管理画面（ダッシュボード「管理」メニュー・approver ロール）で設定する。設定は `admin_settings` へ永続化され、Strata ワーカー起動時に環境変数をキー単位で上書きする（反映は次回起動時）。
-3. スクリプト直打ちの実測（下記 1・2）は `admin_settings` を読まないため、`.env.local` にも同じ値（`AGENTSTACK_STRATA_BASE_URL` / `AGENTSTACK_STRATA_API_KEY` / `AGENTSTACK_STRATA_MODEL` / `AGENTSTACK_STRATA_ACCESS_CLIENT_ID` / `AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET`）を設定して実行する。`.env.local` はコミットしない。
+2. Strata エンドポイント（base URL `https://llm-harumi-01l.globaldtsols.com/` と API キー）を管理画面（ダッシュボード「管理」メニュー・approver ロール）で設定する。設定は `admin_settings` へ永続化され、Strata ワーカー起動時に環境変数をキー単位で上書きする（反映は次回起動時）。
+3. スクリプト直打ちの実測（下記 1・2）は `admin_settings` を読まないため、`.env.local` にも同じ値（`AGENTSTACK_STRATA_BASE_URL` / `AGENTSTACK_STRATA_API_KEY` / `AGENTSTACK_STRATA_MODEL`）を設定して実行する。`.env.local` はコミットしない。（2026-12-27 追随: Cloudflare Access クライアント認証撤去により `AGENTSTACK_STRATA_ACCESS_CLIENT_ID` / `AGENTSTACK_STRATA_ACCESS_CLIENT_SECRET` は不要。）
 4. **Azure Key Vault を使う場合の投入前事前検証（2026-12-06 整備・Issue #94 由来・状態は下記注記）** — 実 Key Vault を伴うため単体テストでは代替不可。**design.md §7 が正本**であり、以下は実施用チェックリストの転記である:
    - [ ] (1) マネージド ID に Key Vault の RBAC「Key Vault Secrets User」を付与する
    - [ ] (2) `AGENTSTACK_KEY_VAULT_URL` を設定する（https のみ・`AGENTSTACK_SECRET_BACKEND=azure-keyvault` では必須）
