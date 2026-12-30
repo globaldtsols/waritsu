@@ -1,4 +1,4 @@
-// CI ゲート判定（#153 CI ゲート判定・ポーリング）。
+// CI ゲート判定（#153 CI ゲート判定・ポーリング）。#192 T2: docs/runbook-recovery.md 先頭是正に伴うゲート判定ファイルの触発（コメントのみ・判定ロジック不変）。
 //
 // 設計（docs/development-guidelines.md の強制機構拡張および ci.yml 参照）:
 // - AI レビュワー（Copilot / Devin 等）が指名された PR は、全レビュースレッドが
